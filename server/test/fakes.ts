@@ -202,6 +202,7 @@ export async function startFakes(): Promise<Fakes> {
       const all = new URLSearchParams(raw);
       if (tw[1] === 'OutgoingCallerIds.json' && req.method === 'POST') return json(201, { validation_code: '482913', call_sid: 'CAvalidation', phone_number: params.PhoneNumber });
       if (tw[1] === 'OutgoingCallerIds.json') return json(200, { outgoing_caller_ids: [] });
+      if (tw[1] === 'IncomingPhoneNumbers.json') return json(200, { incoming_phone_numbers: [] });
       if (tw[1] === 'Calls.json') {
         const sid = 'CA' + crypto.randomBytes(16).toString('hex');
         f.twilioCalls.push({ sid, ...params, StatusCallbackEvent: all.getAll('StatusCallbackEvent') });

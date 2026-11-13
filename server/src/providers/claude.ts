@@ -36,15 +36,19 @@ export async function claudeJson<T>(opts: {
   maxTokens?: number;
 }): Promise<T> {
   const started = Date.now();
-  const r = await messages({
-    model: opts.model,
-    max_tokens: opts.maxTokens ?? 2000,
-    system: opts.system,
-    messages: opts.messages,
-    tools: [{ name: opts.toolName, description: opts.toolDescription, input_schema: opts.schema }],
-    tool_choice: { type: 'tool', name: opts.toolName },
-  });
-  const block = (r.content || []).find((b: any) => b.type === 'tool_use' && b.name === opts.toolName);
+  // Newer models reject a forced tool_choice ("tool"/"any"), so ask for the tool in the prompt and retry once.
+  const ask = () =>
+    messages({
+      model: opts.model,
+      max_tokens: opts.maxTokens ?? 2000,
+      system: `${opts.system}\n\nAlways answer by calling the ${opts.toolName} tool, and nothing else.`,
+      messages: opts.messages,
+      tools: [{ name: opts.toolName, description: opts.toolDescription, input_schema: opts.schema }],
+      tool_choice: { type: 'auto' },
+    });
+  const find = (r: any) => (r.content || []).find((b: any) => b.type === 'tool_use' && b.name === opts.toolName);
+  let block = find(await ask());
+  if (!block) block = find(await ask());
   if (!block) throw new HttpError(502, 'claude_error', 'Claude did not return the expected structure.');
   log.info(`claude ${opts.toolName} ${opts.model} ${Date.now() - started}ms`);
   return block.input as T;

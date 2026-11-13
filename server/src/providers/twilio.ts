@@ -46,7 +46,13 @@ export async function findVerifiedCallerId(phoneE164: string): Promise<string | 
   const r = await twilio<{ outgoing_caller_ids: { sid: string; phone_number: string }[] }>('GET', '/OutgoingCallerIds.json', [
     ['PhoneNumber', phoneE164],
   ]);
-  return r.outgoing_caller_ids?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
+  const verified = r.outgoing_caller_ids?.find((c) => c.phone_number === phoneE164)?.sid;
+  if (verified) return verified;
+  // A number bought or imported on this Twilio account can be used as caller ID without a validation call.
+  const own = await twilio<{ incoming_phone_numbers: { sid: string; phone_number: string }[] }>('GET', '/IncomingPhoneNumbers.json', [
+    ['PhoneNumber', phoneE164],
+  ]);
+  return own.incoming_phone_numbers?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
 }
 
 // ---------- Calls ----------

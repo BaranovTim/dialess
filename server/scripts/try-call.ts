@@ -2,6 +2,7 @@
 // sign in → verify caller ID → draft the card → Confirm → live transcript → answer questions → result.
 //
 //   npm run try -- "Move my dentist visit on Wednesday to Friday afternoon. No extra fees." +37061234567
+//   CALL_LANGUAGE=en npm run try -- "..." +370...   (the language the AI speaks on the call; default: from the number)
 //
 // Needs in .env: SUPABASE_URL, SUPABASE_ANON_KEY, TEST_EMAIL, TEST_PASSWORD, TEST_NAME, TEST_CALLER (your mobile),
 // and API_URL (default http://localhost:8080).
@@ -67,7 +68,7 @@ if (!v.already_verified) {
 console.log('✓ your number is verified as caller ID');
 
 // --- draft ---
-const d = await api('POST', '/calls/draft', { request_text: request, to });
+const d = await api('POST', '/calls/draft', { request_text: request, to, ...(env('CALL_LANGUAGE') ? { call_language: env('CALL_LANGUAGE') } : {}) });
 if (d.blocked) {
   console.log(`\n⛔ Blocked: ${d.reason}\nInstead I can: ${d.alternatives.join(' / ')}`);
   process.exit(0);
