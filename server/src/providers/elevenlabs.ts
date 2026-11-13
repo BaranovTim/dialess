@@ -22,13 +22,18 @@ export async function registerCall(opts: {
   fromNumber: string;
   toNumber: string;
   dynamicVariables: Record<string, string | number | boolean>;
+  /** The call language; the agent allows this override (see scripts/setup-elevenlabs.ts). */
+  language?: string;
 }): Promise<string> {
   const res = await el('POST', '/v1/convai/twilio/register-call', {
     agent_id: config.elevenlabs.agentId,
     from_number: opts.fromNumber,
     to_number: opts.toNumber,
     direction: 'outbound',
-    conversation_initiation_client_data: { dynamic_variables: opts.dynamicVariables },
+    conversation_initiation_client_data: {
+      dynamic_variables: opts.dynamicVariables,
+      ...(opts.language ? { conversation_config_override: { agent: { language: opts.language } } } : {}),
+    },
   });
   const text = await res.text();
   if (!res.ok) throw new HttpError(502, 'elevenlabs_error', `ElevenLabs register-call failed (${res.status}): ${text.slice(0, 300)}`);

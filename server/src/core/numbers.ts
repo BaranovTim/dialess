@@ -43,7 +43,7 @@ export function checkCallee(
     return { ok: false, code: 'short_number', reason: 'Short numbers are not called. Use the full number.' };
   }
   if (!opts.allowedCountryCodes.some((cc) => e164.startsWith(cc))) {
-    return { ok: false, code: 'country_not_allowed', reason: 'Only Lithuanian numbers (+370) can be called for now.' };
+    return { ok: false, code: 'country_not_allowed', reason: `Only numbers starting with ${opts.allowedCountryCodes.join(', ')} can be called for now.` };
   }
   if (e164.startsWith('+370')) {
     const rest = e164.slice(4);

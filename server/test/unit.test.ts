@@ -185,8 +185,7 @@ test('router matches params', () => {
 });
 
 test('agent: fixed AI disclosure, tools take call_id from a variable', () => {
-  assert.match(FIRST_MESSAGE, /dirbtinio intelekto asistentas/);
-  assert.match(FIRST_MESSAGE, /užrašomas tekstu/); // GDPR: the business hears that a transcript is kept
+  assert.equal(FIRST_MESSAGE, '{{first_message}}');
   const tools = toolDefinitions('https://srv');
   assert.deepEqual(tools.map((t) => t.tool_config.name), ['check_offer', 'ask_user', 'log_safety']);
   for (const t of tools) {
@@ -198,6 +197,13 @@ test('agent: fixed AI disclosure, tools take call_id from a variable', () => {
     { display_name: 'Amara Okafor' } as any,
   );
   assert.equal(vars.user_name_genitive, 'Amaros Okafor');
+  // The fixed first sentence says it is an AI and that the call is transcribed (GDPR), in the call language.
+  assert.match(vars.first_message, /dirbtinio intelekto asistentas, skambinu Amaros Okafor vardu/);
+  assert.match(vars.first_message, /užrašomas tekstu/);
+  assert.equal(vars.call_language, 'Lithuanian');
+  const de = dynamicVariables({ id: 'c3', limits, agent_notes: {}, user_language: 'en', call_language: 'de', goal: 'g', to_e164: '+4930123456' } as any, { display_name: 'Amara Okafor' } as any);
+  assert.match(de.first_message, /KI-Assistent.*Amara Okafor.*als Text/);
+  assert.equal(de.call_language, 'German');
   assert.equal(vars.fallback_answers, 'none');
   const withPresets = dynamicVariables({ id: 'c2', limits, agent_notes: {}, user_language: 'en', goal: 'g', to_e164: '+37052123456' } as any,
     { display_name: 'Amara', fallback_answers: ['Any weekday after 15:00', ' '] } as any);
@@ -239,4 +245,15 @@ test('clarifying questions accept objects or plain strings', async () => {
   const out = clarifyFrom([{ question: 'What time?', options: ['18:00', 7, ''] }, 'How many people?', { question: '' }, null]);
   assert.deepEqual(out.clarify, [{ question: 'What time?', options: ['18:00'] }, { question: 'How many people?', options: [] }]);
   assert.deepEqual(out.missing_info, ['What time?', 'How many people?']);
+});
+
+test('call language: explicit choice, else the number\'s country, else Lithuanian', async () => {
+  const { pickCallLanguage, languageForNumber, disclosureLine } = await import('../src/core/lang.ts');
+  assert.equal(pickCallLanguage('de', '+37052123456'), 'de');
+  assert.equal(pickCallLanguage('auto', '+48221234567'), 'pl');
+  assert.equal(pickCallLanguage(null, '+12125551234'), 'en');
+  assert.equal(pickCallLanguage('auto', '+3725123456'), 'et'); // +372 beats nothing shorter
+  assert.equal(pickCallLanguage('xx', '+999123'), 'lt');
+  assert.equal(languageForNumber('+371 2'), 'lv');
+  assert.match(disclosureLine('xx', 'Amara'), /^Hello! I'm an AI assistant calling on behalf of Amara\. The call is transcribed/);
 });

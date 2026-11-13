@@ -51,6 +51,7 @@ export function registerTwilioRoutes(r: Router) {
         fromNumber: caller?.phone_e164 || req.form.From || '',
         toNumber: call.to_e164,
         dynamicVariables: dynamicVariables(call, profile, { resumeSummary }),
+        language: call.call_language || 'lt',
       });
     } catch (e: any) {
       log.error('register-call failed', e?.message);
@@ -61,7 +62,7 @@ export function registerTwilioRoutes(r: Router) {
 
     if (!resume) {
       if (config.twilio.liveTranscript) {
-        twiml = twilio.injectAfterResponseOpen(twiml, twilio.transcriptionStart(call.id, `${config.publicUrl}/twilio/transcription/${call.id}`));
+        twiml = twilio.injectAfterResponseOpen(twiml, twilio.transcriptionStart(call.id, `${config.publicUrl}/twilio/transcription/${call.id}`, call.call_language || 'lt'));
       }
       const startedAt = new Date().toISOString();
       const moved = await moveTo(call.id, 'in_call', { started_at: startedAt, twilio_status: 'in-progress' });

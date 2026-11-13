@@ -16,7 +16,7 @@ create table if not exists public.profiles (
   id                  uuid primary key references auth.users (id) on delete cascade,
   display_name        text,
   app_language        text not null default 'en',      -- language the user types and reads
-  call_language       text not null default 'lt',      -- language the AI speaks on calls
+  call_language       text not null default 'auto',    -- language the AI speaks on calls; 'auto' = the number's country
   theme               text not null default 'light' check (theme in ('light', 'dark', 'system')),
   show_original       boolean not null default true,   -- show the Lithuanian line under each translation
   default_max_fee_eur numeric(8, 2) not null default 0 check (default_max_fee_eur >= 0),

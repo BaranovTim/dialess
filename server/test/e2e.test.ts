@@ -361,6 +361,14 @@ test('clarifying questions, redraft, scheduled call inside business hours', asyn
     assert.deepEqual(d2.json.clarify, []);
     assert.ok(!fakes.tables.calls!.some((c) => c.id === d1.json.call.id), 'first draft removed');
     const id = d2.json.call.id;
+    assert.equal(d2.json.call.call_language, 'lt', 'a +370 number is called in Lithuanian by default');
+
+    // The call language can be picked when drafting and changed on the card.
+    const de = await api(base, 'POST', '/calls/draft', { request_text: 'Book a table for 2 at 19:00', to: '+37052123457', call_language: 'de' });
+    assert.equal(de.json.call.call_language, 'de');
+    const pl = await api(base, 'PATCH', `/calls/${de.json.call.id}`, { call_language: 'pl' });
+    assert.equal(pl.json.call.call_language, 'pl');
+    assert.equal((await api(base, 'PATCH', `/calls/${de.json.call.id}`, { call_language: 'xx' })).status, 400);
 
     // Closed hours are refused with the next opening time.
     const sunday = new Date(Date.now() + 7 * 864e5);

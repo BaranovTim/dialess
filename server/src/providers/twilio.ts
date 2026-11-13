@@ -100,12 +100,21 @@ export function twimlHangup(sayText?: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${say}<Hangup/></Response>`;
 }
 
+const STT_LOCALE: Record<string, string> = {
+  en: 'en-GB', lv: 'lv-LV', et: 'et-EE', pl: 'pl-PL', uk: 'uk-UA', ru: 'ru-RU', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT',
+  pt: 'pt-PT', tr: 'tr-TR', ar: 'ar-SA', hi: 'hi-IN', zh: 'cmn-Hans-CN', ja: 'ja-JP', ko: 'ko-KR', vi: 'vi-VN',
+};
+export function sttLocale(lang: string): string {
+  return STT_LOCALE[lang] || 'en-GB';
+}
+
 /** Live transcription of both sides of the call. Results POST to statusCallbackUrl. */
-export function transcriptionStart(callId: string, statusCallbackUrl: string): string {
+export function transcriptionStart(callId: string, statusCallbackUrl: string, callLanguage = 'lt'): string {
   const attrs: Record<string, string> = {
     name: `dialess-${callId}`,
     statusCallbackUrl,
-    languageCode: config.twilio.sttLanguage,
+    // TWILIO_STT_LANGUAGE (default lt-LT) applies to Lithuanian calls; other calls use their own language.
+    languageCode: callLanguage === 'lt' ? config.twilio.sttLanguage : sttLocale(callLanguage),
     track: 'both_tracks',
     inboundTrackLabel: 'business',
     outboundTrackLabel: 'dialess',

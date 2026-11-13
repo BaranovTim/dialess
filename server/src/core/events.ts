@@ -41,14 +41,14 @@ export function listEvents(callId: string): Promise<CallEvent[]> {
   return db.select<CallEvent>('call_events', { call_id: eq(callId), order: 'seq.asc', limit: 1000 });
 }
 
-/** Translates one spoken line. Lithuanian → user's language (or the reverse with from/to). */
+/** Translates one spoken line from the call language into the user's language (or the reverse with from/to). */
 export async function translateLine(text: string, toLang: string, fromLang = 'lt'): Promise<string> {
   if (!text.trim() || toLang === fromLang) return text;
   return claudeText({
     model: config.claude.fastModel,
     maxTokens: 300,
     system:
-      `You translate single lines from a live phone call between an AI assistant and a business in Lithuania. ` +
+      `You translate single lines from a live phone call between an AI assistant and a business. ` +
       `Translate from ${languageName(fromLang)} into ${languageName(toLang)}. ` +
       `Keep names, times, dates and prices exact. If a part is unclear, keep it and mark it with [unclear]. ` +
       `Output only the translation, nothing else.`,
@@ -61,7 +61,7 @@ export async function translateLine(text: string, toLang: string, fromLang = 'lt
  * The app shows the original first and swaps in the translation when the UPDATE arrives.
  */
 export async function addTurn(
-  call: Pick<Call, 'id' | 'user_id' | 'started_at' | 'user_language'>,
+  call: Pick<Call, 'id' | 'user_id' | 'started_at' | 'user_language'> & { call_language?: string },
   speaker: Speaker,
   original: string,
   meta: Record<string, unknown> = {},
@@ -71,11 +71,11 @@ export async function addTurn(
     kind: 'turn',
     speaker,
     text_original: original,
-    text_user_lang: knownTranslation ?? (call.user_language === 'lt' ? original : null),
+    text_user_lang: knownTranslation ?? (call.user_language === (call.call_language || 'lt') ? original : null),
     meta,
   });
-  if (!knownTranslation && call.user_language !== 'lt') {
-    translateLine(original, call.user_language)
+  if (!knownTranslation && call.user_language !== (call.call_language || 'lt')) {
+    translateLine(original, call.user_language, call.call_language || 'lt')
       .then((t) => updateEvent(row.id, { text_user_lang: t }))
       .catch((e) => log.warn('translation failed', e?.message || e));
   }

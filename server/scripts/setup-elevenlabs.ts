@@ -68,6 +68,8 @@ const conversationConfig: any = {
 };
 const platformSettings = {
   privacy: { record_voice: false },
+  // Each call sets its own language (the user picks the call language), so allow that override.
+  overrides: { conversation_config_override: { agent: { language: true } } },
 };
 
 const builtIns = {

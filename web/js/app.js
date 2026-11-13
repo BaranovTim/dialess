@@ -92,6 +92,13 @@
     ['zh', '中文', 'Chinese'], ['ja', '日本語', 'Japanese'], ['ko', '한국어', 'Korean'], ['vi', 'Tiếng Việt', 'Vietnamese'], ['fil', 'Filipino', 'Filipino'], ['uz', 'Oʻzbekcha', 'Uzbek'],
     ['kk', 'Қазақша', 'Kazakh'], ['ka', 'ქართული', 'Georgian'], ['az', 'Azərbaycanca', 'Azerbaijani'], ['lv', 'Latviešu', 'Latvian'], ['et', 'Eesti', 'Estonian'],
     ['yo', 'Yorùbá', 'Yoruba'], ['ig', 'Igbo', 'Igbo'], ['ha', 'Hausa', 'Hausa']];
+  var Lang = window.DialessApi.Lang;
+  function nativeName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[1] : code; }
+  function callLang(c) { return (c && c.call_language) || 'lt'; }
+  function callLangOptions(cur, withAuto) {
+    return (withAuto ? '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>Match the number\'s country</option>' : '') +
+      Lang.CALL_LANGS.map(function (code) { return '<option value="' + code + '"' + (code === cur ? ' selected' : '') + '>' + esc(nativeName(code)) + ' · ' + esc(langName(code)) + '</option>'; }).join('');
+  }
   function langName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[2] : 'English'; }
 
   var STATUS = {
@@ -343,7 +350,7 @@
     if (step === 'language') {
       var cur = (S.profile && S.profile.app_language) || 'en';
       html = '<div class="small" style="font-weight:700">Step 1 of 2</div><div class="h2" style="margin-top:6px">Which language do you read?</div>' +
-        '<p class="sub" style="margin:8px 0 18px">You type and read in this language. On the call, the AI speaks Lithuanian.</p>' +
+        '<p class="sub" style="margin:8px 0 18px">You type and read in this language. On the call, the AI speaks the business\'s language, and you can choose it on each call.</p>' +
         '<div class="langs">' + LANGS.map(function (l) {
           return '<button class="lang' + (l[0] === cur ? ' sel' : '') + '" data-act="pick-lang" data-code="' + l[0] + '"><b>' + esc(l[1]) + '</b><span>' + esc(l[2]) + '</span></button>';
         }).join('') + '</div>' +
@@ -563,7 +570,9 @@
       '<div class="card" style="padding:22px">' + who +
       '<div class="kv">' + ico('spark') + '<div><div class="k">Goal</div>' + goal + '</div></div>' +
       '<div class="kv">' + ico('user') + '<div><div class="k">I can share</div><div class="v">' + share + '</div></div></div>' +
-      '<div class="kv">' + ico('globe') + '<div><div class="k">Call language</div><div class="v">Lietuvių <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span></div></div></div>' +
+      '<div class="kv">' + ico('globe') + '<div class="grow"><div class="k">Call language · the AI speaks</div><div class="v"><select class="inp" data-change="call-lang" aria-label="Call language">' + callLangOptions(callLang(c), false) + '</select>' +
+        ' <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span>' +
+        (Lang.forNumber(c.to_e164) && Lang.forNumber(c.to_e164) !== callLang(c) ? '<div class="small" style="margin-top:4px">' + ico('alert', 'sm') + ' This number is in a ' + esc(langName(Lang.forNumber(c.to_e164))) + '-speaking country.</div>' : '') + '</div></div></div>' +
       (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
       '<div class="kv">' + ico(localMode() ? 'sim' : 'phone') + '<div><div class="k">Calls from</div><div class="v">' + (localMode()
         ? 'A local Lithuanian number <span class="pill info" style="margin-left:4px">' + ico('globe', 'sm') + 'You\'re abroad</span><div class="small">Callbacks to it are forwarded to you.</div>'
@@ -607,8 +616,8 @@
       '<div class="h1" style="margin-top:6px;font-size:32px">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="sub" style="margin-top:6px">' + esc(pretty(c.to_e164)) + '</div>' +
       (canCall() ? '<div class="chip soft" style="margin-top:14px;font-size:13px">' + ico(localMode() ? 'sim' : 'phone', 'sm') + 'From ' + esc(fromText()) + '</div>' : '') +
       '<div class="card" style="margin-top:30px;text-align:left;width:100%;max-width:460px"><div class="h3" style="margin-bottom:8px">My first sentence</div>' +
-      '<p style="font-weight:600">"Good afternoon! I\'m an AI assistant calling on behalf of ' + esc(name) + '. The call is transcribed to text for them, audio is not recorded."</p>' +
-      '<p class="small" style="font-style:italic;margin-top:6px">Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + esc(gen) + ' vardu. Pokalbis užrašomas tekstu, garsas neįrašomas.</p>' +
+      '<p style="font-weight:600">"' + esc(Lang.disclosure('en', name)) + '"</p>' +
+      (callLang(c) !== 'en' ? '<p class="small" style="font-style:italic;margin-top:6px">' + esc(Lang.disclosure(callLang(c), callLang(c) === 'lt' ? gen : name)) + '</p>' : '') +
       '<div class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' AI disclosure and GDPR notice, every call</div></div>' +
       '<button class="btn danger" style="margin-top:28px" data-act="end">' + ico('phone-off') + 'Cancel</button></div>';
   }
@@ -656,7 +665,7 @@
   function viewLive(b) {
     var c = b.call;
     return '<div class="livecall"><div class="live-main"><div class="callhead"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div>' +
-      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · Lietuvių → ' + esc(langName(c.user_language)) + '</div></div>' +
+      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · ' + esc(nativeName(callLang(c))) + ' → ' + esc(langName(c.user_language)) + '</div></div>' +
       '<span class="pill live bad" id="livepill">LIVE</span></div>' +
       '<div class="transcript" id="tr" aria-live="polite"></div><div class="live-foot" id="foot"></div></div>' +
       '<aside class="live-side" id="lside"></aside></div>';
@@ -677,7 +686,7 @@
       if (ended) {
         foot.innerHTML = '<div class="row" style="justify-content:center;padding:10px 0;font-weight:600"><span class="spinner"></span>The call has ended. Writing the result…</div>';
       } else if (c.speaking === 'user') {
-        foot.innerHTML = '<div class="speaking"><div class="seg"><button disabled title="Coming soon">AI interprets for me · soon</button><button class="on">I speak Lithuanian</button></div>' +
+        foot.innerHTML = '<div class="speaking"><div class="seg"><button disabled title="Coming soon">AI interprets for me · soon</button><button class="on">I speak ' + esc(langName(callLang(c))) + '</button></div>' +
           '<div class="wave">' + new Array(13).join('<i></i>') + '</div><div style="font-weight:700">' + (Voice.call ? 'You\'re speaking' : (Api.simulate ? 'You\'re speaking (simulated, no audio)' : 'Connecting your microphone…')) + '</div>' +
           '<div class="btn-row" style="justify-content:center"><button class="btn secondary small" data-act="mute">' + ico('mic', 'sm') + '<span id="mutelabel">Mute</span></button>' +
           '<button class="btn primary small" data-act="handback">' + ico('spark', 'sm') + 'Hand back to the AI</button></div></div>';
@@ -874,7 +883,7 @@
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
         return '<option value="' + l[0] + '"' + (l[0] === (p.app_language || 'en') ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
-      '<div class="item">' + ico('phone') + '<div class="grow">AI speaks on calls</div><span class="small">Lietuvių</span></div>' +
+      '<label class="item">' + ico('phone') + '<div class="grow">AI speaks on calls<div class="small">You can change it on each call card</div></div><select class="inp" data-change="default-call-lang" aria-label="Default call language">' + callLangOptions(p.call_language || 'auto', true) + '</select></label>' +
       '<button class="item" data-act="toggle-original">' + ico('msg') + '<div class="grow">Show original words<div class="small">The Lithuanian line under each translation</div></div><span class="switch' + (p.show_original !== false ? ' on' : '') + '"></span></button></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Default limits</div><div class="list"><form class="item" data-form="default-fee">' + ico('euro') + '<div class="grow">Max extra cost</div><span>€</span>' +
       '<input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + (Number(p.default_max_fee_eur) || 0) + '" aria-label="Max extra cost in euros"><button class="btn secondary small">Save</button></form></div>' +
@@ -1412,6 +1421,12 @@
     if (fn) Promise.resolve().then(function () { return fn(f); }).catch(fail);
   });
   document.addEventListener('change', function (e) {
+    if (e.target.matches('[data-change=call-lang]')) {
+      patch({ call_language: e.target.value }).then(function () { toast('The AI will speak ' + langName(e.target.value) + ' on this call'); }).catch(fail);
+    }
+    if (e.target.matches('[data-change=default-call-lang]')) {
+      Api.updateProfile({ call_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Default call language saved'); }).catch(fail);
+    }
     if (e.target.matches('[data-change=lang]')) {
       Api.updateProfile({ app_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Language saved'); }).catch(fail);
     }

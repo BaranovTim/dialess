@@ -9,6 +9,7 @@ import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Offer, ShareField } from '../types.ts';
 import { draftCard } from '../core/card.ts';
 import { checkScheduleTime } from '../core/hours.ts';
+import { CALL_LANGUAGES, pickCallLanguage } from '../core/lang.ts';
 import {
   confirmCall,
   deleteHistory,
@@ -116,7 +117,7 @@ export function registerAppRoutes(r: Router) {
       request_text: masked.text,
       caller_id_id: caller?.id ?? null,
       user_language: userLanguage,
-      call_language: profile?.call_language || 'lt',
+      call_language: 'lt',
     };
 
     // Emergency numbers are refused by code, before any AI is involved.
@@ -136,7 +137,11 @@ export function registerAppRoutes(r: Router) {
     }
     if (!numberCheck.ok) throw bad(numberCheck.reason, numberCheck.code);
 
+    // The language the AI speaks: chosen on the card, else the user's default, else the number's country.
+    const callLanguage = pickCallLanguage(optString(req.body.call_language, 'call_language', 8) || profile?.call_language, numberCheck.e164);
+    base.call_language = callLanguage;
     const card = await draftCard({
+      callLanguage,
       requestText: masked.text,
       toNumber: prettyLt(numberCheck.e164),
       userName,
@@ -214,7 +219,16 @@ export function registerAppRoutes(r: Router) {
     }
     if (b.goal !== undefined) {
       patch.goal = maskSensitive(reqString(b.goal, 'goal', 500)).text;
-      patch.goal_lt = config.claude.apiKey ? await translateLine(patch.goal, 'lt', call.user_language) : patch.goal;
+      patch.goal_lt = config.claude.apiKey ? await translateLine(patch.goal, call.call_language || 'lt', call.user_language) : patch.goal;
+    }
+    if (b.call_language !== undefined) {
+      const lang = String(b.call_language);
+      if (!CALL_LANGUAGES.includes(lang)) throw bad('That call language is not available.', 'bad_language');
+      patch.call_language = lang;
+      if (lang !== call.call_language) {
+        const goal = patch.goal ?? call.goal;
+        patch.goal_lt = config.claude.apiKey ? await translateLine(goal, lang, call.user_language).catch(() => goal) : goal;
+      }
     }
     if (b.share_fields !== undefined) {
       if (!Array.isArray(b.share_fields)) throw bad('share_fields must be a list');
@@ -375,7 +389,7 @@ export function registerAppRoutes(r: Router) {
     }
 
     const goal = `${parent.goal}. Call back: ${choiceText}`;
-    const choiceLt = config.claude.apiKey ? await translateLine(choiceText, 'lt', parent.user_language).catch(() => choiceText) : choiceText;
+    const choiceLt = config.claude.apiKey ? await translateLine(choiceText, parent.call_language || 'lt', parent.user_language).catch(() => choiceText) : choiceText;
     const goalLt = `${parent.goal_lt}. Skambinu dar kartą: ${choiceLt}`;
 
     const [child] = await db.insert<Call>('calls', {

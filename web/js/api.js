@@ -12,6 +12,41 @@
     del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
   };
 
+  // ---------------------------------------------------------------- call language (same rules as the server, core/lang.ts)
+  var CALL_LANGS = ['lt', 'en', 'lv', 'et', 'pl', 'uk', 'ru', 'de', 'fr', 'es', 'it', 'pt', 'tr', 'ar', 'hi', 'zh', 'ja', 'ko', 'vi'];
+  var COUNTRY_LANG = [['+370', 'lt'], ['+371', 'lv'], ['+372', 'et'], ['+380', 'uk'], ['+375', 'ru'], ['+48', 'pl'], ['+49', 'de'], ['+43', 'de'], ['+41', 'de'],
+    ['+33', 'fr'], ['+32', 'fr'], ['+34', 'es'], ['+52', 'es'], ['+54', 'es'], ['+39', 'it'], ['+351', 'pt'], ['+55', 'pt'], ['+90', 'tr'], ['+44', 'en'], ['+353', 'en'],
+    ['+1', 'en'], ['+61', 'en'], ['+64', 'en'], ['+91', 'hi'], ['+86', 'zh'], ['+81', 'ja'], ['+82', 'ko'], ['+84', 'vi'], ['+971', 'ar'], ['+966', 'ar'], ['+20', 'ar']];
+  var DISCLOSURE = {
+    lt: 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu {name} vardu. Pokalbis užrašomas tekstu, garsas neįrašomas.',
+    en: 'Hello! I’m an AI assistant calling on behalf of {name}. The call is transcribed to text; the audio is not recorded.',
+    lv: 'Labdien! Es esmu mākslīgā intelekta asistents un zvanu {name} vārdā. Saruna tiek pierakstīta tekstā, audio netiek ierakstīts.',
+    et: 'Tere! Olen tehisintellekti assistent ja helistan {name} nimel. Kõne kirjutatakse tekstiks, heli ei salvestata.',
+    pl: 'Dzień dobry! Jestem asystentem AI i dzwonię w imieniu {name}. Rozmowa jest zapisywana jako tekst, dźwięk nie jest nagrywany.',
+    uk: 'Добрий день! Я асистент зі штучним інтелектом і телефоную від імені {name}. Розмова записується текстом, звук не записується.',
+    ru: 'Здравствуйте! Я ассистент с искусственным интеллектом и звоню от имени {name}. Разговор записывается текстом, звук не записывается.',
+    de: 'Guten Tag! Ich bin ein KI-Assistent und rufe im Auftrag von {name} an. Das Gespräch wird als Text mitgeschrieben, der Ton wird nicht aufgezeichnet.',
+    fr: 'Bonjour ! Je suis un assistant IA et j’appelle de la part de {name}. L’appel est transcrit en texte, le son n’est pas enregistré.',
+    es: 'Buenos días. Soy un asistente de inteligencia artificial y llamo en nombre de {name}. La llamada se transcribe a texto; el audio no se graba.',
+    it: 'Buongiorno! Sono un assistente di intelligenza artificiale e chiamo per conto di {name}. La chiamata viene trascritta, l’audio non viene registrato.',
+    pt: 'Bom dia! Sou um assistente de inteligência artificial e ligo em nome de {name}. A chamada é transcrita em texto; o áudio não é gravado.',
+    tr: 'İyi günler! Ben bir yapay zekâ asistanıyım ve {name} adına arıyorum. Görüşme metne dökülüyor, ses kaydedilmiyor.'
+  };
+  var Lang = {
+    CALL_LANGS: CALL_LANGS,
+    forNumber: function (e164) {
+      var best = null;
+      COUNTRY_LANG.forEach(function (p) { if (String(e164 || '').indexOf(p[0]) === 0 && (!best || p[0].length > best[0].length)) best = p; });
+      return best ? best[1] : null;
+    },
+    pick: function (choice, e164) {
+      if (choice && choice !== 'auto' && CALL_LANGS.indexOf(choice) >= 0) return choice;
+      var n = Lang.forNumber(e164);
+      return n && CALL_LANGS.indexOf(n) >= 0 ? n : 'lt';
+    },
+    disclosure: function (lang, name) { return (DISCLOSURE[lang] || DISCLOSURE.en).replace('{name}', name); }
+  };
+
   function ApiError(message, code, status) {
     var e = new Error(message);
     e.code = code || 'error';
@@ -127,8 +162,8 @@
         var j = await srv('GET', '/caller-ids/' + id);
         return j.caller_id.status;
       },
-      draft: function (text, to, business, replaces) {
-        return srv('POST', '/calls/draft', { request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined });
+      draft: function (text, to, business, replaces, callLanguage) {
+        return srv('POST', '/calls/draft', { request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
       },
       schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at })).call; },
       unschedule: async function (id) { return (await srv('DELETE', '/calls/' + id + '/schedule')).call; },
@@ -174,7 +209,7 @@
   // ------------------------------------------------------------------ demo
   function demoBackend() {
     var session = store.get('dialess-demo-session');
-    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0,
+    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0, call_language: 'auto',
       fallback_answers: ['Any weekday after 15:00 also works', 'The booking is under my phone number'], caller_id_mode: 'own' };
     var callerId = null;
     var calls = {}, events = {}, results = {}, offers = {};
@@ -274,8 +309,13 @@
         while (calls[callId] && calls[callId].speaking === 'user' && !stopped[callId]) await sleep(300);
         if (stopped[callId] || !calls[callId]) throw Stop;
       };
+      // The script is written in Lithuanian and English. In another call language the disclosure line is
+      // shown in that language; other lines show only the translation (the demo has no script for them).
       var say = async function (speaker, lt, en, pause) {
-        ev(callId, { kind: 'turn', speaker: speaker, text_original: lt, text_user_lang: en });
+        var lang = c.call_language || 'lt';
+        var orig = lang === 'lt' ? lt : lang === 'en' ? en : null;
+        if (lang !== 'lt' && speaker === 'ai' && /^Laba diena! Aš esu dirbtinio/.test(lt)) orig = Lang.disclosure(lang, name);
+        ev(callId, { kind: 'turn', speaker: speaker, text_original: orig, text_user_lang: en });
         await guard(pause || 1900);
       };
       var dayIso = (c.limits.time_windows[0] && c.limits.time_windows[0].from.slice(0, 10)) || nextFriday();
@@ -650,7 +690,7 @@
         return later({ id: pending.id, code: '482913', verified: false });
       },
       checkVerify: function () { return later(this._pending ? this._pending.status : 'failed'); },
-      draft: function (text, to, business, replaces) {
+      draft: function (text, to, business, replaces, callLanguage) {
         if (replaces && calls[replaces] && calls[replaces].status === 'draft') { delete calls[replaces]; delete events[replaces]; delete offers[replaces]; }
         var num = e164(to);
         var masked = maskCards(text);
@@ -664,7 +704,7 @@
           var c2 = newCall({ request_text: masked, to_e164: num.e164, business_name: business || '', status: 'blocked', outcome: 'blocked', blocked_reason: card.reason, agent_notes: { alternatives: card.alternatives } });
           return new Promise(function (r) { setTimeout(function () { r({ call: clone(c2), blocked: true, category: card.category, reason: card.reason, alternatives: card.alternatives }); }, 700); });
         }
-        var c = newCall(Object.assign({ request_text: masked, to_e164: num.e164 }, card.call));
+        var c = newCall(Object.assign({ request_text: masked, to_e164: num.e164, call_language: Lang.pick(callLanguage || profile.call_language, num.e164) }, card.call));
         var cl = (c.agent_notes && c.agent_notes.clarify) || [];
         return new Promise(function (r) { setTimeout(function () { r({ call: clone(c), blocked: false, missing_info: cl.map(function (q) { return q.question; }), clarify: cl }); }, 900); });
       },
@@ -698,6 +738,10 @@
           c.to_e164 = num.e164;
         }
         if (patch.goal !== undefined) c.goal = patch.goal;
+        if (patch.call_language !== undefined) {
+          if (CALL_LANGS.indexOf(patch.call_language) < 0) return Promise.reject(ApiError('That call language is not available.', 'bad_language', 400));
+          c.call_language = patch.call_language;
+        }
         if (patch.business_name !== undefined) c.business_name = patch.business_name;
         if (patch.limits) c.limits = Object.assign({}, c.limits, patch.limits);
         return later(clone(c));
@@ -751,7 +795,7 @@
           if (o) pick = { label: o.label, start: o.start_at, provider: o.provider, fee_eur: o.fee_eur };
         } else { pick = { label: body.choice }; }
         if (body.answer) pick = { label: body.choice, answer: body.answer, held: p.agent_notes && p.agent_notes.held };
-        var c = newCall({ parent_call_id: cid, request_text: p.request_text, business_name: p.business_name, to_e164: p.to_e164,
+        var c = newCall({ parent_call_id: cid, request_text: p.request_text, business_name: p.business_name, to_e164: p.to_e164, call_language: p.call_language,
           goal: p.goal + '. Call back: ' + (pick.label || ''), goal_lt: p.goal_lt, share_fields: p.share_fields,
           limits: Object.assign({}, p.limits, pick.start ? { time_windows: [{ from: pick.start, to: pick.start }] } : {}),
           agent_notes: Object.assign({}, p.agent_notes, { pick: pick }), status: 'confirmed', confirmed_at: iso() });
@@ -795,5 +839,5 @@
     return backend;
   }
 
-  window.DialessApi = { init: init, store: store };
+  window.DialessApi = { init: init, store: store, Lang: Lang };
 })();

@@ -113,7 +113,7 @@ export function registerElevenLabsRoutes(r: Router) {
         }),
       };
     }
-    return { json: withHints(call.id, { answer, instruction: 'Use this answer, in Lithuanian, and continue.' }) };
+    return { json: withHints(call.id, { answer, instruction: 'Use this answer, in the call language, and continue.' }) };
   });
 
   // log_safety: the business asked for something the agent must never share. Shows a green shield line.

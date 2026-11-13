@@ -40,7 +40,7 @@ const SCHEMA = {
     },
     business_name: { type: 'string', description: 'Who is being called, as best as can be told from the request. e.g. "Baltic Smile Dental". Empty if unknown.' },
     goal: { type: 'string', description: "The goal in one sentence, in the user's language, with exact days and dates, e.g. \"Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon\"." },
-    goal_lt: { type: 'string', description: 'The same goal in natural Lithuanian, for the voice agent.' },
+    goal_lt: { type: 'string', description: 'The same goal in the call language given below, natural and polite, for the voice agent.' },
     share_fields: {
       type: 'array',
       description: 'The only facts the agent may share on the call. Usually the user name and the current booking. Never card, ID, personal code or bank details.',
@@ -95,7 +95,7 @@ const SCHEMA = {
   required: ['blocked', 'business_name', 'goal', 'goal_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
 };
 
-const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses in Lithuania in Lithuanian on behalf of the user.
+const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses on behalf of the user, in the language the business speaks (the call language).
 Turn the user's request into a call card. Be precise with dates: resolve "Friday", "tomorrow", "next week" from today's date.
 
 Block the request (blocked=true) if the call would need any of these:
@@ -110,13 +110,14 @@ When blocked, still offer safe alternatives Dialess can do (e.g. ask how much is
 If the request misses something the business will surely ask (when, how many people, which service, budget), put a short question in missing_info instead of guessing, and leave that limit open. Do not ask about things the user clearly does not care about.
 
 Share as little as possible: the user's name, and the existing booking details if relevant. Phone number only if needed to find a booking.
-Write user-facing text in the user's language. Write goal_lt in natural, polite Lithuanian.`;
+Write user-facing text in the user's language. Write goal_lt in natural, polite words in the call language.`;
 
 export async function draftCard(input: {
   requestText: string;
   toNumber: string;
   userName: string;
   userLanguage: string;
+  callLanguage?: string;
   defaultMaxFee: number;
   businessHint?: string;
 }): Promise<CallCard> {
@@ -137,6 +138,7 @@ export async function draftCard(input: {
           `Today: ${now.text}\n` +
           `User name: ${input.userName}\n` +
           `User language: ${languageName(input.userLanguage)}\n` +
+          `Call language: ${languageName(input.callLanguage || 'lt')}\n` +
           `Default max extra fee (EUR): ${input.defaultMaxFee}\n` +
           `Number to call: ${input.toNumber}${input.businessHint ? ` (${input.businessHint})` : ''}\n` +
           `Request:\n"""${input.requestText}"""`,

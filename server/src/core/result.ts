@@ -49,7 +49,7 @@ const SCHEMA = {
       description: 'Did the AI read the result back and get a clear yes?',
       properties: {
         done: { type: 'boolean' },
-        quote_original: { type: 'string', description: 'The business reply in Lithuanian, e.g. "Taip, teisingai"' },
+        quote_original: { type: 'string', description: 'The business reply in the call language, e.g. "Taip, teisingai"' },
         quote_user_lang: { type: 'string' },
       },
       required: ['done'],
@@ -82,7 +82,7 @@ const SCHEMA = {
   required: ['outcome', 'status_line', 'headline', 'details', 'limit_checks', 'readback', 'unsure_fields', 'next_steps'],
 };
 
-const SYSTEM = `You write the result of a phone call that an AI assistant made in Lithuanian for a user.
+const SYSTEM = `You write the result of a phone call that an AI assistant made for a user, in the language the business speaks.
 You get the goal, the user's limits, every offer the AI checked against the limits (with the verdict from code), and the transcript.
 Rules:
 - A value counts as confirmed only if the AI read it back and the business clearly said yes. Otherwise use "unsure".
@@ -178,7 +178,7 @@ export async function writeResult(call: Call, lines: TranscriptLine[]): Promise<
             `Limits: ${limitsText(call.limits)}\n` +
             `Offers checked by code:\n${offers.map((o) => `- ${o.start_at ?? '?'} ${o.provider ?? ''} fee=${o.fee_eur ?? '?'} → ${o.verdict}${o.reasons.length ? ` (${o.reasons.join(' ')})` : ''}`).join('\n') || '- none'}\n` +
             `Call duration: ${call.duration_s ?? '?'} s, Twilio status: ${call.twilio_status ?? '?'}\n\n` +
-            `Transcript (Lithuanian original, translation in brackets):\n${transcriptText(lines) || '(empty)'}`,
+            `Transcript (original call language, translation in brackets):\n${transcriptText(lines) || '(empty)'}`,
         },
       ],
     });
