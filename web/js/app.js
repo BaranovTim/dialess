@@ -329,7 +329,7 @@
         '<p class="sub" style="margin:8px 0 22px">' + (mode === 'signup' ? 'One minute, then your first call.' : 'Sign in to make a call.') + '</p>' +
         '<form data-form="' + mode + '">' +
         (mode === 'signup' ? '<label class="field"><span>Your name</span><input name="name" autocomplete="name" placeholder="Amara Okafor" required></label>' : '') +
-        '<label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>' +
+        '<label class="field"><span>Email or phone number</span><input name="email" type="text" inputmode="email" autocomplete="username" placeholder="you@example.com or +370 612 34 567" required></label>' +
         '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="' + (mode === 'signup' ? 'new-password' : 'current-password') + '" minlength="6" placeholder="At least 6 characters" required></label>' +
         '<button class="btn primary big block" style="margin-top:16px">' + (mode === 'signup' ? 'Create account' : 'Sign in') + '</button></form>' +
         '<p class="small center" style="margin-top:16px">' + (mode === 'signup'

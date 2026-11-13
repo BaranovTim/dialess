@@ -79,8 +79,19 @@
         method: 'POST', headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify(body)
       });
       var j = await r.json().catch(function () { return {}; });
-      if (!r.ok) throw ApiError(j.msg || j.error_description || j.message || 'That did not work. Check your email and password.', j.error_code || 'auth', r.status);
+      if (!r.ok) throw ApiError(j.msg || j.error_description || j.message || 'That did not work. Check your email or phone number and password.', j.error_code || 'auth', r.status);
       return j;
+    }
+
+    // "you@example.com" or a phone number ("+370 612 34567", "8 612 34567") → the Supabase auth body
+    function ident(id) {
+      id = String(id || '').trim();
+      if (id.indexOf('@') > 0) return { email: id };
+      var d = id.replace(/[^\d+]/g, '');
+      if (/^\+\d{8,15}$/.test(d)) return { phone: d };
+      if (/^8\d{8}$/.test(d)) return { phone: '+370' + d.slice(1) }; // Lithuanian local format
+      if (/^00\d{8,15}$/.test(d)) return { phone: '+' + d.slice(2) };
+      throw ApiError('Enter an email, or a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
     }
 
     async function token() {
@@ -126,13 +137,14 @@
       simulate: !!cfg.simulate,
       getSession: function () { return session; },
       signIn: async function (email, password) {
-        save(await auth('token?grant_type=password', { email: email, password: password }));
+        save(await auth('token?grant_type=password', Object.assign(ident(email), { password: password })));
       },
       signUp: async function (name, email, password) {
-        var j = await auth('signup', { email: email, password: password, data: { display_name: name } });
+        var who = ident(email);
+        var j = await auth('signup', Object.assign({}, who, { password: password, data: { display_name: name } }));
         if (!save(j)) {
-          try { save(await auth('token?grant_type=password', { email: email, password: password })); }
-          catch (e) { throw ApiError('Account created. Confirm your email, then sign in.', 'confirm_email', 200); }
+          try { save(await auth('token?grant_type=password', Object.assign({}, who, { password: password }))); }
+          catch (e) { throw ApiError(who.phone ? 'Account created, but it needs a code by SMS first. Try signing in in a minute.' : 'Account created. Confirm your email, then sign in.', 'confirm_email', 200); }
         }
         // The database trigger copies the name; this covers accounts made before it existed.
         await rest('profiles?id=eq.' + uid(), { method: 'PATCH', body: JSON.stringify({ display_name: name }) }).catch(function () {});
