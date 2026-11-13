@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialess demo stage</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+  :root { --bg:#F5F5F5; --ink:#0A0A0A; --ink2:#4D4D4D; --muted:#8C8C8C; --line:#E0E0E0; --ok:#12A150; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family:'Figtree', system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  .stage { position:relative; width:100vw; height:100vh; display:grid; }
+  body.land .stage { grid-template-columns: minmax(0, 600px) auto; justify-content:center; align-items:center; padding: 0 80px; gap: 110px; }
+  body.port .stage { grid-template-rows: auto 1fr; justify-items:center; padding: 52px 48px 0; gap: 8px; }
+
+  .copy { position:relative; }
+  body.land .copy { height: 360px; }
+  body.port .copy { width:100%; height: 226px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:22px; letter-spacing:-.02em; }
+  .brand i { width:26px; height:26px; background:url(logo.svg) center/contain no-repeat; display:inline-block; }
+  .tag { display:inline-flex; align-items:center; gap:8px; margin-top:28px; font-size:13px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .tag b { color:var(--ink); }
+  body.port .tag { margin-top:20px; }
+  .cap { position:absolute; left:0; right:0; opacity:0; transform:translateY(14px); transition:opacity .45s ease, transform .45s ease; }
+  body.land .cap { top: 92px; }
+  body.port .cap { top: 78px; }
+  .cap.on { opacity:1; transform:none; }
+  .cap h2 { font-size:52px; line-height:1.04; letter-spacing:-.035em; font-weight:700; max-width: 560px; }
+  body.port .cap h2 { font-size:44px; max-width:none; }
+  .cap p { margin-top:18px; font-size:21px; line-height:1.4; color:var(--ink2); max-width: 520px; }
+  body.port .cap p { font-size:20px; margin-top:12px; max-width:none; }
+  .dots { position:absolute; left:0; bottom:0; display:flex; gap:8px; }
+  body.port .dots { display:none; }
+  .dots span { width:28px; height:4px; border-radius:2px; background:var(--line); transition:background .4s; }
+  .dots span.on { background:var(--ink); }
+
+  .phone { position:relative; background:#0A0A0A; border-radius:56px; padding:12px; box-shadow: 0 40px 90px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.08); }
+  .screen { position:relative; overflow:hidden; border-radius:44px; background:#F5F5F5; }
+  .screen iframe { border:0; display:block; transform-origin: 0 0; background:#F5F5F5; }
+  .notch { position:absolute; top:22px; left:50%; transform:translateX(-50%); width:110px; height:30px; border-radius:16px; background:#0A0A0A; z-index:3; }
+  .status { position:absolute; top:0; left:0; right:0; height:52px; z-index:2; display:flex; justify-content:space-between; align-items:center; padding:6px 34px 0 40px; font-weight:700; font-size:16px; background:var(--bg); }
+  .status em { font-style:normal; display:flex; gap:6px; align-items:center; }
+  .status em s { display:inline-block; width:24px; height:12px; border:1.6px solid #0A0A0A; border-radius:4px; position:relative; }
+  .status em s::after { content:''; position:absolute; inset:1.5px 5px 1.5px 1.5px; background:#0A0A0A; border-radius:1.5px; }
+
+  .tap { position:absolute; width:46px; height:46px; margin:-23px 0 0 -23px; border-radius:50%; background:rgba(10,10,10,.20); border:2px solid rgba(10,10,10,.45); pointer-events:none; z-index:50; opacity:0; transform:scale(.6); }
+  .tap.go { animation: tap .7s ease-out; }
+  @keyframes tap { 0% { opacity:0; transform:scale(.5); } 25% { opacity:1; transform:scale(1); } 100% { opacity:0; transform:scale(1.6); } }
+
+  .card { position:absolute; inset:0; z-index:60; background:#0A0A0A; color:#F5F5F5; display:flex; flex-direction:column; justify-content:center; padding: 0 120px; opacity:0; pointer-events:none; transition: opacity .6s ease; }
+  body.port .card { padding: 0 64px; }
+  .card.on { opacity:1; }
+  .card .brand i { background-image:url(logo-white.svg); }
+  .card .kicker { margin-top:48px; font-size:15px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:#808080; }
+  .card h1 { margin-top:14px; font-size:76px; line-height:1.0; letter-spacing:-.04em; font-weight:700; max-width: 980px; }
+  body.port .card h1 { font-size:66px; }
+  .card p { margin-top:24px; font-size:24px; line-height:1.4; color:#BDBDBD; max-width: 760px; }
+  .card .row { margin-top:44px; display:flex; flex-wrap:wrap; gap:12px 28px; color:#E0E0E0; font-weight:600; font-size:19px; }
+  .card .row span { display:flex; gap:10px; align-items:center; }
+  .card .row span::before { content:''; width:10px; height:10px; border-radius:50%; background:#3DD68C; }
+  .card .url { margin-top:56px; font-size:30px; font-weight:800; letter-spacing:-.02em; }
+  .card .who { display:flex; gap:22px; margin-top:40px; }
+  .card .who div { border:1px solid #2E2E2E; border-radius:18px; padding:16px 20px; font-size:18px; color:#BDBDBD; }
+  .card .who b { display:block; color:#F5F5F5; font-size:22px; margin-bottom:2px; }
+  body.port .card .who { flex-direction:column; gap:12px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="copy">
+    <div class="brand"><i></i>Dialess</div>
+    <div class="tag">Real-life test · <b id="stepno">01 / 07</b></div>
+    <div id="caps"></div>
+    <div class="dots" id="dots"></div>
+  </div>
+  <div class="phone" id="phone">
+    <div class="screen" id="screen">
+      <div class="status"><span id="clock">9:41</span><em>5G <s></s></em></div>
+      <div class="notch"></div>
+      <iframe id="app" title="Dialess app"></iframe>
+    </div>
+  </div>
+  <div class="tap" id="tap"></div>
+
+  <div class="card on" id="intro">
+    <div class="brand"><i></i>Dialess</div>
+    <div class="kicker">A real-life test</div>
+    <h1>Amara moved to Vilnius. Her dentist speaks only Lithuanian.</h1>
+    <p>She needs to move Wednesday's appointment to Friday. She doesn't speak Lithuanian, and she hates phone calls. Let's see what Dialess does.</p>
+  </div>
+  <div class="card" id="outro">
+    <div class="brand"><i></i>Dialess</div>
+    <div class="kicker">One request. Zero phone calls.</div>
+    <h1>Type what you need.<br>An AI makes the call.</h1>
+    <div class="row"><span>Says it is an AI, first sentence</span><span>Only agrees inside your limits</span><span>Never shares IDs or pays</span><span>You can take over by voice</span></div>
+    <div class="url">dialess.live</div>
+  </div>
+</div>
+<script>
+  var P = new URLSearchParams(location.search);
+  var port = P.get('o') === 'portrait';
+  document.body.className = port ? 'port' : 'land';
+  var CAPS = [
+    ['Sign up with your phone number', 'One SMS code and you are in. No forms, no passwords.'],
+    ['Your name, your language', 'Dialess talks to you in your language, and to the business in theirs. Then pick a picture.'],
+    ['Type what you need', 'In your own words, with the number to call.'],
+    ['Check the call card', 'The goal, what it may share, and your limits. Nothing is dialled until you confirm.'],
+    ['Watch the call live', 'The AI speaks Lithuanian. You read every line in English, with the original underneath.'],
+    ['It answers for you, safely', 'It says it is an AI in its first sentence. It never gives out ID numbers.'],
+    ['Only you decide', 'When the clinic asks something only you know, one tap answers it during the call.'],
+    ['Done. Here is the result.', 'The new time, who you will see, and what changed. Add it to your calendar.']
+  ];
+  var W = 390, H = port ? 760 : 780;
+  var scale = port ? 1.15 : 0.80;
+  var f = document.getElementById('app');
+  f.style.width = W + 'px'; f.style.height = (H - 0) + 'px';
+  f.style.transform = 'scale(' + scale + ')';
+  var topPad = 52;
+  var sc = document.getElementById('screen');
+  sc.style.width = (W * scale) + 'px';
+  sc.style.height = (H * scale + topPad) + 'px';
+  f.style.marginTop = topPad + 'px';
+  if (port) { document.getElementById('phone').style.alignSelf = 'start'; }
+  var caps = document.getElementById('caps'), dots = document.getElementById('dots');
+  CAPS.forEach(function (c, i) {
+    var d = document.createElement('div'); d.className = 'cap'; d.innerHTML = '<h2>' + c[0] + '</h2><p>' + c[1] + '</p>'; caps.appendChild(d);
+    var s = document.createElement('span'); dots.appendChild(s);
+  });
+  window.stage = {
+    scale: scale,
+    load: function (url) { return new Promise(function (r) { f.onload = function () { r(); }; f.src = url; }); },
+    cap: function (i) {
+      var all = caps.children;
+      for (var k = 0; k < all.length; k++) all[k].classList.toggle('on', k === i);
+      for (k = 0; k < dots.children.length; k++) dots.children[k].classList.toggle('on', k <= i);
+      document.getElementById('stepno').textContent = String(i + 1).padStart(2, '0') + ' / ' + String(CAPS.length).padStart(2, '0');
+    },
+    card: function (id, on) { document.getElementById(id).classList.toggle('on', on); },
+    tap: function (x, y) {
+      var t = document.getElementById('tap');
+      t.classList.remove('go'); void t.offsetWidth;
+      t.style.left = x + 'px'; t.style.top = y + 'px'; t.classList.add('go');
+    }
+  };
+</script>
+</body>
+</html>

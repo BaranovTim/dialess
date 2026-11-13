@@ -376,7 +376,9 @@
       '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
       '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
       '<div class="foot">You watch the call live, in your language.</div></section>' +
-      '<section class="auth"><div class="auth-box">' + form + (L.step === 'code' ? '' : demoLink) + '</div></section></div>';
+      '<section class="auth"><div class="auth-box">' + form + (L.step === 'code' ? '' : demoLink) + '</div></section></div>' +
+      (window.DialessLanding ? DialessLanding.html() : '');
+    if (window.DialessLanding) DialessLanding.mount();
   }
 
   function renderSetup() {

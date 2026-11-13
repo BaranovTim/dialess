@@ -120,6 +120,8 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
@@ -168,12 +170,31 @@ export function createServer(router: Router, opts: { staticDir?: string } = {}) 
       if (!m && opts.staticDir && (method === 'GET' || method === 'HEAD')) {
         const file = await readStatic(opts.staticDir, u.pathname);
         if (file) {
-          res.writeHead(200, {
+          const head = {
             'content-type': file.type,
             'cache-control': 'no-cache',
             'x-content-type-options': 'nosniff',
             'referrer-policy': 'strict-origin-when-cross-origin',
-          });
+            'accept-ranges': 'bytes',
+          };
+          // Byte ranges: Safari on iPhone only plays a video when the server answers them.
+          const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+          if (range && (range[1] || range[2])) {
+            const size = file.data.length;
+            let start = range[1] ? Number(range[1]) : size - Number(range[2]);
+            let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+            start = Math.max(0, start);
+            end = Math.min(end, size - 1);
+            if (start > end) {
+              res.writeHead(416, { ...head, 'content-range': `bytes */${size}` });
+              res.end();
+              return;
+            }
+            res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) });
+            res.end(method === 'HEAD' ? undefined : file.data.subarray(start, end + 1));
+            return;
+          }
+          res.writeHead(200, head);
           res.end(method === 'HEAD' ? undefined : file.data);
           return;
         }
