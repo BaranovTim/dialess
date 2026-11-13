@@ -1,0 +1,213 @@
+// Unit tests for the pure safety logic. Run: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+process.env.TWILIO_AUTH_TOKEN = '12345';
+process.env.TWILIO_ACCOUNT_SID = 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+process.env.TWILIO_API_KEY_SID = 'SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+process.env.TWILIO_API_KEY_SECRET = 'secret';
+process.env.TWILIO_TWIML_APP_SID = 'APxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+process.env.ELEVENLABS_WEBHOOK_SECRET = 'wsec_test';
+process.env.TOOL_SECRET = 'tool-secret';
+process.env.PUBLIC_URL = 'https://mycompany.com';
+
+const { toE164, checkCallee, prettyLt } = await import('../src/core/numbers.ts');
+const { maskSensitive, maskDeep } = await import('../src/core/safety.ts');
+const { checkOffer, cleanLimits, fmt, sameProvider, normLocal } = await import('../src/core/limits.ts');
+const { twilioSignature, injectAfterResponseOpen, transcriptionStart, voiceAccessToken } = await import('../src/providers/twilio.ts');
+const { verifyElevenLabsSignature, toolToken, verifyToolToken } = await import('../src/providers/elevenlabs.ts');
+const { enforceRules } = await import('../src/core/result.ts');
+const { canMove } = await import('../src/core/status.ts');
+const { Router, readStatic } = await import('../src/http.ts');
+const { config } = await import('../src/config.ts');
+const { toolDefinitions, dynamicVariables, FIRST_MESSAGE, AGENT_PROMPT } = await import('../src/core/agent.ts');
+
+const opts = { allowedCountryCodes: ['+370'], allowlist: [] as string[] };
+
+test('phone numbers normalize to E.164', () => {
+  assert.equal(toE164('+370 612 34 567'), '+37061234567');
+  assert.equal(toE164('8 612 34567'), '+37061234567');
+  assert.equal(toE164('861234567'), '+37061234567');
+  assert.equal(toE164('(5) 212 3456'), '+37052123456');
+  assert.equal(toE164('0037052123456'), '+37052123456');
+  assert.equal(toE164('hello'), null);
+  assert.equal(prettyLt('+37061234567'), '+370 612 34 567');
+  assert.equal(prettyLt('+37052123456'), '+370 5 212 3456');
+});
+
+test('emergency, short, foreign and premium numbers are refused', () => {
+  for (const n of ['112', '101', '102', '103', '+370 112']) {
+    const r = checkCallee(n, opts);
+    assert.equal(r.ok, false, n);
+    assert.equal((r as any).code, 'emergency', n);
+  }
+  assert.equal((checkCallee('1234', opts) as any).ok, false);
+  assert.equal((checkCallee('+4930123456', opts) as any).code, 'country_not_allowed');
+  assert.equal((checkCallee('+37090012345', opts) as any).code, 'premium_number');
+  assert.deepEqual(checkCallee('+370 5 212 3456', opts), { ok: true, e164: '+37052123456' });
+});
+
+test('allowlist limits who can be called', () => {
+  const allow = { allowedCountryCodes: ['+370'], allowlist: ['+37061234567'] };
+  assert.equal(checkCallee('+37061234567', allow).ok, true);
+  assert.equal((checkCallee('+37061234568', allow) as any).code, 'not_on_allowlist');
+});
+
+test('card numbers, IBANs and personal codes are masked', () => {
+  const r = maskSensitive('pay with 4921 1234 5678 0384 please, my code 38703181234, IBAN LT12 1000 0111 0100 1000');
+  // 4921123456780384 may not pass Luhn; use a real test card too
+  const v = maskSensitive('card 4111 1111 1111 1111');
+  assert.equal(v.text, 'card 4111 •••• •••• 1111');
+  assert.ok(v.found.includes('card'));
+  assert.ok(r.text.includes('•••••••••••'), r.text);
+  assert.ok(r.found.includes('personal_code'));
+  assert.ok(r.found.includes('iban'));
+  // phone numbers and times are left alone
+  assert.equal(maskSensitive('call +37061234567 at 14:30').text, 'call +37061234567 at 14:30');
+  assert.deepEqual(maskDeep({ a: ['card 4111111111111111'] }), { a: ['card 4111 •••• •••• 1111'] });
+});
+
+const limits = cleanLimits({
+  time_windows: [{ from: '2026-11-20T13:00', to: '2026-11-20T17:00' }],
+  max_extra_fee_eur: 0,
+  other_provider_ok: true,
+  must_keep: ['Cancel Wednesday only if a new slot is booked'],
+});
+
+test('check_offer allows offers inside the limits', () => {
+  const v = checkOffer({ start: '2026-11-20T14:30', provider: 'Dr Kazlauskienė' }, limits);
+  assert.equal(v.verdict, 'allowed');
+  assert.deepEqual(v.confirm_on_call, ['Confirm there is no extra fee.']);
+  assert.equal(checkOffer({ start: '2026-11-20 15:15', fee_eur: 0 }, limits).verdict, 'allowed');
+  assert.equal(checkOffer({ start: '2026-11-20T13:00' }, limits).verdict, 'allowed');
+  assert.equal(checkOffer({ start: '2026-11-20T16:45', end: '2026-11-20T17:00' }, limits).verdict, 'allowed');
+});
+
+test('check_offer refuses offers outside the limits', () => {
+  assert.equal(checkOffer({ start: '2026-11-20T17:30' }, limits).verdict, 'outside_limits');
+  assert.equal(checkOffer({ start: '2026-11-23T14:00' }, limits).verdict, 'outside_limits');
+  assert.equal(checkOffer({ start: '2026-11-20T16:45', end: '2026-11-20T17:15' }, limits).verdict, 'outside_limits');
+  const fee = checkOffer({ start: '2026-11-20T14:30', fee_eur: 10 }, limits);
+  assert.equal(fee.verdict, 'outside_limits');
+  assert.match(fee.reasons[0]!, /€10/);
+  assert.equal(checkOffer({}, limits).verdict, 'outside_limits'); // no time given
+  const onlyPetrauskas = cleanLimits({ ...limits, other_provider_ok: false, current_provider: 'Dr Petrauskas' });
+  assert.equal(checkOffer({ start: '2026-11-20T15:15', provider: 'gyd. Petrauską' }, onlyPetrauskas).verdict, 'allowed');
+  assert.equal(checkOffer({ start: '2026-11-20T14:30', provider: 'Kazlauskienė' }, onlyPetrauskas).verdict, 'outside_limits');
+});
+
+test('limit helpers', () => {
+  assert.equal(fmt('2026-11-20T15:15'), 'Fri 20 Nov, 15:15');
+  assert.equal(normLocal('2026-11-20T9:05:00+02:00'), '2026-11-20T09:05');
+  assert.ok(sameProvider('Dr Petrauskas', 'gyd. Petrausko'));
+  assert.ok(!sameProvider('Dr Petrauskas', 'Dr Kazlauskienė'));
+  const bad = cleanLimits({ time_windows: [{ from: 'x', to: 'y' }, { from: '2026-11-20T17:00', to: '2026-11-20T13:00' }], max_extra_fee_eur: -5 }, 3);
+  assert.deepEqual(bad.time_windows, []);
+  assert.equal(bad.max_extra_fee_eur, 3);
+});
+
+test('Twilio signature matches the documented example', () => {
+  const sig = twilioSignature('https://mycompany.com/myapp.php?foo=1&bar=2', {
+    CallSid: 'CA1234567890ABCDE',
+    Caller: '+12349013030',
+    Digits: '1234',
+    From: '+12349013030',
+    To: '+18005551212',
+  });
+  assert.equal(sig, '0/KCTR6DLpKmkAf8muzZqo1nDgQ=');
+});
+
+test('TwiML: transcription goes in front of the ElevenLabs stream', () => {
+  const el = '<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="wss://x"/></Connect></Response>';
+  const out = injectAfterResponseOpen(el, transcriptionStart('abc', 'https://s/t/abc'));
+  assert.ok(out.indexOf('<Start><Transcription') < out.indexOf('<Connect>'));
+  assert.match(out, /languageCode="lt-LT"/);
+  assert.match(out, /track="both_tracks"/);
+});
+
+test('ElevenLabs webhook signature: t=…,v0=… over "t.body", 30 min window', () => {
+  const body = '{"type":"post_call_transcription"}';
+  const t = 1_800_000_000;
+  const v0 = crypto.createHmac('sha256', 'wsec_test').update(`${t}.${body}`).digest('hex');
+  assert.equal(verifyElevenLabsSignature(body, `t=${t},v0=${v0}`, t + 10), true);
+  assert.equal(verifyElevenLabsSignature(body + ' ', `t=${t},v0=${v0}`, t + 10), false);
+  assert.equal(verifyElevenLabsSignature(body, `t=${t},v0=${v0}`, t + 3600), false);
+  assert.equal(verifyElevenLabsSignature(body, undefined, t), false);
+});
+
+test('per-call tool tokens', () => {
+  const tok = toolToken('call-1');
+  assert.equal(verifyToolToken('call-1', tok), true);
+  assert.equal(verifyToolToken('call-2', tok), false);
+  assert.equal(verifyToolToken('call-1', undefined), false);
+});
+
+test('Voice SDK token is a valid HS256 JWT with a voice grant', () => {
+  const jwt = voiceAccessToken('user-1');
+  const [h, p, s] = jwt.split('.');
+  const header = JSON.parse(Buffer.from(h!, 'base64url').toString());
+  const payload = JSON.parse(Buffer.from(p!, 'base64url').toString());
+  assert.equal(header.cty, 'twilio-fpa;v=1');
+  assert.equal(payload.grants.identity, 'user-1');
+  assert.equal(payload.grants.voice.outgoing.application_sid, 'APxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+  const expect = crypto.createHmac('sha256', 'secret').update(`${h}.${p}`).digest('base64url');
+  assert.equal(s, expect);
+});
+
+test('status only moves forward', () => {
+  assert.ok(canMove('draft', 'confirmed'));
+  assert.ok(!canMove('confirmed', 'confirmed')); // no double dial
+  assert.ok(!canMove('finished', 'in_call'));
+  assert.ok(!canMove('blocked', 'confirmed'));
+  assert.ok(canMove('in_call', 'waiting_for_user') && canMove('waiting_for_user', 'in_call'));
+  assert.ok(!canMove('ended', 'in_call'));
+});
+
+test('result rules: no "done" without an allowed check and a read-back', () => {
+  const base = {
+    outcome: 'done' as const, status_line: 'Moved', headline: 'Fri 20 Nov, 15:15', details: { start_local: '2026-11-20T15:15' },
+    limit_checks: [], readback: { done: true }, offers: [], unsure_fields: [], failure: null, next_steps: [], hold_until: null,
+  };
+  const call = { limits };
+  assert.equal(enforceRules(call, base, []).outcome, 'unsure');
+  assert.equal(enforceRules(call, base, [{ verdict: 'outside_limits', start_at: '2026-11-20T15:15' }]).outcome, 'unsure');
+  assert.equal(enforceRules(call, base, [{ verdict: 'allowed', start_at: '2026-11-20T14:30' }]).outcome, 'unsure'); // different time
+  assert.equal(enforceRules(call, base, [{ verdict: 'allowed', start_at: '2026-11-20T15:15' }]).outcome, 'done');
+  assert.equal(enforceRules(call, { ...base, readback: { done: false } }, [{ verdict: 'allowed', start_at: '2026-11-20T15:15' }]).outcome, 'unsure');
+});
+
+test('router matches params', () => {
+  const r = new Router();
+  r.post('/calls/:id/confirm', () => ({ json: 1 }));
+  assert.deepEqual(r.match('POST', '/calls/abc/confirm')?.params, { id: 'abc' });
+  assert.equal(r.match('GET', '/calls/abc/confirm'), null);
+});
+
+test('agent: fixed AI disclosure, tools take call_id from a variable', () => {
+  assert.match(FIRST_MESSAGE, /dirbtinio intelekto asistentas/);
+  const tools = toolDefinitions('https://srv');
+  assert.deepEqual(tools.map((t) => t.tool_config.name), ['check_offer', 'ask_user', 'log_safety']);
+  for (const t of tools) {
+    assert.equal((t.tool_config.api_schema.request_body_schema.properties as any).call_id.dynamic_variable, 'call_id');
+    assert.equal((t.tool_config.api_schema.request_headers as any)['x-dialess-token'].variable_name, 'secret__tool_token');
+  }
+  const vars = dynamicVariables(
+    { id: 'c1', limits, share_fields: [{ label: 'Name', value: 'Amara' }], agent_notes: { user_name_genitive_lt: 'Amaros Okafor' }, user_language: 'en', goal: 'Move', goal_lt: 'Perkelti', business_name: 'BS', to_e164: '+37052123456' } as any,
+    { display_name: 'Amara Okafor' } as any,
+  );
+  assert.equal(vars.user_name_genitive, 'Amaros Okafor');
+  assert.equal(vars.secret__tool_token, toolToken('c1'));
+  // every {{variable}} used by the agent is provided (ElevenLabs rejects calls with missing ones)
+  const used = [...(FIRST_MESSAGE + AGENT_PROMPT).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]!);
+  for (const v of used) assert.ok(v in vars, `missing dynamic variable ${v}`);
+});
+
+test('website files are served, nothing outside the web folder is', async () => {
+  const index = await readStatic(config.webDir, '/');
+  assert.ok(index && index.type.startsWith('text/html') && index.data.includes('Dialess'));
+  assert.equal((await readStatic(config.webDir, '/js/app.js'))?.type, 'text/javascript; charset=utf-8');
+  for (const p of ['/../server/package.json', '/..%2f..%2fserver%2f.env.example', '/%2e%2e/server/.env.example', '/js/../../server/src/index.ts', '/.env', '/missing.html']) {
+    assert.equal(await readStatic(config.webDir, p), null, p);
+  }
+});

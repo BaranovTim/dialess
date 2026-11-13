@@ -1,0 +1,90 @@
+// Minimal Supabase (PostgREST) client over fetch, using the service key.
+// The service key bypasses row-level security, so every query here must filter by owner itself.
+import { config } from './config.ts';
+import { HttpError } from './http.ts';
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+function headers(extra: Record<string, string> = {}): Record<string, string> {
+  const key = config.supabase.serviceKey;
+  const h: Record<string, string> = { apikey: key, 'content-type': 'application/json', ...extra };
+  // Legacy service_role keys are JWTs and go in Authorization too; new sb_secret_ keys go in apikey only.
+  if (key.startsWith('eyJ')) h.authorization = `Bearer ${key}`;
+  return h;
+}
+
+function qs(q: Query): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined) p.append(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+async function call<T>(method: string, path: string, q: Query, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  const url = `${config.supabase.url}/rest/v1/${path}${qs(q)}`;
+  const res = await fetch(url, {
+    method,
+    headers: headers(extra),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new HttpError(502, 'db_error', `Database ${method} ${path} failed (${res.status}): ${text.slice(0, 300)}`);
+  }
+  if (!text) return [] as unknown as T;
+  return JSON.parse(text) as T;
+}
+
+/** Filter helpers: eq('abc') → 'eq.abc' */
+export const eq = (v: string | number | boolean) => `eq.${v}`;
+export const inList = (vals: string[]) => `in.(${vals.map((v) => `"${v.replace(/"/g, '')}"`).join(',')})`;
+
+export const db = {
+  select<T = any>(table: string, q: Query = {}): Promise<T[]> {
+    return call<T[]>('GET', table, { select: '*', ...q });
+  },
+  async one<T = any>(table: string, q: Query): Promise<T | null> {
+    const rows = await call<T[]>('GET', table, { select: '*', limit: 1, ...q });
+    return rows[0] ?? null;
+  },
+  insert<T = any>(table: string, rows: object | object[], q: Query = {}): Promise<T[]> {
+    return call<T[]>('POST', table, q, rows, { prefer: 'return=representation' });
+  },
+  upsert<T = any>(table: string, rows: object | object[], onConflict: string): Promise<T[]> {
+    return call<T[]>('POST', table, { on_conflict: onConflict }, rows, {
+      prefer: 'return=representation,resolution=merge-duplicates',
+    });
+  },
+  /** Updates rows matching the filter and returns them. An empty array means nothing matched. */
+  update<T = any>(table: string, filter: Query, patch: object): Promise<T[]> {
+    return call<T[]>('PATCH', table, filter, patch, { prefer: 'return=representation' });
+  },
+  delete(table: string, filter: Query): Promise<unknown> {
+    return call('DELETE', table, filter, undefined, { prefer: 'return=minimal' });
+  },
+  async count(table: string, filter: Query): Promise<number> {
+    const url = `${config.supabase.url}/rest/v1/${table}${qs({ select: 'id', ...filter, limit: 1 })}`;
+    const res = await fetch(url, { method: 'GET', headers: headers({ prefer: 'count=exact' }) });
+    if (!res.ok) throw new HttpError(502, 'db_error', `Database count ${table} failed (${res.status})`);
+    const range = res.headers.get('content-range') || '';
+    const total = Number(range.split('/')[1]);
+    return Number.isFinite(total) ? total : 0;
+  },
+};
+
+/** Checks a user's Supabase access token and returns the user id. Cached for 60 s. */
+const tokenCache = new Map<string, { userId: string; until: number }>();
+
+export async function userFromToken(token: string): Promise<{ id: string; phone?: string; email?: string } | null> {
+  const hit = tokenCache.get(token);
+  if (hit && hit.until > Date.now()) return { id: hit.userId };
+  const res = await fetch(`${config.supabase.url}/auth/v1/user`, {
+    headers: { apikey: config.supabase.serviceKey, authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const u = (await res.json()) as { id?: string; phone?: string; email?: string };
+  if (!u.id) return null;
+  tokenCache.set(token, { userId: u.id, until: Date.now() + 60_000 });
+  if (tokenCache.size > 5000) tokenCache.clear();
+  return { id: u.id, phone: u.phone, email: u.email };
+}

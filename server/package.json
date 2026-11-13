@@ -1,0 +1,23 @@
+{
+  "name": "dialess-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dialess backend: the app types a request, an AI makes the phone call in Lithuanian.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/index.ts",
+    "simulate": "SIMULATE_CALLS=1 node --env-file-if-exists=.env --watch src/index.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "setup:agent": "node --env-file-if-exists=.env scripts/setup-elevenlabs.ts",
+    "try": "node --env-file-if-exists=.env scripts/try-call.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.0"
+  }
+}

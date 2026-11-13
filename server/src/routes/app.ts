@@ -1,0 +1,379 @@
+// Endpoints the Dialess app calls. Every request carries the user's Supabase access token:
+//   Authorization: Bearer <session.access_token>
+// History, results and settings are read straight from Supabase (row-level security), so they need no endpoint.
+import { config } from '../config.ts';
+import { db, eq, userFromToken } from '../db.ts';
+import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
+import { log } from '../log.ts';
+import * as twilio from '../providers/twilio.ts';
+import type { Call, CallerId, Offer, ShareField } from '../types.ts';
+import { draftCard } from '../core/card.ts';
+import {
+  confirmCall,
+  deleteHistory,
+  endAsFailed,
+  getProfile,
+  loadOwnCall,
+  verifiedCallerId,
+} from '../core/calls.ts';
+import { addEvent, translateLine } from '../core/events.ts';
+import { cleanLimits, fmt } from '../core/limits.ts';
+import { deliverAnswer, pendingQuestion, pushHint } from '../core/live.ts';
+import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
+import { maskSensitive } from '../core/safety.ts';
+import { isLive } from '../core/status.ts';
+
+async function requireUser(req: Req): Promise<{ id: string }> {
+  const h = String(req.headers.authorization || '');
+  const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  if (!token) throw unauthorized();
+  const user = await userFromToken(token);
+  if (!user) throw unauthorized('Your session expired. Sign in again.');
+  return user;
+}
+
+/** Simulation mode: caller IDs verify themselves a few seconds after the code is shown. */
+const simulatedVerifications = new Map<string, number>();
+
+export function registerAppRoutes(r: Router) {
+  // ---------------------------------------------------------------- 02 verify number
+  r.post('/caller-ids', async (req) => {
+    const user = await requireUser(req);
+    const phone = toE164(reqString(req.body.phone, 'phone', 40));
+    if (!phone || !phone.startsWith('+')) throw bad('Enter your full mobile number, for example +370 612 34 567.', 'invalid_number');
+
+    const already = await db.one<CallerId>('caller_ids', { user_id: eq(user.id), phone_e164: eq(phone), status: eq('verified') });
+    if (already) return { json: { caller_id: already, validation_code: null, already_verified: true } };
+
+    const [row] = await db.insert<CallerId>('caller_ids', { user_id: user.id, phone_e164: phone, status: 'pending' });
+
+    if (config.simulateCalls) {
+      simulatedVerifications.set(row!.id, Date.now() + 6000);
+      return { status: 201, json: { caller_id: row, validation_code: '482913', simulated: true } };
+    }
+    try {
+      // Twilio may already know the number (verified earlier on this account).
+      const existing = await twilio.findVerifiedCallerId(phone);
+      if (existing) {
+        const [v] = await db.update<CallerId>('caller_ids', { id: eq(row!.id) }, { status: 'verified', twilio_caller_id_sid: existing, verified_at: new Date().toISOString() });
+        return { json: { caller_id: v, validation_code: null, already_verified: true } };
+      }
+      const profile = await getProfile(user.id);
+      const v = await twilio.startCallerIdValidation(
+        phone,
+        `Dialess ${profile?.display_name || user.id.slice(0, 8)}`,
+        `${config.publicUrl}/twilio/caller-id/${row!.id}`,
+      );
+      await db.update('caller_ids', { id: eq(row!.id) }, { validation_call_sid: v.callSid });
+      return { status: 201, json: { caller_id: { ...row, validation_call_sid: v.callSid }, validation_code: v.validationCode } };
+    } catch (e) {
+      await db.update('caller_ids', { id: eq(row!.id) }, { status: 'failed' });
+      throw e;
+    }
+  });
+
+  r.get('/caller-ids/:id', async (req) => {
+    const user = await requireUser(req);
+    let row = await db.one<CallerId>('caller_ids', { id: eq(req.params.id!), user_id: eq(user.id) });
+    if (!row) throw notFound('Caller ID not found');
+    if (row.status === 'pending') {
+      if (config.simulateCalls) {
+        const at = simulatedVerifications.get(row.id);
+        if (at && Date.now() >= at) {
+          simulatedVerifications.delete(row.id);
+          row = (await db.update<CallerId>('caller_ids', { id: eq(row.id) }, { status: 'verified', verified_at: new Date().toISOString() }))[0] ?? row;
+        }
+      } else {
+        const sid = await twilio.findVerifiedCallerId(row.phone_e164).catch(() => null);
+        if (sid) {
+          row = (await db.update<CallerId>('caller_ids', { id: eq(row.id) }, { status: 'verified', twilio_caller_id_sid: sid, verified_at: new Date().toISOString() }))[0] ?? row;
+        }
+      }
+    }
+    return { json: { caller_id: row } };
+  });
+
+  // ---------------------------------------------------------------- 03 → 04 / 05 draft the call card
+  r.post('/calls/draft', async (req) => {
+    const user = await requireUser(req);
+    const rawText = reqString(req.body.request_text, 'request_text', 1000);
+    const toRaw = reqString(req.body.to, 'to (phone number)', 40);
+    const businessHint = optString(req.body.business_name, 'business_name', 120);
+
+    const masked = maskSensitive(rawText);
+    const profile = await getProfile(user.id);
+    const userName = profile?.display_name || 'the user';
+    const userLanguage = profile?.app_language || 'en';
+    const caller = await verifiedCallerId(user.id);
+
+    const numberCheck = checkCallee(toRaw, { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
+    const base = {
+      user_id: user.id,
+      request_text: masked.text,
+      caller_id_id: caller?.id ?? null,
+      user_language: userLanguage,
+      call_language: profile?.call_language || 'lt',
+    };
+
+    // Emergency numbers are refused by code, before any AI is involved.
+    if (!numberCheck.ok && numberCheck.code === 'emergency') {
+      const [call] = await db.insert<Call>('calls', {
+        ...base,
+        business_name: businessHint || '',
+        to_e164: toRaw.replace(/\s/g, ''),
+        status: 'blocked',
+        outcome: 'blocked',
+        blocked_reason: numberCheck.reason,
+      });
+      return {
+        status: 201,
+        json: { call, blocked: true, category: 'emergency', reason: numberCheck.reason, alternatives: [], masked: masked.found },
+      };
+    }
+    if (!numberCheck.ok) throw bad(numberCheck.reason, numberCheck.code);
+
+    const card = await draftCard({
+      requestText: masked.text,
+      toNumber: prettyLt(numberCheck.e164),
+      userName,
+      userLanguage,
+      defaultMaxFee: Number(profile?.default_max_fee_eur ?? 0),
+      businessHint,
+    });
+
+    if (card.blocked) {
+      const [call] = await db.insert<Call>('calls', {
+        ...base,
+        business_name: card.business_name,
+        to_e164: numberCheck.e164,
+        status: 'blocked',
+        outcome: 'blocked',
+        blocked_reason: card.blocked_reason || 'Dialess cannot make this call.',
+      });
+      return {
+        status: 201,
+        json: {
+          call,
+          blocked: true,
+          category: card.blocked_category || 'other',
+          reason: call!.blocked_reason,
+          alternatives: card.alternatives || [],
+          masked: masked.found,
+        },
+      };
+    }
+
+    const [call] = await db.insert<Call>('calls', {
+      ...base,
+      business_name: card.business_name,
+      to_e164: numberCheck.e164,
+      goal: card.goal,
+      goal_lt: card.goal_lt,
+      share_fields: card.share_fields,
+      limits: card.limits,
+      agent_notes: {
+        user_name_genitive_lt: card.user_name_genitive_lt,
+        current_booking: card.current_booking,
+        missing_info: card.missing_info,
+      },
+      status: 'draft',
+    });
+
+    return {
+      status: 201,
+      json: {
+        call,
+        blocked: false,
+        missing_info: card.missing_info,
+        masked: masked.found,
+        caller_id: caller ? { id: caller.id, phone: caller.phone_e164, pretty: prettyLt(caller.phone_e164), verified: true } : null,
+        to_pretty: prettyLt(numberCheck.e164),
+      },
+    };
+  });
+
+  // ---------------------------------------------------------------- 04 edit the card
+  r.patch('/calls/:id', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (call.status !== 'draft') throw conflict('Only a call that has not started can be edited.', 'not_draft');
+
+    const patch: Partial<Call> = {};
+    const b = req.body || {};
+    if (b.business_name !== undefined) patch.business_name = optString(b.business_name, 'business_name', 120) || '';
+    if (b.to !== undefined) {
+      const chk = checkCallee(reqString(b.to, 'to', 40), { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
+      if (!chk.ok) throw bad(chk.reason, chk.code);
+      patch.to_e164 = chk.e164;
+    }
+    if (b.goal !== undefined) {
+      patch.goal = maskSensitive(reqString(b.goal, 'goal', 500)).text;
+      patch.goal_lt = config.claude.apiKey ? await translateLine(patch.goal, 'lt', call.user_language) : patch.goal;
+    }
+    if (b.share_fields !== undefined) {
+      if (!Array.isArray(b.share_fields)) throw bad('share_fields must be a list');
+      const fields: ShareField[] = b.share_fields
+        .filter((f: any) => f && typeof f.label === 'string' && typeof f.value === 'string')
+        .map((f: any) => ({ label: f.label.slice(0, 60), value: maskSensitive(f.value.slice(0, 200)).text }))
+        .slice(0, 6);
+      patch.share_fields = fields;
+    }
+    if (b.limits !== undefined) patch.limits = cleanLimits({ ...call.limits, ...b.limits }, call.limits.max_extra_fee_eur);
+    if (b.caller_id_id !== undefined) {
+      const c = await verifiedCallerId(user.id, String(b.caller_id_id));
+      if (!c || c.id !== b.caller_id_id) throw bad('That caller ID is not verified.', 'caller_id_not_verified');
+      patch.caller_id_id = c.id;
+    }
+    if (!Object.keys(patch).length) throw bad('Nothing to change.');
+
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, patch);
+    if (!updated) throw conflict('The call already started.', 'not_draft');
+    return { json: { call: updated } };
+  });
+
+  // ---------------------------------------------------------------- 04 → 06 Confirm: the only path that dials
+  r.post('/calls/:id/confirm', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    const started = await confirmCall(call, user.id);
+    return { json: { call: started } };
+  });
+
+  // ---------------------------------------------------------------- 08 answer the AI's question
+  r.post('/calls/:id/answer', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (!isLive(call.status)) throw conflict('The call has ended.', 'call_not_live');
+    const answer = maskSensitive(reqString(req.body.answer, 'answer', 300)).text;
+    const waiting = pendingQuestion(call.id);
+    await addEvent(call, { kind: 'answer', speaker: 'user', text_user_lang: answer, meta: { question_event_id: waiting } });
+    const delivered = deliverAnswer(call.id, answer);
+    if (!delivered) pushHint(call.id, `Answer from the user: ${answer}`); // late answer: hand it over as a hint
+    return { json: { delivered: !!delivered } };
+  });
+
+  // ---------------------------------------------------------------- 07 type a hint
+  r.post('/calls/:id/hint', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (!isLive(call.status)) throw conflict('The call has ended.', 'call_not_live');
+    const text = maskSensitive(reqString(req.body.text, 'text', 300)).text;
+    const ev = await addEvent(call, { kind: 'hint', speaker: 'user', text_user_lang: text });
+    pushHint(call.id, text);
+    return { json: { event: ev } };
+  });
+
+  // ---------------------------------------------------------------- 09 take over by voice
+  r.post('/calls/:id/takeover', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (!['in_call', 'waiting_for_user'].includes(call.status)) throw conflict('You can take over once the call is connected.', 'call_not_connected');
+    const mode = req.body.mode === 'interpret' ? 'interpret' : 'direct';
+    if (mode === 'interpret') {
+      throw new HttpError(501, 'interpreter_preview', '"AI interprets for me" is coming soon. Use "I speak Lithuanian" for now.');
+    }
+
+    if (config.simulateCalls) {
+      await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
+      await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak Lithuanian directly', meta: { mode, direction: 'takeover', simulated: true } });
+      return { json: { mode, simulated: true, token: null } };
+    }
+    if (!call.twilio_call_sid) throw conflict('The call is not connected yet.', 'call_not_connected');
+
+    const token = twilio.voiceAccessToken(user.id);
+    await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
+    await twilio.updateCallTwiml(call.twilio_call_sid, twilio.twimlBusinessToConference(call.id));
+    await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak Lithuanian directly', meta: { mode, direction: 'takeover' } });
+    // The app now runs: device = new Device(token); device.connect({ params: { callId } })
+    return { json: { mode, token, identity: user.id, connect_params: { callId: call.id } } };
+  });
+
+  r.post('/calls/:id/handback', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (!isLive(call.status)) throw conflict('The call has ended.', 'call_not_live');
+    if (call.speaking !== 'user') return { json: { ok: true, already: true } };
+    await db.update('calls', { id: eq(call.id) }, { speaking: 'ai' });
+    if (!config.simulateCalls && call.twilio_call_sid) {
+      await twilio.redirectCall(call.twilio_call_sid, `${config.publicUrl}/twilio/voice/${call.id}?resume=1`);
+    }
+    await addEvent(call, { kind: 'takeover', speaker: 'ai', text_user_lang: 'The AI is back on the call', meta: { direction: 'handback' } });
+    return { json: { ok: true } };
+  });
+
+  // ---------------------------------------------------------------- 06–09 end / cancel
+  r.post('/calls/:id/end', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (!isLive(call.status)) return { json: { ok: true, already_ended: true } };
+    await addEvent(call, { kind: 'system', text_user_lang: 'You ended the call', meta: { type: 'user_end' } });
+    if (config.simulateCalls) {
+      const { stopSimulatedCall } = await import('../core/simulator.ts');
+      stopSimulatedCall(call.id);
+    } else if (call.twilio_call_sid) {
+      await twilio.hangUp(call.twilio_call_sid); // the status webhook writes the ending
+    } else {
+      await endAsFailed(call, 'canceled', 'You cancelled the call before it connected.');
+    }
+    return { json: { ok: true } };
+  });
+
+  // ---------------------------------------------------------------- 11 / 12 call back with the user's choice
+  r.post('/calls/:id/callback', async (req) => {
+    const user = await requireUser(req);
+    const parent = await loadOwnCall(req.params.id!, user.id);
+    if (parent.status !== 'finished' || !['needs_ok', 'unsure'].includes(parent.outcome || '')) {
+      throw conflict('Only a call that needs your OK or is unsure can be called back.', 'cannot_call_back');
+    }
+    const offerId = optString(req.body.offer_id, 'offer_id', 64);
+    const choice = optString(req.body.choice, 'choice', 300);
+    if (!offerId && !choice) throw bad('Pick an offer or write what to say.');
+
+    const limits = { ...parent.limits };
+    let choiceText = choice ? maskSensitive(choice).text : '';
+    if (offerId) {
+      const offer = await db.one<Offer>('call_offers', { id: eq(offerId), call_id: eq(parent.id) });
+      if (!offer) throw notFound('Offer not found');
+      choiceText = `Book ${offer.label || [offer.start_at && fmt(offer.start_at), offer.provider].filter(Boolean).join(' with ')}`;
+      // The user explicitly picked this offer, so it becomes the only allowed slot.
+      if (offer.start_at) limits.time_windows = [{ from: offer.start_at, to: offer.end_at || offer.start_at }];
+      if (offer.fee_eur != null && Number(offer.fee_eur) > limits.max_extra_fee_eur) limits.max_extra_fee_eur = Number(offer.fee_eur);
+      if (offer.provider) {
+        limits.current_provider = offer.provider;
+        limits.other_provider_ok = false;
+      }
+    }
+
+    const goal = `${parent.goal}. Call back: ${choiceText}`;
+    const choiceLt = config.claude.apiKey ? await translateLine(choiceText, 'lt', parent.user_language).catch(() => choiceText) : choiceText;
+    const goalLt = `${parent.goal_lt}. Skambinu dar kartą: ${choiceLt}`;
+
+    const [child] = await db.insert<Call>('calls', {
+      user_id: user.id,
+      parent_call_id: parent.id,
+      caller_id_id: parent.caller_id_id,
+      request_text: parent.request_text,
+      business_name: parent.business_name,
+      to_e164: parent.to_e164,
+      goal: goal.slice(0, 500),
+      goal_lt: goalLt.slice(0, 600),
+      share_fields: parent.share_fields,
+      limits: cleanLimits(limits, parent.limits.max_extra_fee_eur),
+      agent_notes: { ...parent.agent_notes, current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; they offered: ${choiceText})`.trim() },
+      call_language: parent.call_language,
+      user_language: parent.user_language,
+      status: 'draft',
+    });
+    // Tapping "Call back and book …" on screen 11 is the user's Confirm for this new call.
+    const started = await confirmCall(child!, user.id);
+    return { status: 201, json: { call: started } };
+  });
+
+  // ---------------------------------------------------------------- 15 delete all call history
+  r.delete('/history', async (req) => {
+    const user = await requireUser(req);
+    const out = await deleteHistory(user.id);
+    log.info(`deleted ${out.deleted} calls for a user`);
+    return { json: out };
+  });
+}

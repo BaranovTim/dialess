@@ -1,0 +1,209 @@
+-- Dialess database schema for Supabase (Postgres).
+-- Run once in the Supabase SQL editor (Dashboard → SQL → New query → paste → Run).
+--
+-- Rules:
+--   * Row-level security on every table: a user can only read their own rows.
+--   * Only the server (service key, bypasses RLS) writes calls, call_events,
+--     call_offers and results. The app writes nothing except its own profile settings.
+--   * No audio anywhere: only text.
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- profiles: one per user, filled at first launch (screens 01 and 15)
+-- ---------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id                  uuid primary key references auth.users (id) on delete cascade,
+  display_name        text,
+  app_language        text not null default 'en',      -- language the user types and reads
+  call_language       text not null default 'lt',      -- language the AI speaks on calls
+  theme               text not null default 'light' check (theme in ('light', 'dark', 'system')),
+  show_original       boolean not null default true,   -- show the Lithuanian line under each translation
+  default_max_fee_eur numeric(8, 2) not null default 0 check (default_max_fee_eur >= 0),
+  created_at          timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- caller_ids: the user's own number, verified with Twilio (screen 02)
+-- ---------------------------------------------------------------------------
+create table if not exists public.caller_ids (
+  id                   uuid primary key default gen_random_uuid(),
+  user_id              uuid not null references auth.users (id) on delete cascade,
+  phone_e164           text not null,
+  twilio_caller_id_sid text,
+  validation_call_sid  text,
+  status               text not null default 'pending' check (status in ('pending', 'verified', 'failed')),
+  verified_at          timestamptz,
+  created_at           timestamptz not null default now()
+);
+create index if not exists caller_ids_user_idx on public.caller_ids (user_id, created_at desc);
+
+-- ---------------------------------------------------------------------------
+-- calls: the call card (screen 04) is this row before Confirm.
+--
+-- status moves only forward:
+--   draft → confirmed → ringing → in_call ⇄ waiting_for_user → ended → finished
+--   draft → blocked (never dials)
+-- outcome is set when status becomes finished: done | needs_ok | unsure | failed
+-- ---------------------------------------------------------------------------
+create table if not exists public.calls (
+  id               uuid primary key default gen_random_uuid(),
+  user_id          uuid not null references auth.users (id) on delete cascade,
+  caller_id_id     uuid references public.caller_ids (id) on delete set null,
+  parent_call_id   uuid references public.calls (id) on delete set null,
+
+  request_text     text not null,                 -- what the user typed (card numbers masked)
+  business_name    text not null default '',
+  to_e164          text not null default '',
+  goal             text not null default '',      -- in the user's language
+  goal_lt          text not null default '',      -- the same goal in Lithuanian, for the agent
+  share_fields     jsonb not null default '[]',   -- [{label, value}]
+  limits           jsonb not null default '{}',   -- {time_windows, max_extra_fee_eur, other_provider_ok, current_provider, must_keep}
+  agent_notes      jsonb not null default '{}',   -- {user_name_genitive_lt, current_booking, missing_info}
+  call_language    text not null default 'lt',
+  user_language    text not null default 'en',
+
+  status           text not null default 'draft' check (status in (
+                     'draft', 'blocked', 'confirmed', 'ringing', 'in_call',
+                     'waiting_for_user', 'ended', 'finished')),
+  outcome          text check (outcome in ('done', 'needs_ok', 'unsure', 'failed', 'blocked')),
+  blocked_reason   text,
+  speaking         text not null default 'ai' check (speaking in ('ai', 'user')),
+
+  twilio_call_sid      text,
+  twilio_status        text,
+  el_conversation_ids  text[] not null default '{}',
+
+  confirmed_at     timestamptz,
+  started_at       timestamptz,
+  ended_at         timestamptz,
+  duration_s       integer,
+  created_at       timestamptz not null default now()
+);
+create index if not exists calls_user_idx on public.calls (user_id, created_at desc);
+create index if not exists calls_twilio_idx on public.calls (twilio_call_sid);
+
+-- ---------------------------------------------------------------------------
+-- call_events: the live transcript. The app subscribes with Supabase Realtime
+-- (filter call_id=eq.<id>) and renders lines ordered by seq.
+--   kind:    turn | system | shield | question | answer | hint | takeover
+--   speaker: ai | business | user  (null for system lines)
+-- A turn is inserted first with text_original, then updated with
+-- text_user_lang when the translation arrives (listen for INSERT and UPDATE).
+-- ---------------------------------------------------------------------------
+create table if not exists public.call_events (
+  id              uuid primary key default gen_random_uuid(),
+  call_id         uuid not null references public.calls (id) on delete cascade,
+  user_id         uuid not null references auth.users (id) on delete cascade,
+  seq             bigint generated always as identity,
+  at              timestamptz not null default now(),
+  t_offset_s      integer,                         -- seconds since the call was answered
+  kind            text not null check (kind in ('turn', 'system', 'shield', 'question', 'answer', 'hint', 'takeover')),
+  speaker         text check (speaker in ('ai', 'business', 'user')),
+  text_user_lang  text,
+  text_original   text,
+  meta            jsonb not null default '{}'
+);
+create index if not exists call_events_call_idx on public.call_events (call_id, seq);
+
+-- ---------------------------------------------------------------------------
+-- call_offers: every offer the agent checked with check_offer (screen 11 lists them)
+-- ---------------------------------------------------------------------------
+create table if not exists public.call_offers (
+  id          uuid primary key default gen_random_uuid(),
+  call_id     uuid not null references public.calls (id) on delete cascade,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  start_at    text,              -- local Vilnius time, 'YYYY-MM-DDTHH:MM'
+  end_at      text,
+  provider    text,
+  fee_eur     numeric(8, 2),
+  verdict     text not null check (verdict in ('allowed', 'outside_limits')),
+  reasons     jsonb not null default '[]',
+  label       text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists call_offers_call_idx on public.call_offers (call_id, created_at);
+
+-- ---------------------------------------------------------------------------
+-- results: written once by the server after the call (screens 10 to 13)
+-- ---------------------------------------------------------------------------
+create table if not exists public.results (
+  call_id        uuid primary key references public.calls (id) on delete cascade,
+  user_id        uuid not null references auth.users (id) on delete cascade,
+  outcome        text not null check (outcome in ('done', 'needs_ok', 'unsure', 'failed', 'blocked')),
+  status_line    text not null default '',
+  headline       text not null default '',
+  details        jsonb not null default '{}',
+  limit_checks   jsonb not null default '[]',
+  readback       jsonb not null default '{}',
+  offers         jsonb not null default '[]',
+  unsure_fields  jsonb not null default '[]',
+  failure        jsonb,
+  next_steps     jsonb not null default '[]',
+  hold_until     text,
+  created_at     timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Row-level security
+-- ---------------------------------------------------------------------------
+alter table public.profiles    enable row level security;
+alter table public.caller_ids  enable row level security;
+alter table public.calls       enable row level security;
+alter table public.call_events enable row level security;
+alter table public.call_offers enable row level security;
+alter table public.results     enable row level security;
+
+drop policy if exists "own profile read"   on public.profiles;
+drop policy if exists "own profile update" on public.profiles;
+create policy "own profile read"   on public.profiles for select using (id = auth.uid());
+create policy "own profile update" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
+
+drop policy if exists "own caller ids" on public.caller_ids;
+create policy "own caller ids" on public.caller_ids for select using (user_id = auth.uid());
+
+drop policy if exists "own calls" on public.calls;
+create policy "own calls" on public.calls for select using (user_id = auth.uid());
+
+drop policy if exists "own events" on public.call_events;
+create policy "own events" on public.call_events for select using (user_id = auth.uid());
+
+drop policy if exists "own offers" on public.call_offers;
+create policy "own offers" on public.call_offers for select using (user_id = auth.uid());
+
+drop policy if exists "own results" on public.results;
+create policy "own results" on public.results for select using (user_id = auth.uid());
+
+-- The app may only change these profile columns itself.
+revoke update on public.profiles from authenticated;
+grant update (display_name, app_language, call_language, theme, show_original, default_max_fee_eur)
+  on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- A profile row for every new user
+-- ---------------------------------------------------------------------------
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, display_name)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', new.raw_user_meta_data ->> 'name'))
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- Realtime: push changes on these tables to the app
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  begin alter publication supabase_realtime add table public.calls;       exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.call_events; exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.results;     exception when duplicate_object then null; end;
+  begin alter publication supabase_realtime add table public.call_offers; exception when duplicate_object then null; end;
+end $$;

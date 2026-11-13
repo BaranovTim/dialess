@@ -1,0 +1,249 @@
+// The call service: drafts, Confirm (the only path that dials), endings and results.
+import { config } from '../config.ts';
+import { db, eq, inList } from '../db.ts';
+import { HttpError, conflict, forbidden, notFound } from '../http.ts';
+import { log } from '../log.ts';
+import { deleteConversation } from '../providers/elevenlabs.ts';
+import * as twilio from '../providers/twilio.ts';
+import type { Call, CallerId, Profile } from '../types.ts';
+import { addEvent, addTurn, listEvents } from './events.ts';
+import { clearLive } from './live.ts';
+import { prettyLt, checkCallee } from './numbers.ts';
+import { failureResult, linesFromEvents, writeResult, type TranscriptLine } from './result.ts';
+import { moveTo } from './status.ts';
+import { startOfLocalDayIso } from './time.ts';
+
+export async function getProfile(userId: string): Promise<Profile | null> {
+  return db.one<Profile>('profiles', { id: eq(userId) });
+}
+
+export async function loadCall(id: string): Promise<Call | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return db.one<Call>('calls', { id: eq(id) });
+}
+
+export async function loadOwnCall(id: string, userId: string): Promise<Call> {
+  const call = await loadCall(id);
+  if (!call || call.user_id !== userId) throw notFound('Call not found');
+  return call;
+}
+
+export async function verifiedCallerId(userId: string, preferredId?: string | null): Promise<CallerId | null> {
+  if (preferredId) {
+    const c = await db.one<CallerId>('caller_ids', { id: eq(preferredId), user_id: eq(userId), status: eq('verified') });
+    if (c) return c;
+  }
+  return db.one<CallerId>('caller_ids', { user_id: eq(userId), status: eq('verified'), order: 'verified_at.desc' });
+}
+
+// ---------- spending guards ----------
+
+export async function checkSpendGuards(userId: string) {
+  const today = await db.count('calls', {
+    user_id: eq(userId),
+    confirmed_at: `gte.${startOfLocalDayIso()}`,
+  });
+  if (today >= config.limits.maxCallsPerUserPerDay) {
+    throw new HttpError(429, 'daily_limit', `You can make ${config.limits.maxCallsPerUserPerDay} calls a day. Try again tomorrow.`);
+  }
+  const rows = await db.select<{ duration_s: number | null; status: string }>('calls', {
+    select: 'duration_s,status',
+    status: inList(['confirmed', 'ringing', 'in_call', 'waiting_for_user', 'ended', 'finished']),
+    limit: 10000,
+  });
+  const live = rows.filter((r) => r.duration_s == null).length;
+  const minutes = rows.reduce((s, r) => s + (r.duration_s ?? 0), 0) / 60 + live * (config.limits.maxCallSeconds / 60);
+  const spent = minutes * config.limits.costPerMinuteUsd;
+  if (spent >= config.limits.budgetUsd) {
+    log.warn(`budget switch: estimated $${spent.toFixed(2)} of $${config.limits.budgetUsd}`);
+    throw new HttpError(503, 'budget_reached', 'Dialess has reached its call budget for this weekend. No new calls can start.');
+  }
+}
+
+// ---------- Confirm: the only code path that dials ----------
+
+export async function confirmCall(call: Call, userId: string): Promise<Call> {
+  if (call.user_id !== userId) throw forbidden();
+  if (call.status !== 'draft') throw conflict(`This call is already ${call.status}.`, 'not_draft');
+  if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
+
+  const caller = await verifiedCallerId(userId, call.caller_id_id);
+  if (!caller) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
+
+  const check = checkCallee(call.to_e164, { allowedCountryCodes: config.allowedCountryCodes, allowlist: config.callAllowlist });
+  if (!check.ok) throw conflict(check.reason, check.code);
+
+  await checkSpendGuards(userId);
+
+  // Atomic draft → confirmed. A double tap cannot dial twice.
+  const confirmed = await moveTo(call.id, 'confirmed', { confirmed_at: new Date().toISOString(), caller_id_id: caller.id });
+  if (!confirmed) throw conflict('This call was already confirmed.', 'not_draft');
+
+  await addEvent(confirmed, {
+    kind: 'system',
+    text_user_lang: `Calling ${confirmed.business_name || prettyLt(confirmed.to_e164)} from your number ${prettyLt(caller.phone_e164)}`,
+    meta: { type: 'dialing' },
+  });
+
+  if (config.simulateCalls) {
+    const { simulateCall } = await import('./simulator.ts');
+    simulateCall(confirmed).catch((e) => log.error('simulator failed', e));
+    return confirmed;
+  }
+
+  try {
+    const tw = await twilio.createCall({
+      to: confirmed.to_e164,
+      from: caller.phone_e164,
+      url: `${config.publicUrl}/twilio/voice/${confirmed.id}`,
+      statusCallback: `${config.publicUrl}/twilio/status/${confirmed.id}`,
+      timeLimitS: config.limits.maxCallSeconds,
+    });
+    const [updated] = await db.update<Call>('calls', { id: eq(confirmed.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
+    return updated ?? confirmed;
+  } catch (e: any) {
+    log.error('Twilio createCall failed', e?.message);
+    await endAsFailed(confirmed, 'failed', `The call could not be started: ${e?.message || 'unknown error'}`);
+    throw e;
+  }
+}
+
+// ---------- endings ----------
+
+const TWILIO_FAIL: Record<string, string> = { busy: 'busy', 'no-answer': 'no_answer', failed: 'failed', canceled: 'canceled' };
+
+export function failureReasonForTwilio(status: string): string | null {
+  return TWILIO_FAIL[status] ?? null;
+}
+
+/** Ends a call that never got going (busy, no answer, failed) and writes a fixed failure result. */
+export async function endAsFailed(call: Call, reason: string, detail: string) {
+  await moveTo(call.id, 'ended', { ended_at: new Date().toISOString() });
+  clearLive(call.id);
+  const r = failureResult(call, reason, detail);
+  await db.upsert('results', { ...r, call_id: call.id, user_id: call.user_id }, 'call_id');
+  await moveTo(call.id, 'finished', { outcome: 'failed' });
+  await addEvent(call, { kind: 'system', text_user_lang: r.headline, meta: { type: 'ended', reason } });
+}
+
+// ElevenLabs transcripts that arrived by post-call webhook, kept in memory until the result is written.
+const elTranscripts = new Map<string, TranscriptLine[]>();
+const resultTimers = new Map<string, NodeJS.Timeout>();
+const resultRunning = new Set<string>();
+
+export function rememberElTranscript(callId: string, lines: TranscriptLine[]) {
+  const prev = elTranscripts.get(callId) ?? [];
+  elTranscripts.set(callId, [...prev, ...lines]);
+}
+
+/** Called when Twilio reports the call completed. Waits briefly for ElevenLabs' post-call webhook. */
+export function scheduleResult(callId: string, waitS = config.limits.resultWaitS) {
+  if (resultTimers.has(callId)) return;
+  const t = setTimeout(() => {
+    resultTimers.delete(callId);
+    runResult(callId).catch((e) => log.error('result failed', e));
+  }, waitS * 1000);
+  resultTimers.set(callId, t);
+}
+
+/** Runs the result step now (e.g. the post-call webhook arrived). Safe to call more than once. */
+export async function runResult(callId: string) {
+  const timer = resultTimers.get(callId);
+  if (timer) {
+    clearTimeout(timer);
+    resultTimers.delete(callId);
+  }
+  if (resultRunning.has(callId)) return;
+  resultRunning.add(callId);
+  try {
+    const call = await loadCall(callId);
+    if (!call || call.status !== 'ended') return;
+    if (await db.one('results', { call_id: eq(callId), select: 'call_id' })) {
+      await moveTo(callId, 'finished', {});
+      return;
+    }
+    clearLive(callId);
+
+    let events = await listEvents(callId);
+    let lines = linesFromEvents(events);
+    const el = elTranscripts.get(callId) ?? [];
+    elTranscripts.delete(callId);
+
+    // Plan B for the transcript: if no live lines arrived, show ElevenLabs' transcript in the app now.
+    if (!events.some((e) => e.kind === 'turn') && el.length) {
+      for (const l of el) {
+        await addTurn(call, l.speaker === 'AI' ? 'ai' : 'business', l.original, { source: 'elevenlabs_post_call', t: l.t });
+      }
+      events = await listEvents(callId);
+      lines = linesFromEvents(events);
+    }
+
+    const businessSpoke = lines.some((l) => l.speaker === 'Business' && l.original.trim());
+    let result;
+    if (!businessSpoke && (call.duration_s ?? 0) < 20) {
+      const r = failureResult(call, 'hung_up', 'The call ended before the business said anything. Nothing changed.');
+      result = { ...r, call_id: call.id, user_id: call.user_id };
+      await db.upsert('results', result, 'call_id');
+    } else {
+      result = await writeResult(call, lines);
+    }
+    await moveTo(callId, 'finished', { outcome: result.outcome });
+    await addEvent(call, { kind: 'system', text_user_lang: `Call ended · ${result.status_line || result.outcome}`, meta: { type: 'ended', outcome: result.outcome } });
+  } catch (e: any) {
+    log.error(`result step failed for ${callId}:`, e?.message || e);
+    // Never leave the user without an answer: write an honest "unsure" result.
+    const call = await loadCall(callId);
+    if (call && call.status === 'ended') {
+      await db.upsert(
+        'results',
+        {
+          call_id: call.id,
+          user_id: call.user_id,
+          outcome: 'unsure',
+          status_line: 'Unsure · please check',
+          headline: "I couldn't write the result",
+          details: { summary: 'The call ended, but the summary failed. Check the transcript.' },
+          next_steps: ['Open the transcript', 'Call again to confirm'],
+        },
+        'call_id',
+      );
+      await moveTo(callId, 'finished', { outcome: 'unsure' });
+    }
+  } finally {
+    resultRunning.delete(callId);
+  }
+}
+
+/** On startup and every minute: finish calls whose result step was lost (e.g. a restart). */
+export async function sweepStuckCalls() {
+  try {
+    const cutoff = new Date(Date.now() - (config.limits.resultWaitS + 30) * 1000).toISOString();
+    const stuck = await db.select<Call>('calls', { status: eq('ended'), ended_at: `lt.${cutoff}`, limit: 20 });
+    for (const c of stuck) await runResult(c.id);
+    // Live calls that Twilio never reported back on for 10 minutes are ended.
+    const stale = new Date(Date.now() - 10 * 60_000).toISOString();
+    const lost = await db.select<Call>('calls', { status: inList(['confirmed', 'ringing', 'in_call', 'waiting_for_user']), confirmed_at: `lt.${stale}`, limit: 20 });
+    for (const c of lost) await endAsFailed(c, 'other', 'The call lost contact with the server.');
+  } catch (e: any) {
+    log.warn('sweep failed', e?.message || e);
+  }
+}
+
+// ---------- history ----------
+
+export async function deleteHistory(userId: string): Promise<{ deleted: number }> {
+  const calls = await db.select<Pick<Call, 'id' | 'el_conversation_ids' | 'status'>>('calls', {
+    user_id: eq(userId),
+    select: 'id,el_conversation_ids,status',
+    limit: 10000,
+  });
+  const live = calls.filter((c) => ['confirmed', 'ringing', 'in_call', 'waiting_for_user'].includes(c.status));
+  if (live.length) throw conflict('End the call in progress first.', 'call_in_progress');
+  for (const c of calls) {
+    for (const conv of c.el_conversation_ids || []) {
+      await deleteConversation(conv).catch((e) => log.warn('delete conversation failed', e?.message));
+    }
+  }
+  await db.delete('calls', { user_id: eq(userId) }); // events, offers and results cascade
+  return { deleted: calls.length };
+}

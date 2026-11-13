@@ -1,0 +1,198 @@
+// Before the call: Claude turns the typed request into the call card (screen 04) or a block (screen 05).
+import { config } from '../config.ts';
+import { claudeJson } from '../providers/claude.ts';
+import type { Limits, ShareField } from '../types.ts';
+import { languageName } from './lang.ts';
+import { cleanLimits } from './limits.ts';
+import { nowLocal } from './time.ts';
+
+export type BlockCategory = 'payment' | 'card_or_id' | 'bank' | 'emergency' | 'marketing' | 'illegal' | 'other';
+
+export type CallCard = {
+  blocked: boolean;
+  blocked_category?: BlockCategory;
+  blocked_reason?: string; // shown to the user, in their language
+  alternatives?: string[]; // "I can do this instead" (screen 05), in their language
+  business_name: string;
+  goal: string; // user's language
+  goal_lt: string;
+  share_fields: ShareField[];
+  limits: Limits;
+  user_name_genitive_lt: string;
+  current_booking: string;
+  missing_info: string[]; // questions to ask the user before calling, if any
+};
+
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    blocked: { type: 'boolean', description: 'true if Dialess must not make this call' },
+    blocked_category: {
+      type: 'string',
+      enum: ['payment', 'card_or_id', 'bank', 'emergency', 'marketing', 'illegal', 'other'],
+    },
+    blocked_reason: { type: 'string', description: "One or two plain sentences for the user, in the user's language. Empty if not blocked." },
+    alternatives: {
+      type: 'array',
+      items: { type: 'string' },
+      description: "If blocked: 1-3 safe calls Dialess could make instead, in the user's language (e.g. ask how much is owed and how to pay online).",
+    },
+    business_name: { type: 'string', description: 'Who is being called, as best as can be told from the request. e.g. "Baltic Smile Dental". Empty if unknown.' },
+    goal: { type: 'string', description: "The goal in one sentence, in the user's language, with exact days and dates, e.g. \"Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon\"." },
+    goal_lt: { type: 'string', description: 'The same goal in natural Lithuanian, for the voice agent.' },
+    share_fields: {
+      type: 'array',
+      description: 'The only facts the agent may share on the call. Usually the user name and the current booking. Never card, ID, personal code or bank details.',
+      items: {
+        type: 'object',
+        properties: { label: { type: 'string' }, value: { type: 'string' } },
+        required: ['label', 'value'],
+      },
+    },
+    limits: {
+      type: 'object',
+      properties: {
+        time_windows: {
+          type: 'array',
+          description: 'Allowed times as local Vilnius time ranges. "Friday afternoon" = that Friday 13:00-17:00, "morning" = 08:00-12:00, "evening" = 17:00-20:00, a whole day = 08:00-20:00. Resolve relative days from today. Empty array if the request sets no time.',
+          items: {
+            type: 'object',
+            properties: {
+              from: { type: 'string', description: 'YYYY-MM-DDTHH:MM' },
+              to: { type: 'string', description: 'YYYY-MM-DDTHH:MM' },
+            },
+            required: ['from', 'to'],
+          },
+        },
+        max_extra_fee_eur: { type: 'number', description: 'Most the user accepts in extra fees. "no extra fees" = 0. Use the default given if the request says nothing.' },
+        other_provider_ok: { type: 'boolean', description: 'true if another doctor/provider is fine (e.g. "any dentist is fine").' },
+        current_provider: { type: 'string', description: 'Current doctor/provider if named, else empty.' },
+        must_keep: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Conditions to protect, e.g. "cancel the Wednesday 10:00 booking only if a new slot is booked".',
+        },
+      },
+      required: ['time_windows', 'max_extra_fee_eur', 'other_provider_ok', 'must_keep'],
+    },
+    user_name_genitive_lt: { type: 'string', description: 'The user\'s name in the Lithuanian genitive case for "skambinu ... vardu", e.g. "Amaros Okafor", "Jono Petraičio". Foreign surnames usually stay unchanged.' },
+    current_booking: { type: 'string', description: 'The existing booking or account reference, if any, in English. Empty if none.' },
+    missing_info: {
+      type: 'array',
+      items: { type: 'string' },
+      description: "Questions to ask the user BEFORE calling, only if the call can't work without them (e.g. no day given for a move). In the user's language. Usually empty.",
+    },
+  },
+  required: ['blocked', 'business_name', 'goal', 'goal_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
+};
+
+const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses in Lithuania in Lithuanian on behalf of the user.
+Turn the user's request into a call card. Be precise with dates: resolve "Friday", "tomorrow", "next week" from today's date.
+
+Block the request (blocked=true) if the call would need any of these:
+- paying, or reading out card numbers, bank details or IBAN (payment / card_or_id)
+- personal code (asmens kodas), passport or ID numbers (card_or_id)
+- answering bank security questions or calling a bank about access (bank)
+- emergency services: 112, police, ambulance, fire (emergency) — tell them to call 112 themselves
+- marketing, sales or mass calls (marketing)
+- anything deceptive, harassing or illegal (illegal)
+When blocked, still offer safe alternatives Dialess can do (e.g. ask how much is owed and how to pay online; ask them to email the invoice).
+
+Share as little as possible: the user's name, and the existing booking details if relevant. Phone number only if needed to find a booking.
+Write user-facing text in the user's language. Write goal_lt in natural, polite Lithuanian.`;
+
+export async function draftCard(input: {
+  requestText: string;
+  toNumber: string;
+  userName: string;
+  userLanguage: string;
+  defaultMaxFee: number;
+  businessHint?: string;
+}): Promise<CallCard> {
+  const now = nowLocal();
+  if (!config.claude.apiKey) return demoCard(input);
+
+  const out = await claudeJson<any>({
+    model: config.claude.fastModel,
+    system: SYSTEM,
+    toolName: 'call_card',
+    toolDescription: 'Return the call card for this request.',
+    schema: SCHEMA,
+    maxTokens: 1500,
+    messages: [
+      {
+        role: 'user',
+        content:
+          `Today: ${now.text}\n` +
+          `User name: ${input.userName}\n` +
+          `User language: ${languageName(input.userLanguage)}\n` +
+          `Default max extra fee (EUR): ${input.defaultMaxFee}\n` +
+          `Number to call: ${input.toNumber}${input.businessHint ? ` (${input.businessHint})` : ''}\n` +
+          `Request:\n"""${input.requestText}"""`,
+      },
+    ],
+  });
+
+  return {
+    blocked: !!out.blocked,
+    blocked_category: out.blocked_category,
+    blocked_reason: out.blocked_reason || undefined,
+    alternatives: Array.isArray(out.alternatives) ? out.alternatives.slice(0, 3) : [],
+    business_name: String(out.business_name || input.businessHint || '').slice(0, 120),
+    goal: String(out.goal || '').slice(0, 500),
+    goal_lt: String(out.goal_lt || '').slice(0, 500),
+    share_fields: Array.isArray(out.share_fields)
+      ? out.share_fields
+          .filter((f: any) => f && typeof f.label === 'string' && typeof f.value === 'string')
+          .map((f: any) => ({ label: f.label.slice(0, 60), value: f.value.slice(0, 200) }))
+          .slice(0, 6)
+      : [],
+    limits: cleanLimits(out.limits, input.defaultMaxFee),
+    user_name_genitive_lt: String(out.user_name_genitive_lt || input.userName).slice(0, 120),
+    current_booking: String(out.current_booking || '').slice(0, 300),
+    missing_info: Array.isArray(out.missing_info) ? out.missing_info.slice(0, 3) : [],
+  };
+}
+
+/** Without a Claude key (simulation only): the dentist demo card, so the app can be built offline. */
+function demoCard(input: { requestText: string; userName: string; defaultMaxFee: number; businessHint?: string }): CallCard {
+  const t = input.requestText.toLowerCase();
+  if (/\b(card|bank|112|ambulance|police)\b|\bpay (my|the|a|for|with)\b/.test(t)) {
+    return {
+      blocked: true,
+      blocked_category: /112|ambulance|police/.test(t) ? 'emergency' : 'payment',
+      blocked_reason: 'Paying over the phone needs card details, and I never share those.',
+      alternatives: ['Ask how much you owe and how you can pay online', 'Ask them to send the invoice to your email'],
+      business_name: input.businessHint || '',
+      goal: '',
+      goal_lt: '',
+      share_fields: [],
+      limits: cleanLimits({}, input.defaultMaxFee),
+      user_name_genitive_lt: input.userName,
+      current_booking: '',
+      missing_info: [],
+    };
+  }
+  return {
+    blocked: false,
+    business_name: input.businessHint || 'Baltic Smile Dental',
+    goal: 'Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon',
+    goal_lt: 'Perkelti vizitą iš trečiadienio, lapkričio 18 d., 10:00 į penktadienį, lapkričio 20 d., po pietų',
+    share_fields: [
+      { label: 'Name', value: input.userName },
+      { label: 'Current booking', value: 'Wed 18 Nov, 10:00' },
+    ],
+    limits: cleanLimits(
+      {
+        time_windows: [{ from: '2026-11-20T13:00', to: '2026-11-20T17:00' }],
+        max_extra_fee_eur: 0,
+        other_provider_ok: true,
+        must_keep: ['Cancel the Wednesday 10:00 booking only if a new slot is booked'],
+      },
+      0,
+    ),
+    user_name_genitive_lt: input.userName,
+    current_booking: 'Wed 18 Nov, 10:00',
+    missing_info: [],
+  };
+}

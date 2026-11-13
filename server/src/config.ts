@@ -1,0 +1,129 @@
+// All settings come from environment variables (see .env.example).
+// Node loads .env itself when started with --env-file-if-exists=.env (see package.json).
+
+import path from 'node:path';
+
+function str(name: string, fallback?: string): string {
+  const v = process.env[name];
+  if (v === undefined || v.trim() === '') {
+    if (fallback !== undefined) return fallback;
+    return '';
+  }
+  return v.trim();
+}
+
+function num(name: string, fallback: number): number {
+  const v = process.env[name];
+  if (v === undefined || v.trim() === '') return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${name} must be a number, got "${v}"`);
+  return n;
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const v = process.env[name];
+  if (v === undefined || v.trim() === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(v.trim().toLowerCase());
+}
+
+function list(name: string): string[] {
+  return str(name)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export const config = {
+  port: num('PORT', 8080),
+  // Public HTTPS base URL of this server, no trailing slash. Twilio and ElevenLabs call it.
+  publicUrl: str('PUBLIC_URL').replace(/\/+$/, ''),
+  // Origins allowed to call the API from a browser (the PWA and the website). "*" allows any.
+  appOrigins: list('APP_ORIGINS').length ? list('APP_ORIGINS') : ['*'],
+
+  // When true, Confirm plays a scripted dentist call through the same code paths
+  // instead of dialling. Needs only Supabase (Claude optional). No phone minutes spent.
+  simulateCalls: bool('SIMULATE_CALLS', false),
+  // Only for local testing against a tunnel: skip Twilio/ElevenLabs signature checks.
+  skipSignatureChecks: bool('SKIP_SIGNATURE_CHECKS', false),
+
+  supabase: {
+    url: str('SUPABASE_URL').replace(/\/+$/, ''),
+    // Service role key (legacy JWT "eyJ...") or new secret key ("sb_secret_..."). Server only.
+    serviceKey: str('SUPABASE_SERVICE_KEY'),
+    // The public anon key. Sent to the website (it is safe to show) so it can sign users in.
+    anonKey: str('SUPABASE_ANON_KEY'),
+  },
+
+  // Folder with the website (index.html). Served at / by this server. Empty folder = no website.
+  webDir: path.resolve(str('WEB_DIR', path.join(import.meta.dirname, '..', '..', 'web'))),
+
+  claude: {
+    apiKey: str('ANTHROPIC_API_KEY'),
+    fastModel: str('CLAUDE_FAST_MODEL', 'claude-sonnet-5-5'),
+    smartModel: str('CLAUDE_SMART_MODEL', 'claude-opus-5-5'),
+    apiBase: str('ANTHROPIC_API_BASE', 'https://api.anthropic.com').replace(/\/+$/, ''),
+  },
+
+  twilio: {
+    accountSid: str('TWILIO_ACCOUNT_SID'),
+    authToken: str('TWILIO_AUTH_TOKEN'),
+    // API key + TwiML App are only needed for "Take over by voice" (Twilio Voice SDK in the app).
+    apiKeySid: str('TWILIO_API_KEY_SID'),
+    apiKeySecret: str('TWILIO_API_KEY_SECRET'),
+    twimlAppSid: str('TWILIO_TWIML_APP_SID'),
+    // Real-time transcription of both sides of the call (live transcript).
+    sttLanguage: str('TWILIO_STT_LANGUAGE', 'lt-LT'),
+    sttEngine: str('TWILIO_STT_ENGINE', 'google'),
+    sttModel: str('TWILIO_STT_MODEL'), // empty = Twilio's default for the language
+    liveTranscript: bool('LIVE_TRANSCRIPT', true),
+    apiBase: str('TWILIO_API_BASE', 'https://api.twilio.com').replace(/\/+$/, ''),
+  },
+
+  elevenlabs: {
+    apiKey: str('ELEVENLABS_API_KEY'),
+    agentId: str('ELEVENLABS_AGENT_ID'),
+    webhookSecret: str('ELEVENLABS_WEBHOOK_SECRET'),
+    apiBase: str('ELEVENLABS_API_BASE', 'https://api.elevenlabs.io').replace(/\/+$/, ''),
+  },
+
+  // Secret used to sign per-call tool tokens. The agent sends the token back on every tool call.
+  toolSecret: str('TOOL_SECRET'),
+
+  limits: {
+    maxCallSeconds: num('MAX_CALL_SECONDS', 240),
+    maxCallsPerUserPerDay: num('MAX_CALLS_PER_DAY', 10),
+    budgetUsd: num('BUDGET_USD', 80),
+    costPerMinuteUsd: num('COST_PER_MINUTE_USD', 0.45), // Twilio + ElevenLabs, rough
+    askUserTimeoutS: num('ASK_USER_TIMEOUT_S', 20),
+    resultWaitS: num('RESULT_WAIT_S', 20), // wait this long for ElevenLabs' post-call webhook
+  },
+
+  // If set, calls may only go to these numbers (E.164, comma separated). Use it at the event.
+  callAllowlist: list('CALL_ALLOWLIST'),
+  // Only numbers in these country codes may be called.
+  allowedCountryCodes: list('ALLOWED_COUNTRY_CODES').length ? list('ALLOWED_COUNTRY_CODES') : ['+370'],
+
+  timezone: str('TIMEZONE', 'Europe/Vilnius'),
+};
+
+export type Config = typeof config;
+
+// Fail fast on missing settings. Simulation mode needs far fewer keys.
+export function checkConfig(): string[] {
+  const missing: string[] = [];
+  const need = (ok: boolean, name: string) => {
+    if (!ok) missing.push(name);
+  };
+  need(!!config.supabase.url, 'SUPABASE_URL');
+  need(!!config.supabase.serviceKey, 'SUPABASE_SERVICE_KEY');
+  need(!!config.toolSecret || config.simulateCalls, 'TOOL_SECRET');
+  if (!config.simulateCalls) {
+    need(!!config.publicUrl, 'PUBLIC_URL');
+    need(!!config.claude.apiKey, 'ANTHROPIC_API_KEY');
+    need(!!config.twilio.accountSid, 'TWILIO_ACCOUNT_SID');
+    need(!!config.twilio.authToken, 'TWILIO_AUTH_TOKEN');
+    need(!!config.elevenlabs.apiKey, 'ELEVENLABS_API_KEY');
+    need(!!config.elevenlabs.agentId, 'ELEVENLABS_AGENT_ID');
+  }
+  return missing;
+}

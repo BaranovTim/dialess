@@ -1,0 +1,204 @@
+// Twilio REST API over fetch, plus webhook signature checks and Voice SDK access tokens.
+import crypto from 'node:crypto';
+import { config } from '../config.ts';
+import { HttpError, xmlEscape } from '../http.ts';
+
+
+function auth(): string {
+  return 'Basic ' + Buffer.from(`${config.twilio.accountSid}:${config.twilio.authToken}`).toString('base64');
+}
+
+async function twilio<T = any>(method: 'GET' | 'POST', path: string, params?: [string, string][]): Promise<T> {
+  const url = `${config.twilio.apiBase}/2010-04-01/Accounts/${config.twilio.accountSid}${path}`;
+  const body = params ? new URLSearchParams(params).toString() : undefined;
+  const res = await fetch(method === 'GET' && body ? `${url}?${body}` : url, {
+    method,
+    headers: { authorization: auth(), 'content-type': 'application/x-www-form-urlencoded' },
+    body: method === 'POST' ? body : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text.slice(0, 300);
+    try {
+      const j = JSON.parse(text);
+      msg = `${j.message} (Twilio code ${j.code})`;
+    } catch {}
+    throw new HttpError(502, 'twilio_error', `Twilio: ${msg}`);
+  }
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+// ---------- Verified Caller ID (screen 02) ----------
+
+/** Starts verification: Twilio calls the number and the user types the returned code on the keypad. */
+export async function startCallerIdValidation(phoneE164: string, friendlyName: string, statusCallback: string) {
+  const r = await twilio<{ validation_code: string; call_sid: string; phone_number: string }>('POST', '/OutgoingCallerIds.json', [
+    ['PhoneNumber', phoneE164],
+    ['FriendlyName', friendlyName.slice(0, 64)],
+    ['StatusCallback', statusCallback],
+    ['StatusCallbackMethod', 'POST'],
+  ]);
+  return { validationCode: String(r.validation_code), callSid: r.call_sid };
+}
+
+/** Returns the OutgoingCallerId SID if the number is verified on this Twilio account. */
+export async function findVerifiedCallerId(phoneE164: string): Promise<string | null> {
+  const r = await twilio<{ outgoing_caller_ids: { sid: string; phone_number: string }[] }>('GET', '/OutgoingCallerIds.json', [
+    ['PhoneNumber', phoneE164],
+  ]);
+  return r.outgoing_caller_ids?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
+}
+
+// ---------- Calls ----------
+
+export async function createCall(opts: {
+  to: string;
+  from: string;
+  url: string;
+  statusCallback: string;
+  timeLimitS: number;
+}): Promise<{ sid: string; status: string }> {
+  const r = await twilio<{ sid: string; status: string }>('POST', '/Calls.json', [
+    ['To', opts.to],
+    ['From', opts.from],
+    ['Url', opts.url],
+    ['Method', 'POST'],
+    ['StatusCallback', opts.statusCallback],
+    ['StatusCallbackMethod', 'POST'],
+    ['StatusCallbackEvent', 'initiated'],
+    ['StatusCallbackEvent', 'ringing'],
+    ['StatusCallbackEvent', 'answered'],
+    ['StatusCallbackEvent', 'completed'],
+    ['TimeLimit', String(opts.timeLimitS)],
+    ['Timeout', '30'], // ring for 30 s before no-answer
+    ['Record', 'false'],
+  ]);
+  return { sid: r.sid, status: r.status };
+}
+
+/** Replaces what is happening on a live call with new TwiML. */
+export function updateCallTwiml(callSid: string, twiml: string) {
+  return twilio('POST', `/Calls/${callSid}.json`, [['Twiml', twiml]]);
+}
+
+/** Points a live call at a new TwiML URL (Twilio fetches it right away). */
+export function redirectCall(callSid: string, url: string) {
+  return twilio('POST', `/Calls/${callSid}.json`, [
+    ['Url', url],
+    ['Method', 'POST'],
+  ]);
+}
+
+export function hangUp(callSid: string) {
+  return twilio('POST', `/Calls/${callSid}.json`, [['Status', 'completed']]);
+}
+
+// ---------- TwiML builders ----------
+
+export function twimlHangup(sayText?: string): string {
+  const say = sayText ? `<Say language="lt-LT">${xmlEscape(sayText)}</Say>` : '';
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${say}<Hangup/></Response>`;
+}
+
+/** Live transcription of both sides of the call. Results POST to statusCallbackUrl. */
+export function transcriptionStart(callId: string, statusCallbackUrl: string): string {
+  const attrs: Record<string, string> = {
+    name: `dialess-${callId}`,
+    statusCallbackUrl,
+    languageCode: config.twilio.sttLanguage,
+    track: 'both_tracks',
+    inboundTrackLabel: 'business',
+    outboundTrackLabel: 'dialess',
+    transcriptionEngine: config.twilio.sttEngine,
+    partialResults: 'false',
+    enableAutomaticPunctuation: 'true',
+  };
+  if (config.twilio.sttModel) attrs.speechModel = config.twilio.sttModel;
+  const a = Object.entries(attrs)
+    .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
+    .join(' ');
+  return `<Start><Transcription ${a}/></Start>`;
+}
+
+/** Puts the TwiML for live transcription in front of the TwiML ElevenLabs returned. */
+export function injectAfterResponseOpen(twiml: string, inject: string): string {
+  const m = twiml.match(/<Response[^>]*>/);
+  if (!m || m.index === undefined) return twiml;
+  const at = m.index + m[0].length;
+  return twiml.slice(0, at) + inject + twiml.slice(at);
+}
+
+export function conferenceName(callId: string) {
+  return `dialess-${callId}`;
+}
+
+/** The business leg waits in a conference room so the user can join by voice. */
+export function twimlBusinessToConference(callId: string): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Dial>` +
+    `<Conference beep="false" startConferenceOnEnter="true" endConferenceOnExit="true" waitUrl="" record="do-not-record">` +
+    `${xmlEscape(conferenceName(callId))}</Conference></Dial></Response>`
+  );
+}
+
+/** The user's app leg (Twilio Voice SDK) joins the same room. */
+export function twimlUserToConference(callId: string): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Dial>` +
+    `<Conference beep="false" startConferenceOnEnter="true" endConferenceOnExit="false" record="do-not-record">` +
+    `${xmlEscape(conferenceName(callId))}</Conference></Dial></Response>`
+  );
+}
+
+// ---------- Webhook signature (X-Twilio-Signature) ----------
+
+/** https://www.twilio.com/docs/usage/webhooks/webhooks-security */
+export function twilioSignature(fullUrl: string, params: Record<string, string>): string {
+  const data =
+    fullUrl +
+    Object.keys(params)
+      .sort()
+      .map((k) => k + params[k])
+      .join('');
+  return crypto.createHmac('sha1', config.twilio.authToken).update(Buffer.from(data, 'utf8')).digest('base64');
+}
+
+export function verifyTwilio(pathWithQuery: string, params: Record<string, string>, header: string | undefined): boolean {
+  if (config.skipSignatureChecks) return true;
+  if (!header || !config.twilio.authToken) return false;
+  const expected = twilioSignature(config.publicUrl + pathWithQuery, params);
+  const a = Buffer.from(expected);
+  const b = Buffer.from(header);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------- Voice SDK access token (take over by voice) ----------
+
+function b64url(input: Buffer | string): string {
+  return Buffer.from(input).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+/** A Twilio Access Token with a Voice grant, signed with the API key secret (HS256). */
+export function voiceAccessToken(identity: string, ttlS = 600): string {
+  const { apiKeySid, apiKeySecret, accountSid, twimlAppSid } = config.twilio;
+  if (!apiKeySid || !apiKeySecret || !twimlAppSid) {
+    throw new HttpError(503, 'takeover_not_configured', 'Take-over needs TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET and TWILIO_TWIML_APP_SID.');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const header = { typ: 'JWT', alg: 'HS256', cty: 'twilio-fpa;v=1' };
+  const payload = {
+    jti: `${apiKeySid}-${now}`,
+    iss: apiKeySid,
+    sub: accountSid,
+    iat: now,
+    nbf: now,
+    exp: now + ttlS,
+    grants: {
+      identity,
+      voice: { incoming: { allow: false }, outgoing: { application_sid: twimlAppSid } },
+    },
+  };
+  const unsigned = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(payload))}`;
+  const sig = crypto.createHmac('sha256', apiKeySecret).update(unsigned).digest();
+  return `${unsigned}.${b64url(sig)}`;
+}

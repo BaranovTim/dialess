@@ -1,0 +1,169 @@
+// Webhooks Twilio calls. Every request is checked against X-Twilio-Signature.
+import { config } from '../config.ts';
+import { db, eq } from '../db.ts';
+import { forbidden, type Req, type Router } from '../http.ts';
+import { log } from '../log.ts';
+import { registerCall } from '../providers/elevenlabs.ts';
+import * as twilio from '../providers/twilio.ts';
+import type { Call, CallerId } from '../types.ts';
+import { dynamicVariables } from '../core/agent.ts';
+import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, scheduleResult } from '../core/calls.ts';
+import { addEvent, addTurn, listEvents } from '../core/events.ts';
+import { isLive, moveTo } from '../core/status.ts';
+
+function checkSig(req: Req) {
+  const ok = twilio.verifyTwilio(req.url, req.form, req.headers['x-twilio-signature'] as string | undefined);
+  if (!ok) {
+    log.warn(`bad Twilio signature on ${req.path}`);
+    throw forbidden('Bad signature', 'bad_signature');
+  }
+}
+
+const xml = (s: string) => ({ xml: s });
+
+export function registerTwilioRoutes(r: Router) {
+  // The business answered: connect the call to the ElevenLabs agent and start the live transcript.
+  // Also used with ?resume=1 when the user hands the call back to the AI.
+  r.post('/twilio/voice/:callId', async (req) => {
+    checkSig(req);
+    const call = await loadCall(req.params.callId!);
+    if (!call || !isLive(call.status)) return xml(twilio.twimlHangup());
+    const resume = req.query.get('resume') === '1';
+
+    const [profile, caller] = await Promise.all([
+      getProfile(call.user_id),
+      call.caller_id_id ? db.one<CallerId>('caller_ids', { id: eq(call.caller_id_id) }) : null,
+    ]);
+
+    let resumeSummary: string | undefined;
+    if (resume) {
+      const events = await listEvents(call.id);
+      resumeSummary = events
+        .filter((e) => e.kind === 'turn' || e.kind === 'answer')
+        .slice(-10)
+        .map((e) => `${e.speaker === 'business' ? 'Business' : e.speaker === 'user' ? 'User' : 'AI'}: ${e.text_original || e.text_user_lang}`)
+        .join(' | ');
+    }
+
+    let twiml: string;
+    try {
+      twiml = await registerCall({
+        fromNumber: caller?.phone_e164 || req.form.From || '',
+        toNumber: call.to_e164,
+        dynamicVariables: dynamicVariables(call, profile, { resumeSummary }),
+      });
+    } catch (e: any) {
+      log.error('register-call failed', e?.message);
+      await addEvent(call, { kind: 'system', text_user_lang: "The AI voice couldn't connect. The call was ended.", meta: { type: 'error' } });
+      // "Sorry, a technical problem. We will call back later."
+      return xml(twilio.twimlHangup('Atsiprašome, įvyko techninė klaida. Paskambinsime vėliau.'));
+    }
+
+    if (!resume) {
+      if (config.twilio.liveTranscript) {
+        twiml = twilio.injectAfterResponseOpen(twiml, twilio.transcriptionStart(call.id, `${config.publicUrl}/twilio/transcription/${call.id}`));
+      }
+      const startedAt = new Date().toISOString();
+      const moved = await moveTo(call.id, 'in_call', { started_at: startedAt, twilio_status: 'in-progress' });
+      const hhmm = new Date().toLocaleTimeString('en-GB', { timeZone: config.timezone, hour: '2-digit', minute: '2-digit' });
+      await addEvent(moved ?? { ...call, started_at: startedAt }, {
+        kind: 'system',
+        text_user_lang: `Call started ${hhmm} · audio is not recorded`,
+        meta: { type: 'started' },
+      });
+    }
+    return xml(twiml);
+  });
+
+  // Call progress: ringing, answered, completed, busy, no-answer, failed.
+  r.post('/twilio/status/:callId', async (req) => {
+    checkSig(req);
+    const call = await loadCall(req.params.callId!);
+    if (!call) return xml('<Response/>');
+    const status = req.form.CallStatus || '';
+    await db.update('calls', { id: eq(call.id) }, { twilio_status: status, twilio_call_sid: call.twilio_call_sid || req.form.CallSid || null });
+
+    if (status === 'ringing') {
+      await moveTo(call.id, 'ringing', {});
+    } else if (status === 'in-progress') {
+      await moveTo(call.id, 'in_call', call.started_at ? {} : { started_at: new Date().toISOString() });
+    } else if (status === 'completed') {
+      if (!call.started_at) {
+        await endAsFailed(call, 'no_answer', 'Nobody answered. Nothing changed.');
+      } else {
+        const duration = Number(req.form.CallDuration);
+        await moveTo(call.id, 'ended', {
+          ended_at: new Date().toISOString(),
+          duration_s: Number.isFinite(duration) ? duration : null,
+        });
+        scheduleResult(call.id);
+      }
+    } else {
+      const reason = failureReasonForTwilio(status);
+      if (reason) {
+        const detail =
+          reason === 'busy' ? 'The line was busy. Nothing changed.' : reason === 'no_answer' ? 'Nobody answered. Nothing changed.' : 'The call could not be connected. Nothing changed.';
+        await endAsFailed(call, reason, detail);
+      }
+    }
+    return xml('<Response/>');
+  });
+
+  // Live transcript: one final utterance per request, from either side of the call.
+  r.post('/twilio/transcription/:callId', async (req) => {
+    checkSig(req);
+    const f = req.form;
+    if (f.TranscriptionEvent === 'transcription-error') {
+      log.warn('Twilio transcription error', f.TranscriptionError || f.ErrorMessage || '');
+      return xml('<Response/>');
+    }
+    if (f.TranscriptionEvent !== 'transcription-content' || f.Final === 'false') return xml('<Response/>');
+
+    const call = await loadCall(req.params.callId!);
+    if (!call) return xml('<Response/>');
+    let text = '';
+    let confidence: number | null = null;
+    try {
+      const d = JSON.parse(f.TranscriptionData || '{}');
+      text = String(d.transcript || '').trim();
+      confidence = typeof d.confidence === 'number' ? d.confidence : null;
+    } catch {}
+    if (!text) return xml('<Response/>');
+
+    const track = (f.Track || '').toLowerCase();
+    const fromBusiness = track.includes('inbound') || track === 'business';
+    const speaker = fromBusiness ? 'business' : call.speaking === 'user' ? 'user' : 'ai';
+    await addTurn(call, speaker, text, {
+      source: 'twilio_rt',
+      confidence,
+      low_confidence: confidence !== null && confidence < 0.6,
+      seq: f.SequenceId,
+    });
+    return xml('<Response/>');
+  });
+
+  // Caller ID verification finished (screen 02).
+  r.post('/twilio/caller-id/:id', async (req) => {
+    checkSig(req);
+    const ok = req.form.VerificationStatus === 'success';
+    await db.update(
+      'caller_ids',
+      { id: eq(req.params.id!), status: eq('pending') },
+      ok
+        ? { status: 'verified', twilio_caller_id_sid: req.form.OutgoingCallerIdSid || null, verified_at: new Date().toISOString() }
+        : { status: 'failed' },
+    );
+    return xml('<Response/>');
+  });
+
+  // TwiML App voice URL: the user's phone joins the call after "Take over" (Twilio Voice SDK).
+  r.post('/twilio/client', async (req) => {
+    checkSig(req);
+    const identity = (req.form.From || '').replace(/^client:/, '');
+    const call: Call | null = await loadCall(req.form.callId || '');
+    if (!call || call.user_id !== identity || call.speaking !== 'user' || !isLive(call.status)) {
+      return xml(twilio.twimlHangup());
+    }
+    return xml(twilio.twimlUserToConference(call.id));
+  });
+}

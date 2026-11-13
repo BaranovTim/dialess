@@ -1,0 +1,15 @@
+{
+  "name": "dialess",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dialess: type what you need, an AI makes the phone call. server/ is the backend, web/ is the website.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "npm --prefix server start",
+    "dev": "npm --prefix server run dev",
+    "simulate": "npm --prefix server run simulate",
+    "test": "npm --prefix server test"
+  }
+}

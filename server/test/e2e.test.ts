@@ -1,0 +1,343 @@
+// End-to-end: the real server against fake Supabase/Twilio/ElevenLabs/Claude.
+// Plays a whole live call through every webhook with real signatures, then a simulated call.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import net from 'node:net';
+import { startFakes, type Fakes } from './fakes.ts';
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const AUTH = { authorization: `Bearer user-${USER}`, 'content-type': 'application/json' };
+const TWILIO_TOKEN = 'tw-auth-token';
+const WEBHOOK_SECRET = 'wsec_e2e';
+const TOOL_SECRET = 'tool-secret-e2e';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, () => {
+      const p = (s.address() as net.AddressInfo).port;
+      s.close(() => resolve(p));
+    });
+  });
+
+const procs: ChildProcess[] = [];
+let fakes: Fakes;
+after(async () => {
+  for (const p of procs) p.kill();
+  await fakes?.close();
+});
+
+async function startServer(extraEnv: Record<string, string>) {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const env: Record<string, string> = {
+    PATH: process.env.PATH || '',
+    PORT: String(port),
+    PUBLIC_URL: base,
+    SUPABASE_URL: fakes.url,
+    SUPABASE_SERVICE_KEY: 'sb_secret_test',
+    SUPABASE_ANON_KEY: 'anon-test',
+    ANTHROPIC_API_KEY: 'sk-test',
+    ANTHROPIC_API_BASE: fakes.url,
+    TWILIO_ACCOUNT_SID: 'ACtest',
+    TWILIO_AUTH_TOKEN: TWILIO_TOKEN,
+    TWILIO_API_BASE: fakes.url,
+    TWILIO_API_KEY_SID: 'SKtest',
+    TWILIO_API_KEY_SECRET: 'sksecret',
+    TWILIO_TWIML_APP_SID: 'APtest',
+    ELEVENLABS_API_KEY: 'xi-test',
+    ELEVENLABS_API_BASE: fakes.url,
+    ELEVENLABS_AGENT_ID: 'agent_test',
+    ELEVENLABS_WEBHOOK_SECRET: WEBHOOK_SECRET,
+    TOOL_SECRET,
+    RESULT_WAIT_S: '30',
+    ASK_USER_TIMEOUT_S: '3',
+    ...extraEnv,
+  };
+  const p = spawn(process.execPath, ['src/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  procs.push(p);
+  let out = '';
+  p.stdout!.on('data', (d) => (out += d));
+  p.stderr!.on('data', (d) => (out += d));
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(`${base}/health`)).ok) return { base, logs: () => out };
+    } catch {}
+    await sleep(100);
+  }
+  throw new Error(`server did not start:\n${out}`);
+}
+
+function twilioSig(url: string, params: Record<string, string>) {
+  const data = url + Object.keys(params).sort().map((k) => k + params[k]).join('');
+  return crypto.createHmac('sha1', TWILIO_TOKEN).update(data).digest('base64');
+}
+
+async function twilioPost(base: string, path: string, params: Record<string, string>, badSig = false) {
+  return fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': badSig ? 'nope' : twilioSig(base + path, params) },
+    body: new URLSearchParams(params).toString(),
+  });
+}
+
+const toolToken = (callId: string) => crypto.createHmac('sha256', TOOL_SECRET).update(`tool:${callId}`).digest('hex');
+async function tool(base: string, name: string, callId: string, body: Record<string, unknown>, token = toolToken(callId)) {
+  return fetch(`${base}/el/tools/${name}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-dialess-token': token },
+    body: JSON.stringify({ call_id: callId, ...body }),
+  });
+}
+
+async function api(base: string, method: string, path: string, body?: unknown, headers: Record<string, string> = AUTH) {
+  const r = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, json: (await r.json().catch(() => ({}))) as any };
+}
+
+async function waitFor<T>(fn: () => T | undefined | null | false, ms = 10_000): Promise<T> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > until) throw new Error('timed out waiting');
+    await sleep(50);
+  }
+}
+
+test('live call: card → confirm → webhooks → tools → result → delete', async () => {
+  fakes = await startFakes();
+  fakes.tables.profiles!.push({ id: USER, display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  const { base, logs } = await startServer({});
+  try {
+    // auth
+    assert.equal((await api(base, 'POST', '/calls/draft', {}, { 'content-type': 'application/json' })).status, 401);
+
+    // the website and its public settings are served; the service key never is
+    const home = await fetch(`${base}/`);
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /<div id="app">/);
+    const cfg = await (await fetch(`${base}/app-config.json`)).text();
+    assert.deepEqual(JSON.parse(cfg), { supabaseUrl: fakes.url, supabaseAnonKey: 'anon-test', simulate: false, takeover: true });
+    assert.ok(!cfg.includes('sb_secret_test'));
+    assert.equal((await fetch(`${base}/../server/.env.example`)).status, 404);
+
+    // 02 caller ID verification
+    const v = await api(base, 'POST', '/caller-ids', { phone: '+370 612 34 567' });
+    assert.equal(v.status, 201, JSON.stringify(v.json));
+    assert.equal(v.json.validation_code, '482913');
+    const cid = v.json.caller_id.id;
+    assert.equal((await twilioPost(base, `/twilio/caller-id/${cid}`, { VerificationStatus: 'success', OutgoingCallerIdSid: 'PNx' })).status, 200);
+    assert.equal((await api(base, 'GET', `/caller-ids/${cid}`)).json.caller_id.status, 'verified');
+
+    // 05 blocked by code (emergency) and by Claude (payment), card number masked
+    const em = await api(base, 'POST', '/calls/draft', { request_text: 'Call an ambulance', to: '112' });
+    assert.equal(em.json.blocked, true);
+    assert.equal(em.json.category, 'emergency');
+    const pay = await api(base, 'POST', '/calls/draft', { request_text: 'Pay my bill with card 4111 1111 1111 1111', to: '+37052123456' });
+    assert.equal(pay.json.blocked, true);
+    assert.ok(!JSON.stringify(fakes.claudeRequests).includes('4111 1111 1111 1111'), 'card number reached Claude');
+    assert.ok(pay.json.call.request_text.includes('4111 •••• •••• 1111'));
+    assert.equal((await api(base, 'POST', `/calls/${pay.json.call.id}/confirm`)).status, 409); // blocked never dials
+
+    // 04 call card
+    const d = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist visit on Wednesday to Friday afternoon. Any dentist is fine, but no extra fees.', to: '+370 5 212 3456' });
+    assert.equal(d.status, 201, JSON.stringify(d.json));
+    const call = d.json.call;
+    assert.equal(call.status, 'draft');
+    assert.equal(call.to_e164, '+37052123456');
+    assert.equal(d.json.caller_id.pretty, '+370 612 34 567');
+    assert.equal(fakes.twilioCalls.length, 0, 'nothing dialled before Confirm');
+
+    // edit limits on the card
+    const e = await api(base, 'PATCH', `/calls/${call.id}`, { limits: { max_extra_fee_eur: 0 } });
+    assert.equal(e.status, 200);
+
+    // other users can't see or confirm it
+    const other = { authorization: 'Bearer user-22222222-2222-4222-8222-222222222222', 'content-type': 'application/json' };
+    assert.equal((await api(base, 'POST', `/calls/${call.id}/confirm`, {}, other)).status, 404);
+
+    // 06 Confirm dials once, from the verified number, with the 4 min cap
+    const c1 = await api(base, 'POST', `/calls/${call.id}/confirm`);
+    assert.equal(c1.status, 200, JSON.stringify(c1.json));
+    assert.equal((await api(base, 'POST', `/calls/${call.id}/confirm`)).status, 409);
+    assert.equal(fakes.twilioCalls.length, 1);
+    const tc = fakes.twilioCalls[0]!;
+    assert.equal(tc.From, '+37061234567');
+    assert.equal(tc.To, '+37052123456');
+    assert.equal(tc.TimeLimit, '240');
+    assert.equal(tc.Record, 'false');
+    assert.deepEqual(tc.StatusCallbackEvent, ['initiated', 'ringing', 'answered', 'completed']);
+
+    // webhooks with bad signatures are refused
+    assert.equal((await twilioPost(base, `/twilio/voice/${call.id}`, { CallSid: tc.sid }, true)).status, 403);
+
+    await twilioPost(base, `/twilio/status/${call.id}`, { CallSid: tc.sid, CallStatus: 'ringing' });
+    assert.equal(fakes.tables.calls!.find((r) => r.id === call.id)!.status, 'ringing');
+
+    // business answers → TwiML with live transcription + ElevenLabs stream
+    const voice = await twilioPost(base, `/twilio/voice/${call.id}`, { CallSid: tc.sid, From: '+37061234567', To: '+37052123456' });
+    const twiml = await voice.text();
+    assert.match(twiml, /<Start><Transcription[^>]+languageCode="lt-LT"/);
+    assert.match(twiml, /<Connect><Stream url="wss:\/\/api\.elevenlabs\.io/);
+    const reg = fakes.registerCalls[0]!;
+    assert.equal(reg.direction, 'outbound');
+    assert.equal(reg.from_number, '+37061234567');
+    const dv = reg.conversation_initiation_client_data.dynamic_variables;
+    assert.equal(dv.call_id, call.id);
+    assert.equal(dv.user_name_genitive, 'Amaros Okafor');
+    assert.equal(dv.secret__tool_token, toolToken(call.id));
+    assert.equal(fakes.tables.calls!.find((r) => r.id === call.id)!.status, 'in_call');
+
+    // live transcript line from the business, translated by Claude
+    await twilioPost(base, `/twilio/transcription/${call.id}`, {
+      TranscriptionEvent: 'transcription-content', Final: 'true', Track: 'inbound_track',
+      TranscriptionData: JSON.stringify({ transcript: 'Laba diena. Gerai, kada vizitas?', confidence: 0.92 }),
+    });
+    const turn = await waitFor(() => fakes.tables.call_events!.find((ev) => ev.kind === 'turn' && ev.text_user_lang));
+    assert.equal(turn.speaker, 'business');
+    assert.equal(turn.text_user_lang, 'EN: Laba diena. Gerai, kada vizitas?');
+
+    // tools: bad token, allowed offer, offer outside limits
+    assert.equal((await tool(base, 'check_offer', call.id, { start: '2026-11-20T14:30' }, 'bad')).status, 403);
+    const ok = (await (await tool(base, 'check_offer', call.id, { start: '2026-11-20T14:30', provider: 'Dr Kazlauskienė', fee_eur: -1, offer_text: 'Penktadienį 14:30' })).json()) as any;
+    assert.equal(ok.result, 'allowed');
+    const no = (await (await tool(base, 'check_offer', call.id, { start: '2026-11-20T17:30', fee_eur: 10 })).json()) as any;
+    assert.equal(no.result, 'outside_limits');
+    assert.match(no.instruction, /Do NOT agree/);
+    assert.equal(fakes.tables.call_offers!.length, 2);
+
+    // ask_user waits for the answer typed in the app (screen 08)
+    const asking = tool(base, 'ask_user', call.id, { question: 'Check-up or treatment?', options: ['Check-up', 'Treatment'] });
+    await waitFor(() => fakes.tables.calls!.find((r) => r.id === call.id)!.status === 'waiting_for_user');
+    const ans = await api(base, 'POST', `/calls/${call.id}/answer`, { answer: 'Check-up' });
+    assert.equal(ans.json.delivered, true);
+    const asked = (await (await asking).json()) as any;
+    assert.equal(asked.answer, 'Check-up');
+    assert.equal(fakes.tables.calls!.find((r) => r.id === call.id)!.status, 'in_call');
+
+    // no answer within the timeout → the agent is told to call back
+    const t0 = Date.now();
+    const silent = (await (await tool(base, 'ask_user', call.id, { question: 'Anything else?', options: ['No'] })).json()) as any;
+    assert.equal(silent.answer, 'no_answer');
+    assert.ok(Date.now() - t0 >= 2900);
+
+    // hint reaches the agent on its next tool call; shield line logged
+    await api(base, 'POST', `/calls/${call.id}/hint`, { text: 'Ask for Dr Petrauskas if possible' });
+    const shield = (await (await tool(base, 'log_safety', call.id, { asked_for: 'personal_code', asked_text_lt: 'Koks asmens kodas?' })).json()) as any;
+    assert.deepEqual(shield.user_hints, ['Ask for Dr Petrauskas if possible']);
+    assert.ok(fakes.tables.call_events!.some((ev) => ev.kind === 'shield' && /personal code/.test(ev.text_user_lang)));
+
+    // take over by voice: business leg moves to a conference, user gets a Voice SDK token
+    const to = await api(base, 'POST', `/calls/${call.id}/takeover`, { mode: 'direct' });
+    assert.equal(to.status, 200, JSON.stringify(to.json));
+    assert.ok(to.json.token.split('.').length === 3);
+    assert.match(fakes.twilioUpdates.at(-1)!.params.Twiml!, /<Conference[^>]*>dialess-/);
+    const join = await twilioPost(base, '/twilio/client', { From: `client:${USER}`, callId: call.id });
+    assert.match(await join.text(), /<Conference[^>]*endConferenceOnExit="false"/);
+    const stranger = await twilioPost(base, '/twilio/client', { From: 'client:someone-else', callId: call.id });
+    assert.match(await stranger.text(), /<Hangup\/>/);
+    assert.equal((await api(base, 'POST', `/calls/${call.id}/takeover`, { mode: 'interpret' })).status, 501);
+    await api(base, 'POST', `/calls/${call.id}/handback`);
+    assert.match(fakes.twilioUpdates.at(-1)!.params.Url!, /\/twilio\/voice\/.+\?resume=1$/);
+    const resumed = await twilioPost(base, `/twilio/voice/${call.id}?resume=1`, { CallSid: tc.sid, From: '+37061234567' });
+    const resumedTwiml = await resumed.text();
+    assert.ok(!resumedTwiml.includes('<Transcription'), 'transcription is started only once');
+    assert.match(fakes.registerCalls.at(-1)!.conversation_initiation_client_data.dynamic_variables.resume_context, /Laba diena/);
+
+    // call ends → post-call webhook → Claude result → finished
+    await twilioPost(base, `/twilio/status/${call.id}`, { CallSid: tc.sid, CallStatus: 'completed', CallDuration: '72' });
+    assert.equal(fakes.tables.calls!.find((r) => r.id === call.id)!.status, 'ended');
+    const body = JSON.stringify({
+      type: 'post_call_transcription',
+      event_timestamp: Math.floor(Date.now() / 1000),
+      data: {
+        conversation_id: 'conv_123',
+        transcript: [{ role: 'agent', message: 'Laba diena!', time_in_call_secs: 1 }],
+        conversation_initiation_client_data: { dynamic_variables: { call_id: call.id } },
+      },
+    });
+    const t = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(`${t}.${body}`).digest('hex');
+    const bad = await fetch(`${base}/el/post-call`, { method: 'POST', headers: { 'content-type': 'application/json', 'elevenlabs-signature': `t=${t},v0=00` }, body });
+    assert.equal(bad.status, 403);
+    const pc = await fetch(`${base}/el/post-call`, { method: 'POST', headers: { 'content-type': 'application/json', 'elevenlabs-signature': `t=${t},v0=${sig}` }, body });
+    assert.equal(pc.status, 200);
+
+    const finished = await waitFor(() => {
+      const c = fakes.tables.calls!.find((r) => r.id === call.id)!;
+      return c.status === 'finished' ? c : null;
+    });
+    assert.equal(finished.outcome, 'done');
+    assert.deepEqual(finished.el_conversation_ids, ['conv_123']);
+    assert.equal(finished.duration_s, 72);
+    const result = fakes.tables.results!.find((r) => r.call_id === call.id)!;
+    assert.equal(result.headline, 'Friday 20 Nov, 14:30');
+    assert.equal(result.offers.length, 2);
+    assert.ok(!JSON.stringify(result).includes('4111 1111 1111 1111'), 'card number masked in result');
+
+    // ended calls refuse live actions
+    assert.equal((await api(base, 'POST', `/calls/${call.id}/hint`, { text: 'hi' })).status, 409);
+
+    // busy → failed result without Claude
+    const d2 = await api(base, 'POST', '/calls/draft', { request_text: 'Ask the opening hours', to: '+37052123456' });
+    await api(base, 'POST', `/calls/${d2.json.call.id}/confirm`);
+    await twilioPost(base, `/twilio/status/${d2.json.call.id}`, { CallSid: 'CAbusy', CallStatus: 'busy' });
+    const busy = fakes.tables.results!.find((r) => r.call_id === d2.json.call.id)!;
+    assert.equal(busy.outcome, 'failed');
+    assert.equal(busy.headline, 'The line was busy');
+
+    // 15 delete all history (and the ElevenLabs conversations)
+    const del = await api(base, 'DELETE', '/history');
+    assert.equal(del.status, 200, JSON.stringify(del.json));
+    assert.equal(fakes.tables.calls!.filter((r) => r.user_id === USER).length, 0);
+    assert.equal(fakes.tables.call_events!.length, 0);
+    assert.deepEqual(fakes.deletedConversations, ['conv_123']);
+    if (process.env.E2E_LOGS) console.log(logs());
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});
+
+test('simulated call: the dentist demo end to end, answering the question card', async () => {
+  fakes.tables.profiles!.length = 0;
+  fakes.tables.caller_ids!.length = 0;
+  fakes.tables.profiles!.push({ id: USER, display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  const { base, logs } = await startServer({ SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '', ASK_USER_TIMEOUT_S: '20' });
+  try {
+    const v = await api(base, 'POST', '/caller-ids', { phone: '+37061234567' });
+    assert.equal(v.json.simulated, true);
+    await sleep(6200);
+    assert.equal((await api(base, 'GET', `/caller-ids/${v.json.caller_id.id}`)).json.caller_id.status, 'verified');
+
+    const dialledBefore = fakes.twilioCalls.length;
+    const d = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist visit on Wednesday to Friday afternoon, no extra fees', to: '+37052123456' });
+    const id = d.json.call.id;
+    assert.equal((await api(base, 'POST', `/calls/${id}/confirm`)).status, 200);
+    assert.equal(fakes.twilioCalls.length, dialledBefore, 'simulation never dials Twilio');
+
+    const q = await waitFor(() => fakes.tables.call_events!.find((e) => e.call_id === id && e.kind === 'question'), 40_000);
+    assert.deepEqual(q.meta.options, ['Check-up', 'Treatment, Dr Petrauskas', "I don't know"]);
+    await api(base, 'POST', `/calls/${id}/answer`, { answer: 'Treatment, Dr Petrauskas' });
+
+    const done = await waitFor(() => {
+      const c = fakes.tables.calls!.find((r) => r.id === id)!;
+      return c.status === 'finished' ? c : null;
+    }, 40_000);
+    assert.equal(done.outcome, 'done');
+    const res = fakes.tables.results!.find((r) => r.call_id === id)!;
+    assert.equal(res.headline, 'Friday 20 Nov, 15:15');
+    assert.equal(res.details.provider, 'Dr Petrauskas');
+    const kinds = fakes.tables.call_events!.filter((e) => e.call_id === id).map((e) => e.kind);
+    for (const k of ['system', 'turn', 'shield', 'question', 'answer']) assert.ok(kinds.includes(k), `missing ${k}`);
+    const checks = fakes.tables.call_offers!.filter((o) => o.call_id === id);
+    assert.deepEqual(checks.map((o) => o.verdict), ['allowed', 'allowed']);
+    if (process.env.E2E_LOGS) console.log(logs());
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});
