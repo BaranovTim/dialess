@@ -98,6 +98,28 @@ export const config = {
     resultWaitS: num('RESULT_WAIT_S', 20), // wait this long for ElevenLabs' post-call webhook
   },
 
+  // Prepaid balance. Calls are charged per second from the user's balance; top-ups go through Stripe Checkout.
+  billing: {
+    enabled: bool('BILLING_ENABLED', true),
+    currency: str('BILLING_CURRENCY', 'eur').toLowerCase(),
+    pricePerMinuteCents: num('PRICE_PER_MINUTE_CENTS', 50),
+    // Free credit every new account gets once, so people can try a call before paying.
+    welcomeCreditCents: num('WELCOME_CREDIT_CENTS', 200),
+    // A call only starts when the balance covers at least this much (default: one minute).
+    minStartCents: num('MIN_START_CENTS', 0),
+    topupPacksCents: list('TOPUP_PACKS_CENTS').map(Number).filter((n) => Number.isInteger(n) && n >= 100).length
+      ? list('TOPUP_PACKS_CENTS').map(Number).filter((n) => Number.isInteger(n) && n >= 100)
+      : [500, 1000, 2000],
+    // Where Stripe sends the user after paying. Defaults to PUBLIC_URL (the website).
+    returnUrl: str('BILLING_RETURN_URL').replace(/\/+$/, ''),
+  },
+
+  stripe: {
+    secretKey: str('STRIPE_SECRET_KEY'), // sk_test_... for the demo
+    webhookSecret: str('STRIPE_WEBHOOK_SECRET'), // whsec_... (optional: the app also checks the session on return)
+    apiBase: str('STRIPE_API_BASE', 'https://api.stripe.com').replace(/\/+$/, ''),
+  },
+
   // If set, calls may only go to these numbers (E.164, comma separated). Use it at the event.
   callAllowlist: list('CALL_ALLOWLIST'),
   // Only numbers in these country codes may be called.

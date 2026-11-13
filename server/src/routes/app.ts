@@ -25,7 +25,7 @@ import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
 import { maskSensitive } from '../core/safety.ts';
 import { isLive } from '../core/status.ts';
 
-async function requireUser(req: Req): Promise<{ id: string }> {
+export async function requireUser(req: Req): Promise<{ id: string }> {
   const h = String(req.headers.authorization || '');
   const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
   if (!token) throw unauthorized();

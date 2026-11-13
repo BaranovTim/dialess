@@ -55,6 +55,12 @@ export const db = {
       prefer: 'return=representation,resolution=merge-duplicates',
     });
   },
+  /** Inserts rows, silently skipping any that clash on `onConflict`. Returns only the rows that were new. */
+  insertIgnore<T = any>(table: string, rows: object | object[], onConflict: string): Promise<T[]> {
+    return call<T[]>('POST', table, { on_conflict: onConflict }, rows, {
+      prefer: 'return=representation,resolution=ignore-duplicates',
+    });
+  },
   /** Updates rows matching the filter and returns them. An empty array means nothing matched. */
   update<T = any>(table: string, filter: Query, patch: object): Promise<T[]> {
     return call<T[]>('PATCH', table, filter, patch, { prefer: 'return=representation' });

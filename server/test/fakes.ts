@@ -12,6 +12,7 @@ export type Fakes = {
   registerCalls: Row[];
   deletedConversations: string[];
   claudeRequests: Row[];
+  stripeSessions: Row[];
   close: () => Promise<void>;
 };
 
@@ -93,9 +94,9 @@ function claudeAnswer(body: any): any {
 }
 
 export async function startFakes(): Promise<Fakes> {
-  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [] };
+  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [] };
   const users: { id: string; email: string; password: string }[] = [];
-  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [] };
+  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [] };
 
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -162,6 +163,7 @@ export async function startFakes(): Promise<Fakes> {
           const conflictCol = q.get('on_conflict');
           const existing = conflictCol ? list.find((x) => x[conflictCol] === r[conflictCol]) : undefined;
           if (existing) {
+            if (String(req.headers.prefer || '').includes('ignore-duplicates')) continue;
             Object.assign(existing, r);
             out.push({ ...existing });
             continue;
@@ -224,6 +226,20 @@ export async function startFakes(): Promise<Fakes> {
     if (del && req.method === 'DELETE') {
       f.deletedConversations.push(del[1]!);
       return json(200, {});
+    }
+    // ---- Stripe Checkout
+    if (u.pathname === '/v1/checkout/sessions' && req.method === 'POST') {
+      const params = Object.fromEntries(new URLSearchParams(raw));
+      const id = 'cs_test_' + crypto.randomBytes(8).toString('hex');
+      const sess = { id, params, payment_status: 'unpaid', status: 'open' };
+      f.stripeSessions.push(sess);
+      return json(200, { id, url: `https://checkout.stripe.test/${id}`, status: 'open', payment_status: 'unpaid', amount_total: Number(params['line_items[0][price_data][unit_amount]']), client_reference_id: params.client_reference_id, metadata: {} });
+    }
+    const cs = u.pathname.match(/^\/v1\/checkout\/sessions\/(cs_\w+)$/);
+    if (cs) {
+      const sess = f.stripeSessions.find((x) => x.id === cs[1]);
+      if (!sess) return json(404, { error: { message: 'No such checkout.session' } });
+      return json(200, { id: sess.id, url: null, status: sess.status, payment_status: sess.payment_status, amount_total: Number(sess.params['line_items[0][price_data][unit_amount]']), client_reference_id: sess.params.client_reference_id, metadata: {} });
     }
     // ---- Claude
     if (u.pathname === '/v1/messages') {
