@@ -364,3 +364,18 @@ button.option:hover { background: var(--surface-2); }
   .page { padding: 22px 16px 60px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- balance */
+.bal-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--text); box-shadow: 0 0 0 1px var(--line); margin-right: 4px; }
+.bal-chip.low { color: var(--warn); background: var(--warn-soft); box-shadow: none; }
+.bal-card { padding: 22px; text-align: center; }
+.bal-big { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; margin: 6px 0; }
+.bal-big.low { color: var(--warn); }
+.packs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pack { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 8px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); color: var(--text); }
+.pack b { font-size: 20px; }
+.pack span { font-size: 12px; color: var(--muted); }
+.pack.sel { box-shadow: 0 0 0 2px var(--text); }
+.pack:disabled { opacity: .5; }
+.amt { font-weight: 700; white-space: nowrap; }
+.amt.plus { color: var(--ok); }
