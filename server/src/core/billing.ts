@@ -71,8 +71,15 @@ export function money(cents: number): string {
  */
 export async function callAllowance(userId: string): Promise<{ balanceCents: number; maxSeconds: number }> {
   if (!B().enabled) return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
-  await ensureWelcome(userId);
-  const balanceCents = await balanceOf(userId);
+  let balanceCents: number;
+  try {
+    await ensureWelcome(userId);
+    balanceCents = await balanceOf(userId);
+  } catch (e: any) {
+    // The balance tables are missing (supabase/billing.sql not run yet): let the call through rather than break calling.
+    log.warn('balance unavailable, call allowed:', e?.message || e);
+    return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
+  }
   const need = minStartCents();
   if (balanceCents < need) {
     throw new HttpError(402, 'insufficient_balance', `Your balance is ${money(balanceCents)}. Add money to make a call (calls cost ${money(B().pricePerMinuteCents)} a minute).`, {
