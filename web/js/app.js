@@ -424,7 +424,6 @@
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
       '<div class="multi-toggle"><button type="button" class="link small" data-act="toggle-multi">' + ico(multi ? 'x' : 'users', 'sm') + (multi ? ' Call just one place' : ' Call up to 3 places at once') + '</button>' +
       (multi ? '<span class="small">Each place gets its own AI call at the same time. Questions come to you one at a time, and you pick the best answer.</span>' : '') + '</div></form>' +
-      '<div class="examples">' + EXAMPLES.map(function (x, i) { return '<button class="chip soft" data-act="example" data-i="' + i + '">' + esc(x.split('.')[0]) + '</button>'; }).join('') + '</div>' +
       (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
       (sched.length ? '<div class="h3" style="margin:26px 0 10px 4px;text-align:left">Scheduled</div><div class="list" style="text-align:left">' + sched.map(function (c) {
         return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
@@ -1140,7 +1139,10 @@
     },
     'toggle-multi': function () {
       S.multi = !S.multi;
-      S.multiPrefill = S.multi && Api.mode === 'demo' && /valentin|table/i.test(S.draftText) ? DEMO_PLACES : null;
+      // Demo: "Call up to 3 places at once" opens the Valentine's Day example with three made-up restaurants.
+      var demo3 = S.multi && Api.mode === 'demo';
+      S.multiPrefill = demo3 ? DEMO_PLACES : null;
+      if (demo3 && (!S.draftText.trim() || /dentist/i.test(S.draftText))) S.draftText = EXAMPLES[1];
       renderHome();
     },
     'clarify-pick': function (el) {

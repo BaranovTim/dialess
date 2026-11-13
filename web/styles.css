@@ -163,7 +163,7 @@ button.chip.soft:hover { background: var(--surface-3); }
 /* ---------- Home ---------- */
 .home { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 28px 60px; text-align: center; }
 .home .mark-lg { width: 64px; height: 64px; background: var(--mark) center / contain no-repeat; margin-bottom: 22px; }
-.home .composer { width: 100%; max-width: 680px; margin-top: 30px; }
+.home .composer { width: 100%; max-width: 680px; margin-top: 56px; }
 .examples { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 16px; max-width: 720px; }
 .promises { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; margin-top: 34px; color: var(--muted); font-size: 13px; font-weight: 600; }
 .promises span { display: inline-flex; align-items: center; gap: 6px; }
