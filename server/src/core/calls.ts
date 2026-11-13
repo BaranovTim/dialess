@@ -6,6 +6,7 @@ import { log } from '../log.ts';
 import { deleteConversation } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Profile } from '../types.ts';
+import { callAllowance } from './billing.ts';
 import { addEvent, addTurn, listEvents } from './events.ts';
 import { clearLive } from './live.ts';
 import { prettyLt, checkCallee } from './numbers.ts';
@@ -91,6 +92,8 @@ export async function confirmCall(call: Call, userId: string): Promise<Call> {
   if (!check.ok) throw conflict(check.reason, check.code);
 
   await checkSpendGuards(userId);
+  // Prepaid balance: refuses the call when the balance is empty, and caps its length to what the balance covers.
+  const allowance = await callAllowance(userId);
 
   // Atomic draft → confirmed. A double tap cannot dial twice.
   const confirmed = await moveTo(call.id, 'confirmed', { confirmed_at: new Date().toISOString(), caller_id_id: caller.id });
@@ -114,7 +117,7 @@ export async function confirmCall(call: Call, userId: string): Promise<Call> {
       from: caller.phone_e164,
       url: `${config.publicUrl}/twilio/voice/${confirmed.id}`,
       statusCallback: `${config.publicUrl}/twilio/status/${confirmed.id}`,
-      timeLimitS: config.limits.maxCallSeconds,
+      timeLimitS: allowance.maxSeconds,
     });
     const [updated] = await db.update<Call>('calls', { id: eq(confirmed.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
     return updated ?? confirmed;

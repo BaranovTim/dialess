@@ -211,6 +211,9 @@
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
+      billing: function () { return srv('GET', '/billing'); },
+      topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
+      syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
       load: async function (id) {
         var got = await Promise.all([
           rest('calls?id=eq.' + id + '&user_id=eq.' + uid() + '&select=*'),
@@ -248,6 +251,14 @@
       fallback_answers: [], caller_id_mode: 'own' };
     var callerId = null;
     var calls = {}, events = {}, results = {}, offers = {};
+    // Demo balance: €2.00 welcome credit, €0.50 a minute, top-ups are added at once (no payment).
+    var PRICE = 50, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
+    function balance() { return ledger.reduce(function (s, l) { return s + l.amount_cents; }, 0); }
+    function billingNow() {
+      var b = balance();
+      return { enabled: true, payments: true, test_mode: true, demo: true, currency: 'eur', balance_cents: b, price_per_minute_cents: PRICE, min_start_cents: PRICE,
+        minutes_left: Math.floor(b * 60 / PRICE / 60), can_call: b >= PRICE, packs_cents: [500, 1000, 2000], ledger: ledger.slice().reverse() };
+    }
     var waiters = {}, stopped = {};
     var seq = 0, n = 0;
     // How long the AI waits for your answer before saying "I'll call you back". ?ask=8 shortens it for recording.
@@ -330,6 +341,8 @@
           unsure_fields: [], failure: null, next_steps: [], hold_until: null
         }, r);
         set(callId, { status: 'finished', outcome: r.outcome });
+        var cost = Math.ceil((calls[callId].duration_s || 0) * PRICE / 60);
+        if (cost > 0) ledger.push({ id: 'c' + callId, kind: 'call', amount_cents: -cost, call_id: callId, note: 'Call to ' + (calls[callId].business_name || 'business') + ' · ' + calls[callId].duration_s + ' s', at: iso() });
         ev(callId, { kind: 'system', text_user_lang: 'Call ended · ' + r.status_line, meta: { type: 'ended', outcome: r.outcome } });
       }, 1400);
     }
@@ -790,6 +803,7 @@
         var c = calls[cid];
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('This call was already confirmed.', 'not_draft', 409));
         var local = profile.caller_id_mode === 'local';
+        if (balance() < PRICE) return Promise.reject(ApiError('Your balance is €' + (balance() / 100).toFixed(2) + '. Add money to make a call (calls cost €0.50 a minute).', 'insufficient_balance', 402));
         set(cid, { status: 'confirmed', confirmed_at: iso(), scheduled_for: null });
         ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(cid).catch(function (e) { console.error(e); });
@@ -854,6 +868,12 @@
         calls = {}; events = {}; results = {}; offers = {};
         return later({ deleted: count });
       },
+      billing: function () { return later(clone(billingNow())); },
+      topup: function (cents) {
+        ledger.push({ id: 't' + Date.now(), kind: 'topup', amount_cents: cents, note: 'Top-up €' + (cents / 100).toFixed(2) + ' (demo, no payment)', at: iso() });
+        return later({ id: null, url: null, demo: true });
+      },
+      syncTopup: function () { return later({ paid: true, added: false, billing: clone(billingNow()) }); },
       load: function (cid) {
         var c = calls[cid];
         if (!c) return Promise.reject(ApiError('Call not found', 'not_found', 404));

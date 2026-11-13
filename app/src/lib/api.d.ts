@@ -90,6 +90,12 @@ export interface DraftResponse {
   clarify?: { question: string; options?: string[] }[];
 }
 
+export interface LedgerEntry { id: string; kind: 'welcome' | 'topup' | 'call' | 'refund' | 'adjust'; amount_cents: number; note: string | null; call_id?: string | null; at: string }
+export interface Billing {
+  enabled: boolean; payments: boolean; test_mode: boolean; demo?: boolean; currency: string;
+  balance_cents: number; price_per_minute_cents: number; min_start_cents: number; minutes_left: number; can_call: boolean;
+  packs_cents: number[]; ledger: LedgerEntry[];
+}
 export interface Api {
   mode: 'live' | 'demo';
   simulate: boolean;
@@ -118,6 +124,9 @@ export interface Api {
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteCall(id: string): Promise<{ deleted: number }>;
+  billing(): Promise<Billing>;
+  topup(cents: number, returnTo?: string): Promise<{ id: string | null; url: string | null; demo?: boolean }>;
+  syncTopup(id: string): Promise<{ paid: boolean; added: boolean; billing: Billing }>;
   load(id: string): Promise<Bundle>;
   listCalls(): Promise<Call[]>;
 }
