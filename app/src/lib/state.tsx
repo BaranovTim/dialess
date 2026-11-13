@@ -1,0 +1,127 @@
+// App-wide state: the backend (live server or demo), the signed-in user, settings and theme.
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useColorScheme } from 'react-native';
+import { init, type Api, type Call, type CallerId, type Profile } from './api';
+import { loadStore, store } from './store';
+import { dark, light, type Theme } from '../ui/theme';
+
+export type ThemePref = 'light' | 'dark' | 'system';
+export interface Settings { mode: 'demo' | 'live'; serverUrl: string; askTimeout: number; theme: ThemePref }
+
+const ENV_SERVER = (process.env.EXPO_PUBLIC_DIALESS_SERVER || '').trim();
+function defaults(): Settings {
+  return { mode: ENV_SERVER ? 'live' : 'demo', serverUrl: ENV_SERVER, askTimeout: 30, theme: 'light' };
+}
+
+interface Ctx {
+  ready: boolean;
+  bootError: string | null;
+  api: Api | null;
+  settings: Settings;
+  saveSettings(patch: Partial<Settings>): Promise<void>;
+  profile: Profile | null;
+  setProfile(p: Profile | null): void;
+  callerId: CallerId | null;
+  setCallerId(c: CallerId | null): void;
+  calls: Call[];
+  refreshCalls(): Promise<void>;
+  loadMe(): Promise<void>;
+  signedIn: boolean;
+  setSignedIn(v: boolean): void;
+  t: Theme;
+  toast(msg: string): void;
+  toastMsg: string | null;
+  // Remembers per-call UI choices (skip clarify, blocked alternatives, pending group).
+  extra: Record<string, any>;
+}
+const AppCtx = createContext<Ctx>(null as any);
+export const useApp = () => useContext(AppCtx);
+export const useTheme = () => useContext(AppCtx).t;
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [api, setApi] = useState<Api | null>(null);
+  const [settings, setSettings] = useState<Settings>(defaults());
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [callerId, setCallerId] = useState<CallerId | null>(null);
+  const [calls, setCalls] = useState<Call[]>([]);
+  const [signedIn, setSignedIn] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<any>(null);
+  const extra = useRef<Record<string, any>>({}).current;
+  const scheme = useColorScheme();
+
+  const boot = useCallback(async (s: Settings) => {
+    setBootError(null);
+    setProfile(null); setCallerId(null); setCalls([]);
+    try {
+      const a = await init({ demo: s.mode === 'demo', serverUrl: s.serverUrl, askTimeout: s.askTimeout });
+      setApi(a);
+      setSignedIn(!!a.getSession());
+    } catch (e: any) {
+      setBootError(e?.message || 'Could not start.');
+      const a = await init({ demo: true, askTimeout: s.askTimeout });
+      setApi(a);
+      setSignedIn(!!a.getSession());
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      await loadStore();
+      const s = { ...defaults(), ...(store.get<Partial<Settings>>('settings') || {}) };
+      setSettings(s);
+      await boot(s);
+      setReady(true);
+    })();
+  }, [boot]);
+
+  const saveSettings = useCallback(async (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    store.set('settings', next);
+    if (patch.mode !== undefined || patch.serverUrl !== undefined || patch.askTimeout !== undefined) await boot(next);
+  }, [settings, boot]);
+
+  const refreshCalls = useCallback(async () => {
+    if (!api || !api.getSession()) return;
+    try { setCalls(await api.listCalls()); } catch { /* the list is not critical */ }
+  }, [api]);
+
+  const loadMe = useCallback(async () => {
+    if (!api) return;
+    const [p, c, list] = await Promise.all([api.getProfile(), api.getCallerId(), api.listCalls()]);
+    setProfile(p || ({} as Profile));
+    setCallerId(c);
+    setCalls(list);
+  }, [api]);
+
+  const toast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3600);
+  }, []);
+
+  const t = settings.theme === 'dark' || (settings.theme === 'system' && scheme === 'dark') ? dark : light;
+
+  const value = useMemo<Ctx>(() => ({
+    ready, bootError, api, settings, saveSettings, profile, setProfile, callerId, setCallerId, calls, refreshCalls, loadMe,
+    signedIn, setSignedIn, t, toast, toastMsg, extra,
+  }), [ready, bootError, api, settings, saveSettings, profile, callerId, calls, refreshCalls, loadMe, signedIn, t, toast, toastMsg, extra]);
+
+  return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
+}
+
+// Helpers derived from the profile
+export function useCallerInfo() {
+  const { profile, callerId } = useApp();
+  const localMode = !!(profile && profile.caller_id_mode === 'local');
+  return {
+    localMode,
+    canCall: !!callerId || localMode,
+    presets: ((profile && profile.fallback_answers) || []).filter(Boolean) as string[],
+    showOriginal: !profile || profile.show_original !== false,
+    firstName: ((profile && profile.display_name) || '').trim().split(/\s+/)[0] || 'there',
+  };
+}

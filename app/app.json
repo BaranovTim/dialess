@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Dialess",
+    "slug": "dialess",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.dialess.ios",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Dialess listens when you tap the mic, so you can say your request instead of typing it.",
+        "NSSpeechRecognitionUsageDescription": "Dialess turns what you say into text for your request."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0A0A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "app.dialess"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Dialess listens when you tap the mic, so you can say your request instead of typing it.",
+          "speechRecognitionPermission": "Dialess turns what you say into text for your request."
+        }
+      ]
+    ],
+    "scheme": "dialess",
+    "backgroundColor": "#F5F5F5"
+  }
+}
