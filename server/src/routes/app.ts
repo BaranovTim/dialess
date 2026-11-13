@@ -13,6 +13,7 @@ import { CALL_LANGUAGES, pickCallLanguage } from '../core/lang.ts';
 import {
   confirmCall,
   deleteHistory,
+  deleteOneCall,
   endAsFailed,
   getProfile,
   loadOwnCall,
@@ -413,6 +414,12 @@ export function registerAppRoutes(r: Router) {
     // Tapping "Call back and book …" on screen 11 is the user's Confirm for this new call.
     const started = await confirmCall(child!, user.id);
     return { status: 201, json: { call: started } };
+  });
+
+  // ---------------------------------------------------------------- delete one call from the history
+  r.delete('/calls/:id', async (req) => {
+    const user = await requireUser(req);
+    return { json: await deleteOneCall(user.id, req.params.id!) };
   });
 
   // ---------------------------------------------------------------- 15 delete all call history

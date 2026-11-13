@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useApp, useCallerInfo } from '../../lib/state';
 import { Lang } from '../../lib/api';
 import { callLang, fmtLocal, fmtWindow, langName, localInput, nativeName, pretty, schedText } from '../../lib/format';
@@ -107,7 +107,8 @@ export function DraftView(props: ViewProps) {
   const { api, extra, callerId, profile, refreshCalls, toast, t } = useApp();
   const { ownNumber, callerText } = useCallerInfo();
   const c = b.call;
-  const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(null);
+  const qp = useLocalSearchParams<{ schedule?: string }>();
+  const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(qp.schedule === '1' && !b.call.scheduled_for ? 'schedule' : null);
   const [goal, setGoal] = useState(c.goal);
   const [who, setWho] = useState({ business: c.business_name, to: pretty(c.to_e164) });
   const w0 = c.limits?.time_windows?.[0];

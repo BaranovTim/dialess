@@ -3,11 +3,12 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, TextInput, View } fro
 import { Redirect, router } from 'expo-router';
 import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
+import { store } from '../lib/store';
 import { Lang } from '../lib/api';
 import { LANGS, langName, nativeName, pretty } from '../lib/format';
 import { getAvatar, setAvatar } from '../lib/avatar';
 import { AvatarGrid } from '../ui/avatar';
-import { Btn, Card, H3, ListGroup, ListItem, Row, Screen, Seg, Sheet, Small, Spinner, Switch, T, TopBar, UserAvatar } from '../ui/kit';
+import { Btn, Card, H3, ListGroup, ListItem, Row, Screen, Seg, Sheet, Small, Pill, Spinner, Switch, T, TopBar, UserAvatar } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 
@@ -15,6 +16,7 @@ export default function Settings() {
   const s = useSession();
   const { api, profile, setProfile, setCallerId, callerId, settings, saveSettings, setSignedIn, toast, refreshCalls, t } = useApp();
   const { ownNumber } = useCallerInfo();
+  const loginPhone = store.get<string>('dialess-login-phone');
   const [name, setName] = useState(profile?.display_name || '');
   const [fee, setFee] = useState(String(Number(profile?.default_max_fee_eur) || 0));
   const [sheet, setSheet] = useState<null | 'read' | 'speak' | 'privacy' | 'avatar'>(null);
@@ -41,18 +43,13 @@ export default function Settings() {
           <Pressable onPress={() => setSheet('avatar')} style={{ marginTop: 10 }}><Small>Tap the picture to change it</Small></Pressable>
         </Card>
 
-        {head('Calls come from')}
-        <Card>
-          <Row style={{ alignItems: 'flex-start' }}>
-            <Icon name="phone" color={t.text2} />
-            <View style={{ flex: 1 }}>
-              <T w={700}>{ownNumber ? pretty(callerId!.phone_e164) : 'The Dialess number'}</T>
-              <Small>{ownNumber
-                ? 'Businesses see your number when the AI calls.'
-                : 'Businesses see the Dialess number. You don\'t need a phone number of your own, and if they call back, the AI tells you.'}</Small>
-            </View>
-          </Row>
-        </Card>
+        {head('Phone number')}
+        <ListGroup>
+          <ListItem icon="phone" title={ownNumber ? pretty(callerId!.phone_e164) : (loginPhone ? pretty(loginPhone) : 'Add your phone number')}
+            sub={ownNumber ? 'Verified. Businesses see this number when the AI calls.' : 'Calls now show the Dialess number. Verify your number to show it instead.'}
+            right={ownNumber ? <Pill tone="ok" label="Verified" icon="check" /> : <Row gap={4}><T w={700} size={13}>{loginPhone ? 'Verify' : 'Add'}</T><Icon name="chev" size={16} color={t.muted} /></Row>}
+            onPress={() => router.push('/number')} />
+        </ListGroup>
 
         {head('Appearance')}
         <Seg value={settings.theme} options={[['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System']]} onChange={(v) => { saveSettings({ theme: v }); api?.updateProfile({ theme: v }).catch(() => {}); }} />

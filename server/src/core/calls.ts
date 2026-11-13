@@ -270,6 +270,17 @@ export async function runScheduledCalls(now = new Date()) {
 
 // ---------- history ----------
 
+// Delete one finished call (and its transcript and result) from the history.
+export async function deleteOneCall(userId: string, id: string): Promise<{ deleted: number }> {
+  const call = await loadOwnCall(id, userId);
+  if (['confirmed', 'ringing', 'in_call', 'waiting_for_user'].includes(call.status)) throw conflict('End the call first.', 'call_in_progress');
+  for (const conv of (call as any).el_conversation_ids || []) {
+    await deleteConversation(conv).catch((e) => log.warn('delete conversation failed', e?.message));
+  }
+  await db.delete('calls', { id: eq(call.id), user_id: eq(userId) });
+  return { deleted: 1 };
+}
+
 export async function deleteHistory(userId: string): Promise<{ deleted: number }> {
   const calls = await db.select<Pick<Call, 'id' | 'el_conversation_ids' | 'status'>>('calls', {
     user_id: eq(userId),

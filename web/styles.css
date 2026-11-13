@@ -382,3 +382,19 @@ button.option:hover { background: var(--surface-2); }
 /* Request box: the number field takes the row, mic and send stay next to it */
 .composer .tools:not(.multi) { flex-wrap: nowrap; }
 .composer .tools:not(.multi) .numfield { flex: 1; min-width: 0; max-width: none; }
+
+/* Side panel on phones: 80% wide from the left, the rest dimmed */
+.drawer-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .2s; z-index: 60; }
+.drawer-back.on { opacity: 1; }
+.drawer { position: fixed; top: 0; bottom: 0; left: 0; width: 80vw; max-width: 380px; background: var(--bg); z-index: 61; transform: translateX(-100%); transition: transform .22s ease-out;
+  overflow-y: auto; padding: 18px 10px 28px; box-shadow: var(--shadow-lg); }
+.drawer.on { transform: none; }
+.drawer-top { padding: 4px 8px 14px; }
+.drawer-sched { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.drawer-item { display: flex; align-items: center; gap: 12px; padding: 11px 10px; border-radius: 14px; -webkit-touch-callout: none; user-select: none; }
+.drawer-item:active { background: var(--surface-2); }
+.drawer-item b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer-item .small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer-item .grow { min-width: 0; }
+.topbar-m .menu-link { margin-top: 14px; padding: 2px 0; }
+.topbar-m .menu-link svg { width: 24px; height: 24px; }

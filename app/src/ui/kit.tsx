@@ -435,18 +435,17 @@ export function UserAvatar({ size = 38, icon }: { size?: number; icon?: string |
   );
 }
 
-// Top of the main screens: the logo always takes you to a new call, the menu under it opens
-// your history, and your picture opens settings.
-export function AppHeader({ right }: { right?: React.ReactNode }) {
+// Top of the home screen: the logo always takes you to a new call, the menu under it opens the
+// side panel (scheduled calls + history), and your picture opens settings.
+export function AppHeader({ right, onMenu }: { right?: React.ReactNode; onMenu?: () => void }) {
   const t = useTheme();
   const path = usePathname();
   return (
     <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6, alignItems: 'flex-start' }}>
-      <View style={{ flex: 1, gap: 10 }}>
+      <View style={{ flex: 1, gap: 18 }}>
         <Pressable onPress={() => { if (path !== '/') { tap(); router.dismissTo('/'); } }} hitSlop={8}><Wordmark /></Pressable>
-        <Pressable onPress={() => { tap(); router.push('/history'); }} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' }}>
-          <Icon name="menu" size={22} color={t.text} />
-          <T w={600} size={14} color={t.text2}>History</T>
+        <Pressable onPress={() => { tap(); onMenu ? onMenu() : router.push('/history'); }} hitSlop={10} style={{ alignSelf: 'flex-start', paddingVertical: 2 }} accessibilityLabel="Scheduled calls and history">
+          <Icon name="menu" size={24} color={t.text} />
         </Pressable>
       </View>
       {right}

@@ -117,6 +117,7 @@ export interface Api {
   end(id: string): Promise<Json>;
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
+  deleteCall(id: string): Promise<{ deleted: number }>;
   load(id: string): Promise<Bundle>;
   listCalls(): Promise<Call[]>;
 }

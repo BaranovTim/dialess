@@ -210,6 +210,7 @@
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
+      deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
       load: async function (id) {
         var got = await Promise.all([
           rest('calls?id=eq.' + id + '&user_id=eq.' + uid() + '&select=*'),
@@ -840,6 +841,11 @@
         ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(c.id).catch(function (e) { console.error(e); });
         return later(clone(c));
+      },
+      deleteCall: function (cid) {
+        if (calls[cid] && live(calls[cid])) return Promise.reject(ApiError('End the call first.', 'call_in_progress', 409));
+        delete calls[cid]; delete events[cid]; delete results[cid]; delete offers[cid];
+        return later({ deleted: 1 });
       },
       deleteHistory: function () {
         var open = Object.keys(calls).filter(function (k) { return live(calls[k]); });

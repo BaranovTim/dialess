@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { Redirect, router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { HistoryDrawer } from '../ui/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
@@ -16,6 +17,9 @@ export default function Home() {
   const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
   const { firstName } = useCallerInfo();
   const ins = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ schedule?: string }>();
+  const scheduleMode = params.schedule === '1';
+  const [menu, setMenu] = useState(false);
   const demo = api?.mode === 'demo';
   const [text, setText] = useState('');
   const [to, setTo] = useState(demo ? '+370 5 212 3456' : '');
@@ -58,14 +62,14 @@ export default function Home() {
         }
         const d = await api.draft(req, list[0].to, list[0].business, undefined, lastLang);
         if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
-        setText(''); await refreshCalls(); return router.push(('/call/' + d.call.id) as any);
+        setText(''); await refreshCalls(); return router.push(('/call/' + d.call.id + (scheduleMode ? '?schedule=1' : '')) as any);
       }
       if (!to.trim()) return toast('Add the number to call.');
       const d = await api.draft(req, to.trim(), biz.trim(), undefined, lastLang);
       if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
       setText('');
       await refreshCalls();
-      router.push(('/call/' + d.call.id) as any);
+      router.push(('/call/' + d.call.id + (scheduleMode ? '?schedule=1' : '')) as any);
     } catch (e: any) { toast(e?.message || 'Something went wrong.'); } finally { setBusy(false); }
   };
 
@@ -82,11 +86,12 @@ export default function Home() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen scroll={false} header={<AppHeader right={demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null} />}>
+      <Screen scroll={false} header={<AppHeader onMenu={() => setMenu(true)} right={demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null} />}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280 }}>
             <Orb size={112} />
-            <H1 style={{ textAlign: 'center' }}>Hi {firstName}.{'\n'}Who should I call?</H1>
+            <H1 style={{ textAlign: 'center' }}>{scheduleMode ? 'Schedule a call.\nWho should I call?' : 'Hi ' + firstName + '.\nWho should I call?'}</H1>
+            {scheduleMode ? <Small style={{ textAlign: 'center' }}>Write the request as usual. You pick the day and time on the call card.</Small> : null}
           </View>
           {sched.length ? (
             <>
@@ -139,6 +144,7 @@ export default function Home() {
           </View>
         </View>
       </Screen>
+      <HistoryDrawer open={menu} onClose={() => setMenu(false)} />
     </KeyboardAvoidingView>
   );
 }
