@@ -419,8 +419,6 @@
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
       '<div class="h1">Hi ' + esc(firstName()) + '.<br>Who should I call?</div>' +
-      '<button type="button" class="talk" data-act="mic" data-target="textarea[name=text]">' + '<span class="talk-ic">' + ico('mic') + '</span><span class="talk-label">Tap and say what you need</span><span class="wave sm">' + new Array(8).join('<i></i>') + '</span></button>' +
-      '<div class="or small">or type it</div>' +
       '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
