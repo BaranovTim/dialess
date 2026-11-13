@@ -78,6 +78,10 @@ Every request needs `Authorization: Bearer <supabase session.access_token>`. Err
 | 06–09 | `POST /calls/:id/end` | | `{ ok }` |
 | 11/12 | `POST /calls/:id/callback` | `{ offer_id }` or `{ choice }` | `{ call }`. A new call, already confirmed |
 | 15 | `DELETE /history` | | `{ deleted }` |
+| Balance | `GET /billing` | | `{ balance_cents, can_call, minutes_left, price_per_minute_cents, packs_cents, payments, test_mode, ledger[] }` |
+| Top-up | `POST /billing/checkout` | `{ amount_cents, return_to? }` | `{ id, url }` (open `url`: Stripe Checkout) |
+| Top-up done | `POST /billing/checkout/:id/sync` | | `{ paid, added, billing }` |
+| Stripe | `POST /stripe/webhook` | Stripe event, signed | `{ received }` |
 
 **Read directly from Supabase** (row-level security limits every user to their own rows):
 `profiles` (settings, screens 01 and 15), `calls` (history, screen 14), `results` (screens 10–13), `call_offers` (screen 11), and `call_events` (the live transcript).
@@ -110,6 +114,22 @@ A transcript line is **inserted** first with `text_original` (Lithuanian). It is
 | `waiting_for_user` | 08 |
 | `ended` | "Writing the result…" |
 | `finished` + `outcome` | `done`→10, `needs_ok`→11, `unsure`→12, `failed`→13 |
+
+## 3b. Balance and top-ups
+
+Calls are prepaid. Each account gets `WELCOME_CREDIT_CENTS` once (default €2). A call is charged when it finishes,
+per second of connected time at `PRICE_PER_MINUTE_CENTS` (default €0.50/min); unanswered calls are free.
+Confirm returns **402 `insufficient_balance`** when the balance is below one minute, and each call's Twilio time limit
+is capped to what the balance covers. Every change is a `balance_ledger` row with a unique `ref`, so nothing is counted twice.
+
+To switch on top-ups (Stripe test mode, no real money):
+1. Run `supabase/billing.sql` in the Supabase SQL editor (already in `schema.sql` for new databases).
+2. Stripe Dashboard → test mode → Developers → API keys → copy the secret key into `STRIPE_SECRET_KEY` (`sk_test_…`).
+3. Optional: Developers → Webhooks → add `https://<server>/stripe/webhook` with event `checkout.session.completed`,
+   put its signing secret in `STRIPE_WEBHOOK_SECRET`. Without it, payments are still counted when the user comes back
+   to the app or website (the server asks Stripe about the user's open top-ups).
+
+Test card: `4242 4242 4242 4242`, any future date, any CVC.
 
 ## 4. Safety promises and where they are enforced
 
