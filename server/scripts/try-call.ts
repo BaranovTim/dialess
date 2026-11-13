@@ -75,7 +75,7 @@ if (d.blocked) {
 }
 const c = d.call;
 console.log(`\nCall card\n  Who:    ${c.business_name} (${d.to_pretty})\n  Goal:   ${c.goal}\n  Share:  ${c.share_fields.map((f: any) => `${f.label}: ${f.value}`).join('; ')}`);
-console.log(`  Limits: ${JSON.stringify(c.limits)}\n  Says:   ${c.goal_lt}`);
+console.log(`  Limits: ${JSON.stringify(c.limits)}\n  Says:   ${c.agent_notes?.opening_lt || c.goal_lt}`);
 if ((await rl.question('\nConfirm and call? (y/n) ')).trim().toLowerCase() !== 'y') process.exit(0);
 
 await api('POST', `/calls/${c.id}/confirm`);

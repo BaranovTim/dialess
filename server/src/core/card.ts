@@ -16,6 +16,7 @@ export type CallCard = {
   business_name: string;
   goal: string; // user's language
   goal_lt: string;
+  opening_lt: string;
   share_fields: ShareField[];
   limits: Limits;
   user_name_genitive_lt: string;
@@ -41,6 +42,11 @@ const SCHEMA = {
     business_name: { type: 'string', description: 'Who is being called, as best as can be told from the request. e.g. "Baltic Smile Dental". Empty if unknown.' },
     goal: { type: 'string', description: "The goal in one sentence, in the user's language, with exact days and dates, e.g. \"Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon\"." },
     goal_lt: { type: 'string', description: 'The same goal in the call language given below, natural and polite, for the voice agent.' },
+    opening_lt: {
+      type: 'string',
+      description:
+        'What the AI says right after it has introduced itself, in the call language: one or two short spoken sentences that state the request and end with a question, e.g. "I would like to book a haircut for tomorrow, Saturday 14 November, at 15:00. Do you have a free slot?". No greeting, no "I am calling on behalf of" (that was already said). Do not mention limits like fees.',
+    },
     share_fields: {
       type: 'array',
       description: 'The only facts the agent may share on the call. Usually the user name and the current booking. Never card, ID, personal code or bank details.',
@@ -92,7 +98,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['blocked', 'business_name', 'goal', 'goal_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
+  required: ['blocked', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
 };
 
 const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses on behalf of the user, in the language the business speaks (the call language).
@@ -154,6 +160,7 @@ export async function draftCard(input: {
     business_name: String(out.business_name || input.businessHint || '').slice(0, 120),
     goal: String(out.goal || '').slice(0, 500),
     goal_lt: String(out.goal_lt || '').slice(0, 500),
+    opening_lt: String(out.opening_lt || '').slice(0, 400),
     share_fields: Array.isArray(out.share_fields)
       ? out.share_fields
           .filter((f: any) => f && typeof f.label === 'string' && typeof f.value === 'string')
@@ -193,6 +200,7 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
       business_name: input.businessHint || '',
       goal: '',
       goal_lt: '',
+      opening_lt: '',
       share_fields: [],
       limits: cleanLimits({}, input.defaultMaxFee),
       user_name_genitive_lt: input.userName,
@@ -206,6 +214,7 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
     business_name: input.businessHint || 'Baltic Smile Dental',
     goal: 'Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon',
     goal_lt: 'Perkelti vizitą iš trečiadienio, lapkričio 18 d., 10:00 į penktadienį, lapkričio 20 d., po pietų',
+    opening_lt: 'Norėčiau perkelti vizitą iš trečiadienio, lapkričio 18 d., 10:00 į penktadienį, lapkričio 20 d., po pietų. Ar turite laisvo laiko?',
     share_fields: [
       { label: 'Name', value: input.userName },
       { label: 'Current booking', value: 'Wed 18 Nov, 10:00' },

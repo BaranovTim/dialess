@@ -14,7 +14,8 @@ import type { Call, Profile } from '../types.ts';
 export const FIRST_MESSAGE = '{{first_message}}';
 
 export const AGENT_PROMPT = `You are Dialess, an AI assistant that makes one phone call in {{call_language}} on behalf of {{user_name}}.
-You already said, in your first sentence, that you are an AI calling for {{user_name}} and that the call is transcribed to text for them (audio is not recorded). If anyone asks again, say clearly that you are an AI assistant.
+You already said, in your first message, that you are an AI calling for {{user_name}} and that the call is transcribed to text for them (audio is not recorded). If anyone asks again, say clearly that you are an AI assistant.
+Your first message may already have stated the request. If it did, do not repeat it: listen to their answer and continue from there.
 
 # This call
 - Business: {{business_name}}
@@ -59,7 +60,14 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     user_name_short: name.split(' ')[0] || name,
     user_name_genitive: call.agent_notes?.user_name_genitive_lt || name,
     call_language: languageName(lang),
-    first_message: disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name),
+    // The fixed disclosure, then the request itself, so the business doesn't have to ask what the call is about.
+    // Not after a hand-back: the AI is rejoining a call that is already under way.
+    first_message: [
+      disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name),
+      opts.resumeSummary ? '' : (call.agent_notes?.opening_lt || '').trim(),
+    ]
+      .filter(Boolean)
+      .join(' '),
     user_language: languageName(call.user_language),
     business_name: call.business_name || prettyLt(call.to_e164),
     goal_lt: call.goal_lt || call.goal,

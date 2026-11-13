@@ -183,6 +183,7 @@ export function registerAppRoutes(r: Router) {
       agent_notes: {
         user_name_genitive_lt: card.user_name_genitive_lt,
         current_booking: card.current_booking,
+        opening_lt: card.opening_lt,
         missing_info: card.missing_info,
         clarify: card.clarify,
       },
@@ -230,6 +231,7 @@ export function registerAppRoutes(r: Router) {
         patch.goal_lt = config.claude.apiKey ? await translateLine(goal, lang, call.user_language).catch(() => goal) : goal;
       }
     }
+    if (patch.goal_lt !== undefined) patch.agent_notes = { ...call.agent_notes, opening_lt: '' };
     if (b.share_fields !== undefined) {
       if (!Array.isArray(b.share_fields)) throw bad('share_fields must be a list');
       const fields: ShareField[] = b.share_fields
@@ -403,7 +405,7 @@ export function registerAppRoutes(r: Router) {
       goal_lt: goalLt.slice(0, 600),
       share_fields: parent.share_fields,
       limits: cleanLimits(limits, parent.limits.max_extra_fee_eur),
-      agent_notes: { ...parent.agent_notes, current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; they offered: ${choiceText})`.trim() },
+      agent_notes: { ...parent.agent_notes, opening_lt: '', current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; they offered: ${choiceText})`.trim() },
       call_language: parent.call_language,
       user_language: parent.user_language,
       status: 'draft',

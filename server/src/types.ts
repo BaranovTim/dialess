@@ -27,6 +27,8 @@ export type ShareField = { label: string; value: string };
 export type AgentNotes = {
   user_name_genitive_lt?: string;
   current_booking?: string;
+  /** What the AI says right after its introduction, in the call language. */
+  opening_lt?: string;
   missing_info?: string[];
   clarify?: Clarify[];
 };
