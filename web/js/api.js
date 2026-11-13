@@ -209,7 +209,7 @@
   // ------------------------------------------------------------------ demo
   function demoBackend() {
     var session = store.get('dialess-demo-session');
-    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0, call_language: 'auto',
+    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: (function () { try { return localStorage.getItem('dialess-lang') || 'en'; } catch (e) { return 'en'; } })(), call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0, call_language: 'auto',
       fallback_answers: ['Any weekday after 15:00 also works', 'The booking is under my phone number'], caller_id_mode: 'own' };
     var callerId = null;
     var calls = {}, events = {}, results = {}, offers = {};

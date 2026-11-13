@@ -310,6 +310,7 @@
   async function loadMe() {
     var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls()]);
     S.profile = got[0] || {};
+    if (S.profile.app_language) window.DialessI18n && window.DialessI18n.set(S.profile.app_language);
     S.callerId = got[1];
     S.calls = got[2];
     if (S.profile.theme && !store.get('dialess-theme')) setTheme(S.profile.theme, true);
@@ -352,9 +353,9 @@
       html = '<div class="small" style="font-weight:700">Step 1 of 2</div><div class="h2" style="margin-top:6px">Which language do you read?</div>' +
         '<p class="sub" style="margin:8px 0 18px">You type and read in this language. On the call, the AI speaks the business\'s language, and you can choose it on each call.</p>' +
         '<div class="langs">' + LANGS.map(function (l) {
-          return '<button class="lang' + (l[0] === cur ? ' sel' : '') + '" data-act="pick-lang" data-code="' + l[0] + '"><b>' + esc(l[1]) + '</b><span>' + esc(l[2]) + '</span></button>';
+          return '<button class="lang' + (l[0] === cur ? ' sel' : '') + '" data-act="pick-lang" data-code="' + l[0] + '"><b data-no-i18n>' + esc(l[1]) + '</b><span>' + esc(l[2]) + '</span></button>';
         }).join('') + '</div>' +
-        '<p class="small" style="margin-top:12px">The menus are in English for now. Call transcripts and results are in your language.</p>' +
+        '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
     } else {
       html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Calls come from your own number</div>' +
@@ -881,7 +882,7 @@
       '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
-        return '<option value="' + l[0] + '"' + (l[0] === (p.app_language || 'en') ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
+        return '<option data-no-i18n value="' + l[0] + '"' + (l[0] === (p.app_language || 'en') ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
       '<label class="item">' + ico('phone') + '<div class="grow">AI speaks on calls<div class="small">You can change it on each call card</div></div><select class="inp" data-change="default-call-lang" aria-label="Default call language">' + callLangOptions(p.call_language || 'auto', true) + '</select></label>' +
       '<button class="item" data-act="toggle-original">' + ico('msg') + '<div class="grow">Show original words<div class="small">The Lithuanian line under each translation</div></div><span class="switch' + (p.show_original !== false ? ' on' : '') + '"></span></button></div>' +
@@ -1104,6 +1105,7 @@
     'pick-lang': function (el) {
       document.querySelectorAll('.lang.sel').forEach(function (x) { x.classList.remove('sel'); });
       el.classList.add('sel');
+      window.DialessI18n && window.DialessI18n.set(el.dataset.code);
     },
     'lang-next': async function (el) {
       var sel = $('.lang.sel');
@@ -1428,6 +1430,7 @@
       Api.updateProfile({ call_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Default call language saved'); }).catch(fail);
     }
     if (e.target.matches('[data-change=lang]')) {
+      window.DialessI18n && window.DialessI18n.set(e.target.value);
       Api.updateProfile({ app_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Language saved'); }).catch(fail);
     }
   });

@@ -53,6 +53,10 @@ export function checkCallee(
       return { ok: false, code: 'premium_number', reason: 'Premium-rate and service numbers are not called.' };
     }
   }
+  // North American premium-rate lines (900, 976)
+  if (/^\+1(900|976)/.test(e164)) {
+    return { ok: false, code: 'premium_number', reason: 'Premium-rate and service numbers are not called.' };
+  }
   if (opts.allowlist.length && !opts.allowlist.includes(e164)) {
     return {
       ok: false,
