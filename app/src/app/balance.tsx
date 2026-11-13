@@ -1,0 +1,99 @@
+// Balance: what is left, top-ups through Stripe Checkout, and every charge and top-up.
+import React, { useCallback, useState } from 'react';
+import { AppState, Pressable, View } from 'react-native';
+import { Redirect, router, useFocusEffect } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { useApp } from '../lib/state';
+import { useSession } from '../lib/useSession';
+import { whenText } from '../lib/format';
+import type { Billing } from '../lib/api';
+import { Card, H3, ListGroup, ListItem, Notice, Row, Screen, Small, Spinner, T, TopBar, shadow, tap, Bold } from '../ui/kit';
+import { money } from '../ui/balance';
+
+const KIND_ICON: Record<string, string> = { welcome: 'check', topup: 'plus', call: 'phone', refund: 'back', adjust: 'euro' };
+
+export default function Balance() {
+  const s = useSession();
+  const { api, t, toast } = useApp();
+  const [b, setB] = useState<Billing | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [paying, setPaying] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    if (!api) return;
+    try { setB(await api.billing()); setErr(null); } catch (e: any) { setErr(e?.message || 'Could not load your balance.'); }
+  }, [api]);
+
+  // Reload when the screen opens and when the user comes back from paying in the browser.
+  useFocusEffect(useCallback(() => {
+    load();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') load(); });
+    return () => sub.remove();
+  }, [load]));
+
+  if (s === 'welcome') return <Redirect href="/welcome" />;
+
+  const topup = async (cents: number) => {
+    if (!api || paying) return;
+    tap();
+    setPaying(cents);
+    try {
+      const r = await api.topup(cents, Linking.createURL('/balance'));
+      if (r.url) {
+        await Linking.openURL(r.url);
+        toast('Finish paying in the browser. Your balance updates when you come back.');
+      } else {
+        toast('Added ' + money(cents) + ' to your balance');
+        await load();
+      }
+    } catch (e: any) { toast(e?.message || 'Something went wrong.'); } finally { setPaying(null); }
+  };
+
+  return (
+    <Screen header={<TopBar title="Balance" />}>
+      {!b ? (
+        <View style={{ marginTop: 80, alignItems: 'center' }}>{err ? <Small>{err}</Small> : <Spinner />}</View>
+      ) : (
+        <>
+          <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
+            <Small>Your balance</Small>
+            <T w={800} size={46} color={b.can_call ? t.text : t.warn} style={{ letterSpacing: -1, marginVertical: 4 }}>{money(b.balance_cents)}</T>
+            <Small style={{ textAlign: 'center' }}>{b.can_call ? `About ${b.minutes_left} min of calls` : 'Add money to make your next call'} · {money(b.price_per_minute_cents)} a minute</Small>
+          </Card>
+
+          <H3 style={{ marginTop: 24, marginBottom: 10, marginLeft: 4 }}>Add money</H3>
+          {b.payments ? (
+            <>
+              <Row gap={10}>
+                {b.packs_cents.map((c, i) => (
+                  <Pressable key={c} onPress={() => topup(c)} disabled={!!paying}
+                    style={({ pressed }) => [{ flex: 1, alignItems: 'center', paddingVertical: 16, borderRadius: 18, backgroundColor: t.surface, opacity: pressed ? 0.7 : 1, ...shadow(t) },
+                      i === 1 ? { borderWidth: 2, borderColor: t.text } : null]}>
+                    {paying === c ? <Spinner /> : <T w={800} size={20}>{money(c)}</T>}
+                    <Small>about {Math.floor(c / b.price_per_minute_cents)} min</Small>
+                  </Pressable>
+                ))}
+              </Row>
+              <Small style={{ marginTop: 10, marginHorizontal: 4 }}>You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</Small>
+              {b.test_mode ? (
+                <Notice icon="alert" style={{ marginTop: 12 }}><T size={13.5}>Test mode: no real money is taken. Pay with card <Bold>4242 4242 4242 4242</Bold>, any future date and any CVC.</T></Notice>
+              ) : null}
+              {b.demo ? <Notice icon="alert" style={{ marginTop: 12 }}><T size={13.5}>Demo: top-ups are added at once, with no payment.</T></Notice> : null}
+            </>
+          ) : (
+            <Notice icon="alert"><T size={13.5}>Top-ups are not switched on yet.</T></Notice>
+          )}
+
+          <H3 style={{ marginTop: 24, marginBottom: 10, marginLeft: 4 }}>History</H3>
+          <ListGroup>
+            {b.ledger.length ? b.ledger.map((l) => (
+              <ListItem key={l.id} icon={KIND_ICON[l.kind] || 'euro'} title={l.note || l.kind} sub={whenText(l.at)}
+                right={<T w={700} color={l.amount_cents < 0 ? t.text : t.ok}>{(l.amount_cents < 0 ? '' : '+') + money(l.amount_cents)}</T>}
+                onPress={l.call_id ? () => router.push(('/call/' + l.call_id) as any) : undefined} />
+            )) : <ListItem title="Nothing yet." />}
+          </ListGroup>
+        </>
+      )}
+    </Screen>
+  );
+}

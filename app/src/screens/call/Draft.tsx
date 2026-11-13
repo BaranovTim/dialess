@@ -121,7 +121,14 @@ export function DraftView(props: ViewProps) {
   if (cq.length && !(extra[c.id] && extra[c.id].skipClarify)) return <Clarify {...props} />;
 
   const patch = async (body: any) => { const nc = await api!.patchCall(c.id, body); setB({ ...b, call: nc }); setEdit(null); };
-  const confirm = async () => { await api!.confirm(c.id); await reload(); refreshCalls(); };
+  const confirm = async () => {
+    try { await api!.confirm(c.id); } catch (e: any) {
+      // Empty balance: say why and open the Balance screen to top up.
+      if (e?.code === 'insufficient_balance') { toast(e.message); router.push('/balance'); return; }
+      throw e;
+    }
+    await reload(); refreshCalls();
+  };
   const schedule = async (at: string) => {
     try {
       const nc = await api!.schedule(c.id, at);

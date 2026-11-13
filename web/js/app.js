@@ -895,7 +895,6 @@
     var m = /[?&]topup=([^&#]+)/.exec(location.search);
     if (!m) return;
     var id = decodeURIComponent(m[1]);
-    var back = (/[?&]back=([^&#]+)/.exec(location.search) || [])[1];
     try { history.replaceState(null, '', location.pathname + (location.hash || '#/balance')); } catch (e) {}
     if (id === 'cancelled') { toast('Top-up cancelled. Nothing was charged.'); return; }
     try {
@@ -903,7 +902,6 @@
       S.billing = r.billing; paintBalance();
       toast(r.paid ? 'Payment received. Your balance is ' + money(r.billing.balance_cents) + '.' : 'The payment is not finished yet. It will show up here once it is.');
     } catch (e) { fail(e); }
-    if (back) setTimeout(function () { location.href = decodeURIComponent(back); }, 1200);
   }
   async function renderBalance() {
     var b = S.billing || await loadBilling();
@@ -1521,6 +1519,13 @@
   applyTheme();
   window.DialessApi.init().then(function (api) {
     Api = api;
+    // A top-up paid from the phone app: hand the user straight back to the app, which counts the payment itself.
+    var back = decodeURIComponent((/[?&]back=([^&#]+)/.exec(location.search) || [])[1] || '');
+    if (back && /^(dialess|exp\+?[\w-]*):\/\//.test(back)) {
+      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Payment done</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
+      location.href = back;
+      return;
+    }
     window.addEventListener('hashchange', function () { onRoute().catch(fail); });
     return onRoute().then(function () { if (Api.getSession()) return handleTopupReturn(); });
   }).catch(function (e) {

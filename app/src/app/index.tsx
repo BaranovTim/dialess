@@ -9,6 +9,7 @@ import { Avatar, H1, H3, ListGroup, ListItem, MicBtn, Notice, Orb, Pill, Row, Sc
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
+import { BalancePill } from '../ui/balance';
 
 export default function Home() {
   const s = useSession();
@@ -81,7 +82,8 @@ export default function Home() {
       <Screen tabs scroll={false} header={
         <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6 }}>
           <View style={{ flex: 1 }}><Wordmark /></View>
-          {demo ? <Pill label="Demo" icon="play" /> : null}
+          {demo ? <View style={{ marginRight: 8 }}><Pill label="Demo" icon="play" /></View> : null}
+          <BalancePill />
           <Pressable onPress={() => router.replace('/settings')}><Avatar name={profile?.display_name || 'You'} size={38} round /></Pressable>
         </Row>
       }>
