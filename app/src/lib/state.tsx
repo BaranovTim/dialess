@@ -117,11 +117,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 // Helpers derived from the profile
 export function useCallerInfo() {
   const { profile, callerId } = useApp();
-  const localMode = !!(profile && profile.caller_id_mode === 'local');
+  const own = !!(callerId && (callerId as any).twilio_caller_id_sid !== 'dialess');
   return {
-    localMode,
-    canCall: !!callerId || localMode,
-    presets: ((profile && profile.fallback_answers) || []).filter(Boolean) as string[],
+    // Calls can always start: without a verified number of your own they come from the Dialess number.
+    canCall: true,
+    ownNumber: own,
+    callerText: own ? 'Your number ' + callerId!.phone_e164 : 'The Dialess number',
     showOriginal: !profile || profile.show_original !== false,
     firstName: ((profile && profile.display_name) || '').trim().split(/\s+/)[0] || 'there',
   };

@@ -28,6 +28,7 @@
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -96,7 +97,7 @@
   function nativeName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[1] : code; }
   function callLang(c) { return (c && c.call_language) || 'lt'; }
   function callLangOptions(cur, withAuto) {
-    return (withAuto ? '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>Match the number\'s country</option>' : '') +
+    return (withAuto ? '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>Automatic</option>' : '') +
       Lang.CALL_LANGS.map(function (code) { return '<option value="' + code + '"' + (code === cur ? ' selected' : '') + '>' + esc(nativeName(code)) + ' · ' + esc(langName(code)) + '</option>'; }).join('');
   }
   function langName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[2] : 'English'; }
@@ -125,10 +126,25 @@
 
   function firstName() { return ((S.profile && S.profile.display_name) || '').trim().split(/\s+/)[0] || 'there'; }
   function showOriginal() { return !S.profile || S.profile.show_original !== false; }
-  function localMode() { return !!(S.profile && S.profile.caller_id_mode === 'local'); }
-  function canCall() { return !!S.callerId || localMode(); }
-  function presets() { return ((S.profile && S.profile.fallback_answers) || []).filter(Boolean); }
-  function fromText() { return localMode() ? 'a local Lithuanian number' : S.callerId ? 'your number ' + pretty(S.callerId.phone_e164) : 'your own number'; }
+  // Calls always can start: without a verified number of your own they come from the Dialess number.
+  function localMode() { return false; }
+  function canCall() { return true; }
+  function presets() { return []; }
+  function ownNumber() { return !!(S.callerId && S.callerId.twilio_caller_id_sid !== 'dialess'); }
+  function fromText() { return ownNumber() ? 'your number ' + pretty(S.callerId.phone_e164) : 'the Dialess number'; }
+  // New calls start in the language of your previous call; it can be changed on the call card.
+  function lastCallLang() { var c = (S.calls || []).filter(function (x) { return x.call_language; })[0]; return c ? c.call_language : undefined; }
+  // The picture people pick after creating an account (kept in this browser).
+  var AVATARS = ['user', 'spark', 'sun', 'moon', 'globe', 'msg', 'phone', 'shield', 'bell', 'pin', 'cal', 'brief'];
+  function avatarKey() { return 'dialess-avatar:' + ((S.profile && S.profile.id) || 'me'); }
+  function userAvatar(cls) {
+    var a = store.get(avatarKey());
+    return a ? '<span class="avatar round pic ' + (cls || '') + '">' + ico(a) + '</span>' : '<span class="avatar round ' + (cls || '') + '">' + esc(initials((S.profile && S.profile.display_name) || 'You')) + '</span>';
+  }
+  function avatarGrid() {
+    var cur = store.get(avatarKey());
+    return '<div class="avatars">' + AVATARS.map(function (a) { return '<button class="avatar-opt' + (a === cur ? ' sel' : '') + '" data-act="pick-avatar" data-a="' + a + '" aria-label="' + a + '">' + ico(a) + '</button>'; }).join('') + '</div>';
+  }
 
   // ---------------------------------------------------------------- dictation (speech to text, browser Web Speech API)
   var SPEECH_LANG = { en: 'en-GB', lt: 'lt-LT', uk: 'uk-UA', ru: 'ru-RU', pl: 'pl-PL', be: 'be-BY', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pt: 'pt-PT', tr: 'tr-TR',
@@ -255,7 +271,7 @@
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
     if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business') return { name: p[0] };
-    if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : 'language' };
+    if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
     return { name: 'home' };
   }
   function go(path) {
@@ -277,9 +293,9 @@
       : Api.simulate ? 'Simulation: calls are scripted by the server. Nothing is dialled.' : '';
     app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="maincol">' +
       (note ? '<div class="banner">' + ico('alert', 'sm') + esc(note) + '</div>' : '') +
-      '<div class="topbar-m"><a class="wordmark grow" href="#/"><span class="mark"></span>Dialess</a>' +
-      '<a class="icon-btn ghost" href="#/" title="New call">' + ico('plus') + '</a><a class="icon-btn ghost" href="#/history" title="History">' + ico('history') + '</a>' +
-      '<a class="icon-btn ghost" href="#/settings" title="Settings">' + ico('settings') + '</a></div>' +
+      '<div class="topbar-m"><div class="grow"><a class="wordmark" href="#/" title="New call"><span class="mark"></span>Dialess</a>' +
+      '<a class="menu-link" href="#/history">' + ico('menu') + 'History</a></div>' +
+      '<a href="#/settings" title="Settings" id="topavatar">' + userAvatar('sm') + '</a></div>' +
       '<main class="main" id="main"></main></div></div>';
   }
 
@@ -378,6 +394,11 @@
         }).join('') + '</div>' +
         '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
+    } else if (step === 'avatar') {
+      html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
+        '<p class="sub" style="margin:8px 0 18px">It shows at the top. Click it any time to open your settings.</p>' +
+        '<div id="avatar-grid">' + avatarGrid() + '</div>' +
+        '<button class="btn primary big block" style="margin-top:22px" data-act="setup-done">Continue</button>';
     } else {
       html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Calls come from your own number</div>' +
         '<p class="sub" style="margin:8px 0 18px">So the business sees a number it can call back. We just need to check the number is yours.</p>' +
@@ -424,8 +445,8 @@
       '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
       '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
       '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>' +
-      '<a class="side-item" href="#/settings" style="margin-top:4px"><span class="avatar sm round">' + esc(initials(name)) + '</span><span class="grow"><b>' + esc(name) + '</b>' +
-      '<span class="small">' + (localMode() ? 'Local Lithuanian number' : S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'Number not verified') + '</span></span></a></div>';
+      '<a class="side-item" href="#/settings" style="margin-top:4px">' + userAvatar('sm') + '<span class="grow"><b>' + esc(name) + '</b>' +
+      '<span class="small">' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : 'Calls from the Dialess number') + '</span></span></a></div>';
   }
 
   // ---------------------------------------------------------------- home
@@ -435,16 +456,16 @@
   // The Valentine's example calls three restaurants at once (made-up places for the demo).
   var DEMO_PLACES = [['Restoranas Ąžuolas', '+370 5 210 1401'], ['Bistro Linas', '+370 5 210 1402'], ['Vyno namai Rūta', '+370 5 210 1403']];
   function placeRow(i, name, num) {
-    return '<div class="place-row"><span class="place-n">' + (i + 1) + '</span><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="Number, +370…" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
-      '<label class="numfield">' + ico('users', 'sm') + '<input name="business' + i + '" maxlength="120" placeholder="Who is it?" value="' + esc(name || '') + '"></label></div>';
+    return '<div class="place-row"><span class="place-n">' + (i + 1) + '</span><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="Number" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
+      '<input type="hidden" name="business' + i + '" value="' + esc(name || '') + '"></div>';
   }
   function renderHome() {
     var demo = Api.mode === 'demo';
     var multi = S.multi;
     var places = multi
       ? '<div class="places">' + [0, 1, 2].map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
-      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number to call, +370…" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
-        '<label class="numfield" title="Who is it? (optional)">' + ico('users', 'sm') + '<input name="business" maxlength="120" placeholder="Who is it? (optional)" value="' + (demo ? 'Baltic Smile Dental' : '') + '"></label>';
+      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
+        '<input type="hidden" name="business" value="' + (demo ? 'Baltic Smile Dental' : '') + '">';
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
       '<div class="h1">Hi ' + esc(firstName()) + '.<br>Who should I call?</div>' +
@@ -533,9 +554,9 @@
     }
     var fee = Number(L.max_extra_fee_eur) || 0;
     if (S.edit === 'fee' && editable) {
-      rows += '<div class="limit">' + ico('euro') + '<form class="editor" data-form="limit-fee"><span>Extra fees up to €</span><input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + fee + '" required><button class="btn primary small">Save</button></form></div>';
+      rows += '<div class="limit">' + ico('euro') + '<form class="editor" data-form="limit-fee"><span>Extra fees (like a booking fee) up to $</span><input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + fee + '" required><button class="btn primary small">Save</button></form></div>';
     } else {
-      rows += '<div class="limit">' + ico('euro') + '<div>Extra fees: <b>' + (fee ? 'max €' + fee : 'none (max €0)') + '</b></div>' + (editable ? '<button class="edit" data-act="edit" data-what="fee">Edit</button>' : '') + '</div>';
+      rows += '<div class="limit">' + ico('euro') + '<div>Extra fees: <b>' + (fee ? 'up to $' + fee : 'none') + '</b></div>' + (editable ? '<button class="edit" data-act="edit" data-what="fee">Edit</button>' : '') + '</div>';
     }
     rows += '<div class="limit">' + ico('users') + '<div>Another person: <b>' + (L.other_provider_ok === false ? 'no' + (L.current_provider ? ', only ' + esc(L.current_provider) : '') : 'OK') + '</b></div>' +
       (editable ? '<button class="edit" data-act="toggle-provider">Change</button>' : '') + '</div>';
@@ -596,11 +617,9 @@
         ' <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span>' +
         (Lang.forNumber(c.to_e164) && Lang.forNumber(c.to_e164) !== callLang(c) ? '<div class="small" style="margin-top:4px">' + ico('alert', 'sm') + ' This number is in a ' + esc(langName(Lang.forNumber(c.to_e164))) + '-speaking country.</div>' : '') + '</div></div></div>' +
       (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
-      '<div class="kv">' + ico(localMode() ? 'sim' : 'phone') + '<div><div class="k">Calls from</div><div class="v">' + (localMode()
-        ? 'A local Lithuanian number <span class="pill info" style="margin-left:4px">' + ico('globe', 'sm') + 'You\'re abroad</span><div class="small">Callbacks to it are forwarded to you.</div>'
-        : S.callerId
+      '<div class="kv">' + ico('phone') + '<div><div class="k">Calls from</div><div class="v">' + (ownNumber()
         ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
-        : 'Your own number <span class="pill warn" style="margin-left:4px">Not verified yet</span>') + '</div></div></div></div>' +
+        : 'The Dialess number<div class="small">You don\'t need a number of your own. If they call back, the AI tells you.</div>') + '</div></div></div></div>' +
       (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
       '</div><div>' +
       '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
@@ -887,33 +906,22 @@
       return '<button class="' + (th === x[0] ? 'on' : '') + '" data-act="theme" data-t="' + x[0] + '">' + (x[1] ? ico(x[1], 'sm') : '') + x[2] + '</button>';
     }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
-      '<div class="card row" style="margin-top:22px"><div class="avatar round">' + esc(initials(p.display_name || 'You')) + '</div>' +
+      '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
       '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Calls come from</div>' +
-      '<div class="seg" style="max-width:460px"><button class="' + (localMode() ? '' : 'on') + '" data-act="caller-mode" data-m="own">' + ico('phone', 'sm') + 'My own number</button>' +
-      '<button class="' + (localMode() ? 'on' : '') + '" data-act="caller-mode" data-m="local">' + ico('sim', 'sm') + 'Local Lithuanian number</button></div>' +
-      (localMode()
-        ? '<div class="card row" style="margin-top:12px">' + ico('globe') + '<div class="grow"><b>A Dialess number in Lithuania (+370)</b><div class="small">For when you\'re abroad or your SIM isn\'t Lithuanian. Businesses see a local number and pick up more often. If they call it back, it is forwarded to you.</div></div><span class="pill info">eSIM-style</span></div>'
-        : '<div class="card row" style="margin-top:12px">' + ico('phone') + '<div class="grow"><b>' + (S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'No number yet') + '</b><div class="small">Businesses see this number when the AI calls.</div></div>' +
-          (S.callerId ? '<span class="pill ok">' + ico('check', 'sm') + 'Caller ID verified</span>' : '') + '<a class="btn secondary small" href="#/setup/number">' + (S.callerId ? 'Change' : 'Verify') + '</a></div>') +
-      '<div class="h3" style="margin:24px 0 10px 4px">Ready answers · the AI uses these without asking you</div><div class="list">' +
-      presets().map(function (a, i) { return '<div class="item">' + ico('msg') + '<div class="grow">' + esc(a) + '</div><button class="icon-btn ghost" data-act="preset-del" data-i="' + i + '" aria-label="Remove">' + ico('x', 'sm') + '</button></div>'; }).join('') +
-      '<form class="item" data-form="preset-add">' + ico('plus') + '<input class="inp grow" name="a" maxlength="200" placeholder="e.g. Any weekday after 15:00" aria-label="New ready answer">' + micBtn('input[name=a]') + '<button class="btn secondary small">Add</button></form></div>' +
-      '<p class="small" style="margin:8px 4px 0">If they ask something these don\'t cover and you don\'t answer in time, I say "I\'ll check and call you back" and you get a notification.</p>' +
+      '<div class="card row">' + ico('phone') + '<div class="grow"><b>' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : 'The Dialess number') + '</b><div class="small">' +
+        (ownNumber() ? 'Businesses see your number when the AI calls.' : 'Businesses see the Dialess number. You don\'t need a phone number of your own, and if they call back, the AI tells you.') + '</div></div></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
         return '<option data-no-i18n value="' + l[0] + '"' + (l[0] === (p.app_language || 'en') ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
-      '<label class="item">' + ico('phone') + '<div class="grow">AI speaks on calls<div class="small">You can change it on each call card</div></div><select class="inp" data-change="default-call-lang" aria-label="Default call language">' + callLangOptions(p.call_language || 'auto', true) + '</select></label>' +
-      '<button class="item" data-act="toggle-original">' + ico('msg') + '<div class="grow">Show original words<div class="small">The Lithuanian line under each translation</div></div><span class="switch' + (p.show_original !== false ? ' on' : '') + '"></span></button></div>' +
-      '<div class="h3" style="margin:24px 0 10px 4px">Default limits</div><div class="list"><form class="item" data-form="default-fee">' + ico('euro') + '<div class="grow">Max extra cost</div><span>€</span>' +
-      '<input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + (Number(p.default_max_fee_eur) || 0) + '" aria-label="Max extra cost in euros"><button class="btn secondary small">Save</button></form></div>' +
+      '<label class="item">' + ico('phone') + '<div class="grow">The AI speaks<div class="small">New calls use your last call\'s language. Change it on each call card.</div></div><select class="inp" data-change="default-call-lang" aria-label="Default call language">' + callLangOptions(p.call_language || 'auto', true) + '</select></label>' +
+      '<button class="item" data-act="toggle-original">' + ico('msg') + '<div class="grow">Show original words<div class="small">The business\'s own words, in their language, under each translation</div></div><span class="switch' + (p.show_original !== false ? ' on' : '') + '"></span></button></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Extra fees</div><div class="list"><form class="item" data-form="default-fee">' + ico('euro') + '<div class="grow">Most I\'ll accept on top of the price<div class="small">For example a booking or late-change fee. The AI never agrees to more. 0 = no extra fees.</div></div><span>$</span>' +
+      '<input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + (Number(p.default_max_fee_eur) || 0) + '" aria-label="Most extra fee in dollars"><button class="btn secondary small">Save</button></form></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Privacy and safety</div><div class="list">' +
-      '<div class="item">' + ico('shield') + '<div class="grow">AI says it\'s an AI first<div class="small">Always on.</div></div>' + ico('lock', 'sm chev') + '</div>' +
-      '<div class="item">' + ico('msg') + '<div class="grow">Tells the business the call is transcribed<div class="small">Always on. Required by GDPR, since you get a written transcript.</div></div>' + ico('lock', 'sm chev') + '</div>' +
-      '<div class="item">' + ico('lock') + '<div class="grow">Keep call audio<div class="small">Never. Only text is kept.</div></div>' + ico('lock', 'sm chev') + '</div>' +
-      '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button></div>' +
+      '<button class="item" data-act="privacy">' + ico('shield') + '<div class="grow">Privacy and safety<div class="small">What the AI says, what is kept, your history</div></div>' + ico('chev', 'sm chev') + '</button></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Other ways to ask</div><div class="list">' +
       '<button class="item" data-act="telegram">' + ico('plane') + '<div class="grow">Telegram<div class="small">Send your request to the Dialess bot and confirm with one tap</div></div><span class="pill info">Soon</span></button>' +
       '<a class="item" href="#/business">' + ico('brief') + '<div class="grow">Dialess for business<div class="small">For relocation agencies, HR teams and universities</div></div>' + ico('chev', 'sm chev') + '</a></div>' +
@@ -949,13 +957,13 @@
   function groups() { return store.get('dialess-groups') || {}; }
   function saveGroup(g) { var all = groups(); all[g.id] = g; store.set('dialess-groups', all); }
   async function draftGroup(text, places, replaces) {
-    var first = await Api.draft(text, places[0].to, places[0].business, replaces);
+    var first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang());
     var cq = (first.call.agent_notes && first.call.agent_notes.clarify) || first.clarify || [];
     if (first.blocked) { S.extra[first.call.id] = { alternatives: first.alternatives || [] }; await refreshList(); return go('call/' + first.call.id); }
     if (cq.length) { S.pendingGroup = { firstId: first.call.id, places: places }; await refreshList(); return go('call/' + first.call.id); }
     var ids = [first.call.id];
     for (var i = 1; i < places.length; i++) {
-      var d = await Api.draft(text, places[i].to, places[i].business);
+      var d = await Api.draft(text, places[i].to, places[i].business, undefined, lastCallLang());
       if (!d.blocked) ids.push(d.call.id);
     }
     var g = { id: 'g' + Date.now().toString(36), ids: ids, text: text, created_at: new Date().toISOString(), picked: null, released: [] };
@@ -1130,6 +1138,24 @@
       el.classList.add('sel');
       window.DialessI18n && window.DialessI18n.set(el.dataset.code);
     },
+    'pick-avatar': function (el) {
+      store.set(avatarKey(), el.dataset.a);
+      document.querySelectorAll('.avatar-opt.sel').forEach(function (x) { x.classList.remove('sel'); });
+      el.classList.add('sel');
+      var top = $('#topavatar'); if (top) top.innerHTML = userAvatar('sm');
+      if (S.route.name === 'settings') { closeModal(); renderSettings(); renderSide(); }
+    },
+    'setup-done': function () { go(''); },
+    'change-avatar': function () { modal('<div class="h2">Your picture</div><p class="sub" style="margin:8px 0 18px">It shows at the top. Click it to open settings.</p>' + avatarGrid() + '<button class="btn secondary block" style="margin-top:18px" data-close>Close</button>'); },
+    privacy: function () {
+      modal('<div class="h2">Privacy and safety</div><div class="list" style="margin-top:16px">' +
+        '<div class="item">' + ico('shield') + '<div class="grow">The AI says it\'s an AI first<div class="small">Always on.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('msg') + '<div class="grow">It tells the business the call is transcribed<div class="small">Always on. Required by GDPR, since you get a written transcript.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('lock') + '<div class="grow">Call audio<div class="small">Never recorded. Only the text is kept.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('ban') + '<div class="grow">Never shared<div class="small">Card numbers, ID numbers and bank answers. The AI never pays.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button></div>' +
+        '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
+    },
     'lang-next': async function (el) {
       var sel = $('.lang.sel');
       var nm = $('#setup-name');
@@ -1137,7 +1163,7 @@
       var patch = { app_language: sel ? sel.dataset.code : 'en' };
       if (nm) patch.display_name = nm.value.trim();
       await busy(el, async function () { S.profile = (await Api.updateProfile(patch)) || S.profile; });
-      go(S.callerId ? '' : 'setup/number');
+      go('setup/avatar');
     },
     mic: function (el) { startDictation(el); },
     'notif-open': function (el) { var n = $('.notif'); if (n) n.remove(); go('call/' + el.dataset.id); },
@@ -1309,7 +1335,7 @@
     });
   }
   async function draft(text, to, business, replaces) {
-    var d = await Api.draft(text, to, business, replaces);
+    var d = await Api.draft(text, to, business, replaces, lastCallLang());
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
     S.draftText = '';
     await refreshList();
@@ -1352,7 +1378,11 @@
       go(r.isNew ? 'setup/language' : '');
     },
     signup: async function (f) {
-      await busy($('button', f), async function () { await Api.signUp(f.name.value.trim(), f.email.value.trim(), f.password.value); });
+      try { await busy($('button', f), async function () { await Api.signUp(f.name.value.trim(), f.email.value.trim(), f.password.value); }); }
+      catch (e) {
+        if (/already|registered|exists/i.test(e.message || '')) { S.login = Object.assign(S.login || {}, { step: 'email', emailMode: 'signin' }); renderWelcome(); return toast('You already have an account with this email. Sign in.'); }
+        throw e;
+      }
       S.profile = null; go('setup/language');
     },
     signin: async function (f) {

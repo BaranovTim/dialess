@@ -56,7 +56,7 @@ function Ring({ delay }: { delay: number }) {
 
 export function CallingView({ b }: ViewProps) {
   const { api, profile, t } = useApp();
-  const { localMode, canCall } = useCallerInfo();
+  const { ownNumber, callerText } = useCallerInfo();
   const { callerId } = useApp();
   const c = b.call;
   const name = (profile && profile.display_name) || 'you';
@@ -74,12 +74,10 @@ export function CallingView({ b }: ViewProps) {
         <T w={700} size={13} color={t.muted} style={{ marginTop: 64 }}>{c.status === 'ringing' ? 'Ringing…' : 'Calling…'}</T>
         <H1 style={{ marginTop: 6, textAlign: 'center' }}>{c.business_name || pretty(c.to_e164)}</H1>
         <Sub style={{ marginTop: 6 }}>{pretty(c.to_e164)}</Sub>
-        {canCall ? (
-          <Row gap={6} style={{ marginTop: 14, backgroundColor: t.surface2, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}>
-            <Icon name={localMode ? 'sim' : 'phone'} size={14} color={t.text2} />
-            <Small color={t.text2}>From {localMode ? 'a local Lithuanian number' : callerId ? 'your number ' + pretty(callerId.phone_e164) : 'your own number'}</Small>
-          </Row>
-        ) : null}
+        <Row gap={6} style={{ marginTop: 14, backgroundColor: t.surface2, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}>
+          <Icon name="phone" size={14} color={t.text2} />
+          <Small color={t.text2}>From {ownNumber ? 'your number ' + pretty(callerId!.phone_e164) : callerText.toLowerCase()}</Small>
+        </Row>
       </View>
       <Card style={{ marginTop: 34 }}>
         <H3 style={{ marginBottom: 8 }}>My first sentence</H3>

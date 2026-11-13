@@ -55,6 +55,12 @@ export async function findVerifiedCallerId(phoneE164: string): Promise<string | 
   return own.incoming_phone_numbers?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
 }
 
+/** The first phone number owned on this Twilio account: the shared "Dialess number". */
+export async function firstOwnedNumber(): Promise<string | null> {
+  const r = await twilio<{ incoming_phone_numbers: { phone_number: string }[] }>('GET', '/IncomingPhoneNumbers.json', [['PageSize', '1']]);
+  return r.incoming_phone_numbers?.[0]?.phone_number ?? null;
+}
+
 // ---------- Calls ----------
 
 export async function createCall(opts: {

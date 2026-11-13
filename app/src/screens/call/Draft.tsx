@@ -95,7 +95,7 @@ export function LimitRows({ c, onEdit }: { c: ViewProps['b']['call']; onEdit?: (
         const [a, bold] = fmtWindow(x);
         return row('cal', x ? <T>{a}<Bold>{bold}</Bold></T> : <T>Time: <Bold>any</Bold></T>, i === 0 && onEdit ? () => onEdit('time') : undefined, 'Edit', 'w' + i);
       })}
-      {row('euro', <T>Extra fees: <Bold>{fee ? 'max €' + fee : 'none (max €0)'}</Bold></T>, onEdit ? () => onEdit('fee') : undefined)}
+      {row('euro', <T>Extra fees: <Bold>{fee ? 'up to $' + fee : 'none'}</Bold></T>, onEdit ? () => onEdit('fee') : undefined)}
       {row('users', <T>Another person: <Bold>{L.other_provider_ok === false ? 'no' + (L.current_provider ? ', only ' + L.current_provider : '') : 'OK'}</Bold></T>, onEdit ? () => onEdit('provider') : undefined, 'Change')}
       {(L.must_keep || []).map((k: string, i: number) => row('lock', <T>{k}</T>, undefined, '', 'k' + i))}
     </View>
@@ -105,7 +105,7 @@ export function LimitRows({ c, onEdit }: { c: ViewProps['b']['call']; onEdit?: (
 export function DraftView(props: ViewProps) {
   const { b, setB, reload } = props;
   const { api, extra, callerId, profile, refreshCalls, toast, t } = useApp();
-  const { localMode, canCall, presets } = useCallerInfo();
+  const { ownNumber, callerText } = useCallerInfo();
   const c = b.call;
   const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(null);
   const [goal, setGoal] = useState(c.goal);
@@ -148,12 +148,7 @@ export function DraftView(props: ViewProps) {
     </Pressable>
   );
 
-  const footer = !canCall ? (
-    <>
-      <Btn title="Verify your number to call" icon="phone" onPress={() => router.push(('/setup?step=number&next=' + encodeURIComponent('/call/' + c.id)) as any)} />
-      <Small style={{ textAlign: 'center', marginTop: 8 }}>Calls show your own number, so it has to be verified once.</Small>
-    </>
-  ) : c.scheduled_for ? (
+  const footer = c.scheduled_for ? (
     <>
       <Notice icon="clock" style={{ marginBottom: 10 }}><T size={13.5}><Bold>Scheduled for {schedText(c.scheduled_for)}.</Bold> I'll call automatically then, with these limits.</T></Notice>
       <Row gap={10}>
@@ -191,12 +186,14 @@ export function DraftView(props: ViewProps) {
             {numLang && numLang !== callLang(c) ? <Small>This number is in a {langName(numLang)}-speaking country.</Small> : null}
           </View>
         ), () => setEdit('lang'))}
-        {presets.length ? kv('msg', 'Ready answers · used without asking you', presets.map((a) => '“' + a + '”').join('\n')) : null}
-        {kv(localMode ? 'sim' : 'phone', 'Calls from', (
-          <Row gap={6} style={{ flexWrap: 'wrap' }}>
-            <T w={600}>{localMode ? 'A local Lithuanian number' : callerId ? 'Your number ' + pretty(callerId.phone_e164) : 'Your own number'}</T>
-            {localMode ? <Pill label="You're abroad" icon="globe" /> : callerId ? <Pill tone="ok" label="Verified" icon="check" /> : <Pill tone="warn" label="Not verified yet" />}
-          </Row>
+        {kv('phone', 'Calls from', (
+          <View>
+            <Row gap={6} style={{ flexWrap: 'wrap' }}>
+              <T w={600}>{ownNumber ? 'Your number ' + pretty(callerId!.phone_e164) : callerText}</T>
+              {ownNumber ? <Pill tone="ok" label="Verified" icon="check" /> : null}
+            </Row>
+            {!ownNumber ? <Small>If they call back, the AI answers and tells you.</Small> : null}
+          </View>
         ))}
       </Card>
       {missing.length ? <Notice tone="warn" icon="help" style={{ marginTop: 12 }}><T size={13.5}><Bold>Before I call:</Bold> {missing.join(' ')} Edit the goal to add it.</T></Notice> : null}
@@ -238,8 +235,8 @@ export function DraftView(props: ViewProps) {
           <Btn title="Any time" kind="secondary" style={{ flex: 0.7 }} onPress={() => patch({ limits: { time_windows: [] } })} />
         </Row>
       </Sheet>
-      <Sheet visible={edit === 'fee'} onClose={() => setEdit(null)} title="Extra fees">
-        <EditField label="Extra fees up to €" value={fee} onChange={(v) => setFee(v.replace(/\D/g, ''))} phone />
+      <Sheet visible={edit === 'fee'} onClose={() => setEdit(null)} title="Extra fees, like a booking fee">
+        <EditField label="Most I'll accept on top of the price, in $ (0 = none)" value={fee} onChange={(v) => setFee(v.replace(/\D/g, ''))} phone />
         <Btn title="Save" style={{ marginTop: 12 }} onPress={() => patch({ limits: { max_extra_fee_eur: Math.max(0, Number(fee) || 0) } })} />
       </Sheet>
       <Sheet visible={edit === 'lang'} onClose={() => setEdit(null)} title="The AI speaks">

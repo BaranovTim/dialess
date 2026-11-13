@@ -41,6 +41,7 @@ const P: Record<string, string> = {
   sim: '<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><rect x="8" y="11" width="8" height="7" rx="1"/>',
   server: '<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/>',
   play: '<path d="M6 4l14 8-14 8z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 };
 
 type El = { tag: string; attrs: Record<string, string> };

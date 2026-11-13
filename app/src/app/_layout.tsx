@@ -15,8 +15,7 @@ function Shell() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }}>
         <Stack.Screen name="index" options={{ animation: 'none' }} />
-        <Stack.Screen name="history" options={{ animation: 'none' }} />
-        <Stack.Screen name="settings" options={{ animation: 'none' }} />
+        <Stack.Screen name="history" options={{ animation: 'slide_from_left' }} />
         <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
       </Stack>
       <Toast />

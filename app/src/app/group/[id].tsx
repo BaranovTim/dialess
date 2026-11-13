@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { useApp, useCallerInfo } from '../../lib/state';
+import { useApp } from '../../lib/state';
 import type { Bundle } from '../../lib/api';
 import { phaseOf, pretty, STATUS, statusKey } from '../../lib/format';
 import { groups, saveGroup, type Group } from '../../lib/groups';
@@ -13,7 +13,6 @@ import { LimitRows } from '../../screens/call/Draft';
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { api, refreshCalls, toast, t } = useApp();
-  const { canCall } = useCallerInfo();
   const [g, setG] = useState<Group | null>(() => groups()[String(id)] || null);
   const [bundles, setBundles] = useState<Record<string, Bundle>>({});
   const timer = useRef<any>(null);
@@ -49,10 +48,8 @@ export default function GroupScreen() {
 
   if (phase === 'draft') {
     return (
-      <Screen header={header} footer={canCall
-        ? <><Btn title={'Confirm and call all ' + bs.length} icon="phone" onPress={async () => { for (const x of g.ids) await api!.confirm(x); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); load(); refreshCalls(); }} />
-            <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.</Small></>
-        : <Btn title="Verify your number to call" icon="phone" onPress={() => router.push(('/setup?step=number&next=' + encodeURIComponent('/group/' + g.id)) as any)} />}>
+      <Screen header={header} footer={<><Btn title={'Confirm and call all ' + bs.length} icon="phone" onPress={async () => { for (const x of g.ids) await api!.confirm(x); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); load(); refreshCalls(); }} />
+            <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.</Small></>}>
         <Small style={{ marginBottom: 12 }}>{first.goal}</Small>
         {bs.map((b) => (
           <Card key={b.call.id} style={{ marginBottom: 10 }}>

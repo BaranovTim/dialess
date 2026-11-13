@@ -11,6 +11,7 @@ import { useApp, useTheme } from '../lib/state';
 import { font, type Weight } from './theme';
 import { Icon, Mark } from './icons';
 import { initials, STATUS, statusKey, type Tone } from '../lib/format';
+import { getAvatar } from '../lib/avatar';
 import type { Call } from '../lib/api';
 import { startDictation, stopDictation, useDictation } from '../lib/dictation';
 
@@ -46,8 +47,7 @@ export function Screen({ children, scroll = true, footer, header, pad = 20, tabs
           {children}
         </ScrollView>
       ) : <View style={{ flex: 1 }}>{children}</View>}
-      {footer ? <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: tabs ? 10 : Math.max(ins.bottom, 14) }}>{footer}</View> : null}
-      {tabs ? <TabBar /> : null}
+      {footer ? <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: Math.max(ins.bottom, 14) }}>{footer}</View> : null}
     </View>
   );
 }
@@ -318,7 +318,7 @@ export function Toast() {
   const ins = useSafeAreaInsets();
   if (!toastMsg) return null;
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: 20, right: 20, bottom: ins.bottom + 90, alignItems: 'center' }}>
+    <View pointerEvents="none" style={{ position: 'absolute', left: 20, right: 20, top: ins.top + 8, alignItems: 'center' }}>
       <View style={{ backgroundColor: t.text, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 16, ...shadow(t) }}>
         <T w={600} size={14} color={t.bg} style={{ textAlign: 'center' }}>{toastMsg}</T>
       </View>
@@ -418,6 +418,39 @@ export function SysLine({ icon, text, tone }: { icon: string; text: string; tone
     <Row gap={6} style={{ alignSelf: 'center', marginVertical: 7, paddingHorizontal: 12, maxWidth: '92%' }}>
       <Icon name={icon} size={14} color={color} />
       <T size={12.5} w={600} color={color} style={{ flexShrink: 1, textAlign: 'center' }}>{text}</T>
+    </Row>
+  );
+}
+
+// The signed-in user's avatar: the icon they picked, or their initials.
+export function UserAvatar({ size = 38, icon }: { size?: number; icon?: string | null }) {
+  const t = useTheme();
+  const { profile } = useApp();
+  const pick = icon !== undefined ? icon : getAvatar(profile?.id);
+  if (!pick) return <Avatar name={profile?.display_name || 'You'} size={size} round />;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: t.text, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={pick} size={size * 0.5} color={t.bg} />
+    </View>
+  );
+}
+
+// Top of the main screens: the logo always takes you to a new call, the menu under it opens
+// your history, and your picture opens settings.
+export function AppHeader({ right }: { right?: React.ReactNode }) {
+  const t = useTheme();
+  const path = usePathname();
+  return (
+    <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6, alignItems: 'flex-start' }}>
+      <View style={{ flex: 1, gap: 10 }}>
+        <Pressable onPress={() => { if (path !== '/') { tap(); router.dismissTo('/'); } }} hitSlop={8}><Wordmark /></Pressable>
+        <Pressable onPress={() => { tap(); router.push('/history'); }} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' }}>
+          <Icon name="menu" size={22} color={t.text} />
+          <T w={600} size={14} color={t.text2}>History</T>
+        </Pressable>
+      </View>
+      {right}
+      <Pressable onPress={() => { tap(); router.push('/settings'); }} hitSlop={8} style={{ marginLeft: 10 }}><UserAvatar /></Pressable>
     </Row>
   );
 }

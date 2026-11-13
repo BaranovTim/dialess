@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { Redirect, router, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { pretty, schedText } from '../lib/format';
 import { DEMO_PLACES, VALENTINE, draftGroup } from '../lib/groups';
-import { Avatar, H1, H3, ListGroup, ListItem, MicBtn, Notice, Orb, Pill, Row, Screen, Small, Spinner, StatusPill, T, Wordmark, shadow, tap } from '../ui/kit';
+import { AppHeader, Avatar, H1, H3, ListGroup, ListItem, MicBtn, Orb, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
@@ -13,7 +14,8 @@ import { stopDictation } from '../lib/dictation';
 export default function Home() {
   const s = useSession();
   const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
-  const { firstName, canCall } = useCallerInfo();
+  const { firstName } = useCallerInfo();
+  const ins = useSafeAreaInsets();
   const demo = api?.mode === 'demo';
   const [text, setText] = useState('');
   const [to, setTo] = useState(demo ? '+370 5 212 3456' : '');
@@ -37,6 +39,8 @@ export default function Home() {
     }
   };
 
+  // A new call starts in the language of your previous call; you can change it on the call card.
+  const lastLang = (calls.find((c) => c.call_language) || ({} as any)).call_language as string | undefined;
   const submit = async () => {
     const req = text.trim();
     if (!req || busy || !api) return;
@@ -52,12 +56,12 @@ export default function Home() {
           await refreshCalls();
           return router.push(href as any);
         }
-        const d = await api.draft(req, list[0].to, list[0].business);
+        const d = await api.draft(req, list[0].to, list[0].business, undefined, lastLang);
         if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
         setText(''); await refreshCalls(); return router.push(('/call/' + d.call.id) as any);
       }
       if (!to.trim()) return toast('Add the number to call.');
-      const d = await api.draft(req, to.trim(), biz.trim());
+      const d = await api.draft(req, to.trim(), biz.trim(), undefined, lastLang);
       if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
       setText('');
       await refreshCalls();
@@ -78,23 +82,12 @@ export default function Home() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen tabs scroll={false} header={
-        <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6 }}>
-          <View style={{ flex: 1 }}><Wordmark /></View>
-          {demo ? <Pill label="Demo" icon="play" /> : null}
-          <Pressable onPress={() => router.replace('/settings')}><Avatar name={profile?.display_name || 'You'} size={38} round /></Pressable>
-        </Row>
-      }>
+      <Screen scroll={false} header={<AppHeader right={demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null} />}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280 }}>
             <Orb size={112} />
             <H1 style={{ textAlign: 'center' }}>Hi {firstName}.{'\n'}Who should I call?</H1>
           </View>
-          {!canCall ? (
-            <Notice tone="warn" icon="alert" style={{ marginBottom: 14 }}>
-              <T size={13.5}>Calls show your own number. <T size={13.5} w={700} onPress={() => router.push('/setup?step=number')} style={{ textDecorationLine: 'underline' }}>Verify your number</T> before your first call.</T>
-            </Notice>
-          ) : null}
           {sched.length ? (
             <>
               <H3 style={{ marginBottom: 10 }}>Scheduled</H3>
@@ -114,7 +107,7 @@ export default function Home() {
           ) : null}
         </ScrollView>
 
-        <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+        <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(ins.bottom, 10) }}>
           <View style={{ backgroundColor: t.surface, borderRadius: 26, borderWidth: 1, borderColor: t.line, padding: 14, paddingLeft: 18, paddingBottom: 10, ...shadow(t) }}>
             <TextInput value={text} onChangeText={setText} multiline placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 48, maxHeight: 130 }} />
@@ -123,15 +116,13 @@ export default function Home() {
                 {places.map((p, i) => (
                   <Row key={i} gap={6}>
                     <T w={700} size={13} color={t.muted} style={{ width: 14 }}>{i + 1}</T>
-                    {numField(p.to, (v) => setPlaces(places.map((x, j) => (j === i ? { ...x, to: v } : x))), 'phone', 'Number, +370…', true)}
-                    {numField(p.business, (v) => setPlaces(places.map((x, j) => (j === i ? { ...x, business: v } : x))), 'users', 'Who is it?')}
+                    {numField(p.to, (v) => setPlaces(places.map((x, j) => (j === i ? { ...x, to: v } : x))), 'phone', 'Number', true)}
                   </Row>
                 ))}
               </View>
             ) : (
               <Row gap={6} style={{ marginTop: 8 }}>
-                {numField(to, setTo, 'phone', 'Number, +370…', true)}
-                {numField(biz, setBiz, 'users', 'Who is it?')}
+                {numField(to, setTo, 'phone', 'Number', true)}
               </Row>
             )}
             <Row gap={6} style={{ marginTop: 8 }}>

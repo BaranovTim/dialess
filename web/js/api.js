@@ -185,7 +185,7 @@
         return rows[0] || null;
       },
       getCallerId: async function () {
-        var rows = await rest('caller_ids?user_id=eq.' + uid() + '&status=eq.verified&order=verified_at.desc&limit=1&select=id,phone_e164,status');
+        var rows = await rest('caller_ids?user_id=eq.' + uid() + '&status=eq.verified&order=verified_at.desc&limit=1&select=id,phone_e164,status,twilio_caller_id_sid');
         return rows[0] || null;
       },
       startVerify: async function (phone) {
@@ -230,7 +230,7 @@
       },
       listCalls: async function () {
         var got = await Promise.all([
-          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,created_at&order=created_at.desc&limit=60'),
+          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at&order=created_at.desc&limit=60'),
           rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&limit=200')
         ]);
         var byId = {};
@@ -244,7 +244,7 @@
   function demoBackend() {
     var session = store.get('dialess-demo-session');
     var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: (function () { try { return localStorage.getItem('dialess-lang') || 'en'; } catch (e) { return 'en'; } })(), call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0, call_language: 'auto',
-      fallback_answers: ['Any weekday after 15:00 also works', 'The booking is under my phone number'], caller_id_mode: 'own' };
+      fallback_answers: [], caller_id_mode: 'own' };
     var callerId = null;
     var calls = {}, events = {}, results = {}, offers = {};
     var waiters = {}, stopped = {};
@@ -754,7 +754,6 @@
         if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at || '')) return Promise.reject(ApiError('Pick a date and a time.', 'bad_time', 400));
         if (at <= localNow()) return Promise.reject(ApiError('Pick a time in the future.', 'in_past', 400));
         if (!openAt(at)) { var e = ApiError('Businesses are usually closed then (Mon–Fri 8:00–18:00, Sat 10:00–14:00).', 'closed', 400); e.suggestion = nextOpen(at); return Promise.reject(e); }
-        if (!callerId && profile.caller_id_mode !== 'local') return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
         var m = at.split(/[-T:]/), when = new Date(+m[0], +m[1] - 1, +m[2], +m[3], +m[4]);
         set(cid, { scheduled_for: when.toISOString() });
         ev(cid, { kind: 'system', text_user_lang: 'Scheduled for ' + fmt(at), meta: { type: 'scheduled', at: at } });
@@ -790,9 +789,8 @@
         var c = calls[cid];
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('This call was already confirmed.', 'not_draft', 409));
         var local = profile.caller_id_mode === 'local';
-        if (!callerId && !local) return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
         set(cid, { status: 'confirmed', confirmed_at: iso(), scheduled_for: null });
-        ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (local ? ' from a local Lithuanian number' : ' from your number'), meta: { type: 'dialing' } });
+        ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(cid).catch(function (e) { console.error(e); });
         return later({ call: clone(c) });
       },
@@ -839,7 +837,7 @@
           goal: p.goal + '. Call back: ' + (pick.label || ''), goal_lt: p.goal_lt, share_fields: p.share_fields,
           limits: Object.assign({}, p.limits, pick.start ? { time_windows: [{ from: pick.start, to: pick.start }] } : {}),
           agent_notes: Object.assign({}, p.agent_notes, { pick: pick }), status: 'confirmed', confirmed_at: iso() });
-        ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (profile.caller_id_mode === 'local' ? ' from a local Lithuanian number' : ' from your number'), meta: { type: 'dialing' } });
+        ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(c.id).catch(function (e) { console.error(e); });
         return later(clone(c));
       },

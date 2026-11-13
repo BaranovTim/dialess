@@ -31,8 +31,13 @@ export default function Welcome() {
     done(r.isNew);
   };
   const emailAuth = async () => {
-    if (emailMode === 'signup') await api!.signUp(name.trim(), email.trim(), password);
-    else await api!.signIn(email.trim(), password);
+    if (emailMode === 'signup') {
+      try { await api!.signUp(name.trim(), email.trim(), password); }
+      catch (e: any) {
+        if (/already|registered|exists/i.test(e?.message || '')) { setEmailMode('signin'); throw new Error('You already have an account with this email. Sign in below.'); }
+        throw e;
+      }
+    } else await api!.signIn(email.trim(), password);
     done(emailMode === 'signup');
   };
   const startDemo = async () => {
