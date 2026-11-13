@@ -46,6 +46,7 @@ function matches(row: Row, q: URLSearchParams): boolean {
     if (op === 'in' && !parseIn(val).includes(s as string)) return false;
     if (op === 'gte' && !(s !== null && (typeof cell === 'number' ? cell >= Number(val) : s >= val))) return false;
     if (op === 'gt' && !(s !== null && (typeof cell === 'number' ? cell > Number(val) : s > val))) return false;
+    if (op === 'lte' && !(s !== null && (typeof cell === 'number' ? cell <= Number(val) : s <= val))) return false;
     if (op === 'lt' && !(s !== null && (typeof cell === 'number' ? cell < Number(val) : s < val))) return false;
   }
   return true;
@@ -74,7 +75,10 @@ function claudeAnswer(body: any): any {
       blocked: false, business_name: 'Baltic Smile Dental', goal: 'Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon',
       goal_lt: 'Perkelti vizitą į penktadienį po pietų', share_fields: [{ label: 'Name', value: 'Amara Okafor' }],
       limits: { time_windows: [{ from: '2026-11-20T13:00', to: '2026-11-20T17:00' }], max_extra_fee_eur: 0, other_provider_ok: true, must_keep: [] },
-      user_name_genitive_lt: 'Amaros Okafor', current_booking: 'Wed 18 Nov, 10:00', missing_info: [],
+      user_name_genitive_lt: 'Amaros Okafor', current_booking: 'Wed 18 Nov, 10:00',
+      missing_info: /table/i.test(userText) && !/answers:/i.test(userText)
+        ? [{ question: 'What time should the table be?', options: ['18:00–19:00', '19:00–20:30'] }, 'How many people?']
+        : [],
     });
   }
   if (tool === 'call_result') {

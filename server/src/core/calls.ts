@@ -229,6 +229,28 @@ export async function sweepStuckCalls() {
   }
 }
 
+// ---------- scheduled calls ----------
+
+/** Every 30 s: dials drafts whose scheduled time has come. Scheduling was the user's confirmation. */
+export async function runScheduledCalls(now = new Date()) {
+  try {
+    const due = await db.select<Call>('calls', { status: eq('draft'), scheduled_for: `lte.${now.toISOString()}`, limit: 20 });
+    for (const c of due) {
+      // Claim it first, so two sweeps can never dial the same call twice.
+      const [claimed] = await db.update<Call>('calls', { id: eq(c.id), status: eq('draft'), scheduled_for: eq(c.scheduled_for!) }, { scheduled_for: null });
+      if (!claimed) continue;
+      try {
+        await confirmCall(claimed, claimed.user_id);
+      } catch (e: any) {
+        log.warn(`scheduled call ${c.id} could not start`, e?.message || e);
+        await addEvent(claimed, { kind: 'system', text_user_lang: `The scheduled call could not start: ${e?.message || 'unknown error'}`, meta: { type: 'schedule_failed' } });
+      }
+    }
+  } catch (e: any) {
+    log.warn('scheduled sweep failed', e?.message || e);
+  }
+}
+
 // ---------- history ----------
 
 export async function deleteHistory(userId: string): Promise<{ deleted: number }> {

@@ -80,7 +80,7 @@
       } catch (e) { throw ApiError('The Dialess server is not reachable. Check your connection.', 'network', 0); }
       var j = await r.json().catch(function () { return {}; });
       if (r.status === 401) { drop(); }
-      if (!r.ok) throw ApiError(j.message || 'Something went wrong.', j.error, r.status);
+      if (!r.ok) { var err = ApiError(j.message || 'Something went wrong.', j.error, r.status); err.suggestion = j.suggestion || null; throw err; }
       return j;
     }
 
@@ -127,9 +127,11 @@
         var j = await srv('GET', '/caller-ids/' + id);
         return j.caller_id.status;
       },
-      draft: function (text, to, business) {
-        return srv('POST', '/calls/draft', { request_text: text, to: to, business_name: business || undefined });
+      draft: function (text, to, business, replaces) {
+        return srv('POST', '/calls/draft', { request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined });
       },
+      schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at })).call; },
+      unschedule: async function (id) { return (await srv('DELETE', '/calls/' + id + '/schedule')).call; },
       patchCall: async function (id, patch) { return (await srv('PATCH', '/calls/' + id, patch)).call; },
       confirm: function (id) { return srv('POST', '/calls/' + id + '/confirm'); },
       answer: function (id, text) { return srv('POST', '/calls/' + id + '/answer', { answer: text }); },
@@ -159,7 +161,7 @@
       },
       listCalls: async function () {
         var got = await Promise.all([
-          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,created_at&order=created_at.desc&limit=60'),
+          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,created_at&order=created_at.desc&limit=60'),
           rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&limit=200')
         ]);
         var byId = {};
@@ -202,7 +204,7 @@
         id: id(), user_id: 'demo', caller_id_id: 'demo-cid', parent_call_id: null, request_text: '', business_name: '', to_e164: '',
         goal: '', goal_lt: '', share_fields: [], limits: { time_windows: [], max_extra_fee_eur: 0, other_provider_ok: true, current_provider: null, must_keep: [] },
         agent_notes: {}, call_language: 'lt', user_language: profile.app_language, status: 'draft', outcome: null, blocked_reason: null, speaking: 'ai',
-        confirmed_at: null, started_at: null, ended_at: null, duration_s: null, created_at: iso()
+        scheduled_for: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null, created_at: iso()
       }, o);
       calls[c.id] = c; events[c.id] = []; offers[c.id] = [];
       return c;
@@ -286,6 +288,7 @@
         await guard(500);
 
         if (c.parent_call_id) return await runCallback(callId, say, guard);
+        if (c.agent_notes.script) return await runRestaurant(callId, say, guard);
 
         await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu. Pokalbis užrašomas tekstu, garsas neįrašomas. Norėčiau perkelti jos vizitą.',
           'Good afternoon! I’m an AI assistant calling on behalf of ' + name + '. The call is transcribed to text for her, audio is not recorded. I’d like to move her appointment.', 2600);
@@ -379,6 +382,16 @@
       var name = profile.display_name;
       var pick = c.agent_notes.pick || {};
       if (pick.answer) return runAnswerCallback(callId, say, pick);
+      if (/^release/i.test(pick.label || '')) {
+        await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu. Pokalbis užrašomas tekstu.',
+          'Good afternoon! I’m an AI assistant calling on behalf of ' + name + '. The call is transcribed to text.', 2200);
+        await say('ai', 'Ačiū, kad palaikėte staliuką, bet radome vietą kitur. Galite jį atlaisvinti.', 'Thank you for holding the table, but we found a place elsewhere. You can release it.');
+        await say('business', 'Supratau, atlaisvinu. Geros šventės!', 'Understood, I’ll release it. Enjoy the evening!');
+        await say('ai', 'Ačiū, geros dienos!', 'Thank you, have a good day!', 900);
+        return finish(callId, { outcome: 'done', status_line: 'Hold released · thanked them', headline: 'Hold released',
+          details: { business: c.business_name, summary: 'I told them you booked elsewhere, so they can give the table to someone else.' },
+          limit_checks: [{ label: 'Nothing booked here, nothing to pay', ok: true }], readback: { done: false } });
+      }
       await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, vėl skambinu ' + name + ' vardu dėl vizito.', 'Good afternoon! I’m an AI assistant, calling again on behalf of ' + name + ' about the appointment.');
       await say('business', 'Laba diena, klausau.', 'Hello, go ahead.');
       await say('ai', 'Ji norėtų: ' + (pick.label || c.goal) + '. Ar tai dar galioja?', 'She would like: ' + (pick.label || c.goal) + '. Is that still available?');
@@ -438,6 +451,65 @@
       });
     }
 
+    // Three restaurants at once (the Valentine's Day demo). Each asks to hold a table; the user picks one.
+    var RESTAURANTS = {
+      r1: { lt: 'Ąžuolo', full: true },
+      r2: { lt: 'Lino', q: { en: 'Valentine’s set menu (€65 per person) or à la carte?', lt: 'Ar norėsite Valentino dienos meniu (65 € asmeniui), ar užsisakysite iš meniu?',
+        options: ['À la carte', 'Set menu, €65'] }, time: '19:30', note: 'Window table' },
+      r3: { lt: 'Rūtos', q: { en: 'Any allergies, or anything special for the evening?', lt: 'Ar yra alergijų, gal paruošti ką nors ypatingo?',
+        options: ['No allergies', 'One vegetarian', 'It’s a surprise, add a candle'] }, time: '20:00', note: 'Quiet corner table' }
+    };
+    async function runRestaurant(callId, say, guard) {
+      var c = calls[callId], name = profile.display_name;
+      var R = RESTAURANTS[c.agent_notes.script] || RESTAURANTS.r3;
+      var w = c.limits.time_windows[0] || { from: valentines() + 'T19:00', to: valentines() + 'T20:30' };
+      var dayIso = w.from.slice(0, 10);
+      // Offered times sit inside the user's window: 30 and 60 minutes after it opens.
+      var addMin = function (hhmm, n) { var t = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3) + n; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+      if (R.time) R = Object.assign({}, R, { time: addMin(w.from.slice(11, 16), c.agent_notes.script === 'r2' ? 30 : 60) });
+      await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu. Pokalbis užrašomas tekstu, garsas neįrašomas. Norėčiau rezervuoti staliuką dviem vasario 14-ajai, vakarui.',
+        'Good afternoon! I’m an AI assistant calling on behalf of ' + name + '. The call is transcribed to text, audio is not recorded. I’d like to book a table for two on 14 February, in the evening.', 2600 + Math.random() * 900);
+      if (R.full) {
+        await say('business', 'Vasario 14-ąją nuo 19 iki 20:30 viskas užimta. Galiu pasiūlyti tik 21:30.', 'On 14 February everything is booked from 19:00 to 20:30. I can only offer 21:30.', 2300);
+        offer(callId, dayIso + 'T21:30', c.business_name, 0);
+        await say('ai', 'Ačiū, pasitikslinsiu ir, jei tiks, paskambinsiu atgal.', 'Thank you, I’ll check and call back if it suits.');
+        await say('business', 'Gerai, geros dienos.', 'Okay, have a good day.', 900);
+        return finish(callId, { outcome: 'needs_ok', status_line: 'Only 21:30 · outside your times', headline: 'Full 19:00–20:30, only 21:30 left',
+          details: { business: c.business_name, summary: 'They are full in your time window. 21:30 is free, but it is outside your times.' }, next_steps: [] });
+      }
+      await say('business', 'Vasario 14-ąją? Akimirką, pažiūrėsiu.', '14 February? One moment, let me check.', 1600);
+      await say('business', R.q.lt, R.q.en, 900);
+      await say('ai', 'Akimirką, pasitikslinsiu su ja.', 'One moment, I’m checking with her.', 600);
+      set(callId, { status: 'waiting_for_user' });
+      var q = ev(callId, { kind: 'question', speaker: 'ai', text_user_lang: R.q.en, text_original: R.q.lt,
+        meta: { options: R.q.options.concat(["I don't know"]), status: 'waiting', timeout_s: ASK_TIMEOUT_S * 2, asked_at: iso() } });
+      var answer = await new Promise(function (resolve) {
+        var t = setTimeout(function () { delete waiters[callId]; resolve(null); }, ASK_TIMEOUT_S * 2000);
+        waiters[callId] = function (a) { clearTimeout(t); delete waiters[callId]; resolve(a); };
+      });
+      q.meta = Object.assign({}, q.meta, { status: answer ? 'answered' : 'expired', answer: answer });
+      set(callId, { status: 'in_call' });
+      await guard(500);
+      var setMenu = /set menu|65/i.test(answer || '');
+      if (answer && !/don.?t know/i.test(answer)) await say('ai', setMenu ? 'Taip, Valentino dienos meniu.' : /carte/i.test(answer) ? 'Užsisakysime iš meniu.' : 'Ačiū. ' + answer + '.', setMenu ? 'Yes, the Valentine’s set menu.' : /carte/i.test(answer) ? 'We’ll order à la carte.' : 'Thank you. ' + answer + '.');
+      var start = dayIso + 'T' + R.time;
+      await say('business', 'Turiu ' + R.time + ' staliuką dviem' + (R.note === 'Window table' ? ' prie lango' : ' ramiame kampe') + '.', 'I have a table for two at ' + R.time + (R.note === 'Window table' ? ' by the window.' : ' in a quiet corner.'), 1300);
+      offer(callId, start, c.business_name, 0);
+      await say('ai', 'Puiku. Ar galite palaikyti jį 30 minučių? Ji renkasi iš kelių vietų ir netrukus patvirtinsiu.', 'Great. Could you hold it for 30 minutes? She is choosing between a few places, and I’ll confirm shortly.');
+      await say('business', 'Gerai, palaikysiu 30 minučių.', 'Okay, I’ll hold it for 30 minutes.');
+      await say('ai', 'Ačiū, netrukus paskambinsiu!', 'Thank you, I’ll call back shortly!', 900);
+      var r = needsOk(c, 'Table held · ' + fmt(start));
+      r.status_line = 'Held for 30 min · inside your limits';
+      r.hold_until = '30 minutes';
+      r.details = { business: c.business_name, note: R.note + (setMenu ? ' · set menu €65 pp' : ''), summary: 'A table for two at ' + R.time + ' is held for 30 minutes. Nothing is booked until you pick it.' };
+      return finish(callId, r);
+    }
+    function valentines() {
+      var d = new Date(), y = d.getFullYear();
+      if (d.getMonth() > 1 || (d.getMonth() === 1 && d.getDate() > 14)) y += 1;
+      return y + '-02-14';
+    }
+
     function needsOk(c, headline) {
       return { outcome: 'needs_ok', status_line: 'Needs your OK · call paused', headline: headline,
         details: { business: c.business_name, summary: 'I said "I’ll check and call back". Nothing is booked yet.' },
@@ -494,6 +566,7 @@
         return { blocked: true, category: 'payment', reason: 'Paying over the phone needs card details, and I never share those. I’ve hidden any number you typed.',
           alternatives: ['Ask how much I owe and how I can pay online', 'Ask them to send the invoice to my email'] };
       }
+      if (/\b(table|restaurant|dinner|valentin)/i.test(text)) return restaurantCard(text, business);
       return { blocked: false, call: {
         business_name: business || 'Baltic Smile Dental',
         goal: 'Move appointment from Wednesday, 10:00 to ' + longDay(fri + 'T13:00') + ' afternoon',
@@ -504,6 +577,47 @@
         agent_notes: { user_name_genitive_lt: profile.display_name === 'Amara Okafor' ? 'Amaros Okafor' : profile.display_name, current_booking: 'Wed, 10:00', missing_info: [] }
       } };
     }
+    function restaurantCard(text, business) {
+      var ans = (/answers?:([\s\S]*)$/i.exec(text) || [])[1] || '';
+      var all = text;
+      var clarify = [];
+      var hasTime = /\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?(am|pm)\b|any time/i.test(all);
+      var hasBudget = /€|\beur\b|budget|no limit|any price/i.test(all);
+      var hasPeople = /\b(two|three|four|2|3|4|couple|for me and)\b|people/i.test(all);
+      if (!hasTime) clarify.push({ question: 'What time should the table be?', options: ['18:00–19:00', '19:00–20:30', 'Any time 18:00–21:00'] });
+      if (!hasPeople) clarify.push({ question: 'How many people?', options: ['2', '3', '4'] });
+      if (!hasBudget) clarify.push({ question: 'Budget per person?', options: ['Up to €50', 'Up to €80', 'No limit'] });
+      var v = valentines();
+      var tm = /(\d{1,2})[:.](\d{2})\s*[–-]\s*(\d{1,2})[:.](\d{2})/.exec(all);
+      var from = tm ? tm[1].padStart(2, '0') + ':' + tm[2] : '19:00', to = tm ? tm[3].padStart(2, '0') + ':' + tm[4] : '20:30';
+      var budget = (/(up to €\d+|no limit)/i.exec(ans) || [])[1];
+      var people = (/\b(\d)\b(?! ?[:.€])/.exec(ans) || [])[1] || '2';
+      return { blocked: false, call: {
+        business_name: business || 'Restaurant',
+        goal: 'Book a table for ' + people + ' on ' + fmt(v + 'T' + from).split(',')[0] + ', between ' + from + ' and ' + to,
+        goal_lt: 'Rezervuoti staliuką ' + people + ' asmenims vasario 14 d. nuo ' + from + ' iki ' + to,
+        share_fields: [{ label: 'Name', value: profile.display_name }, { label: 'Party', value: people + ' people' }],
+        limits: { time_windows: [{ from: v + 'T' + from, to: v + 'T' + to }], max_extra_fee_eur: 0, other_provider_ok: true, current_provider: null,
+          must_keep: [budget ? 'Budget ' + budget.toLowerCase() + ' per person' : 'Ask to hold the table, don’t book until I pick'].concat(budget ? ['Ask to hold the table, don’t book until I pick'] : []) },
+        agent_notes: { user_name_genitive_lt: profile.display_name === 'Amara Okafor' ? 'Amaros Okafor' : profile.display_name, missing_info: clarify.map(function (q) { return q.question; }), clarify: clarify,
+          script: /ąžuol|azuol/i.test(business || '') ? 'r1' : /lin/i.test(business || '') ? 'r2' : /rūt|rut/i.test(business || '') ? 'r3' : null }
+      } };
+    }
+    // Usual business hours (Mon–Fri 8–18, Sat 10–14), the same rule as the server.
+    var HOURS = [null, ['08:00', '18:00'], ['08:00', '18:00'], ['08:00', '18:00'], ['08:00', '18:00'], ['08:00', '18:00'], ['10:00', '14:00']];
+    function wd(local) { var m = local.split(/[-T]/); return new Date(+m[0], +m[1] - 1, +m[2]).getDay(); }
+    function openAt(local) { var h = HOURS[wd(local)], t = local.slice(11, 16); return !!h && t >= h[0] && t < h[1]; }
+    function nextOpen(local) {
+      var date = local.slice(0, 10), t = local.slice(11, 16);
+      for (var i = 0; i < 8; i++) {
+        var h = HOURS[wd(date + 'T00:00')];
+        if (h && t < h[1]) return date + 'T' + (t < h[0] ? h[0] : t);
+        var m = date.split('-'), d = new Date(+m[0], +m[1] - 1, +m[2] + 1);
+        date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); t = '00:00';
+      }
+      return local;
+    }
+    function localNow() { var d = new Date(); return day(0) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
     function maskCards(s) {
       return s.replace(/\b(?:\d[ -]?){12,18}\d\b/g, function (m) { var d = m.replace(/\D/g, ''); return d.slice(0, 4) + ' •••• •••• ' + d.slice(-4); });
     }
@@ -536,7 +650,8 @@
         return later({ id: pending.id, code: '482913', verified: false });
       },
       checkVerify: function () { return later(this._pending ? this._pending.status : 'failed'); },
-      draft: function (text, to, business) {
+      draft: function (text, to, business, replaces) {
+        if (replaces && calls[replaces] && calls[replaces].status === 'draft') { delete calls[replaces]; delete events[replaces]; delete offers[replaces]; }
         var num = e164(to);
         var masked = maskCards(text);
         if (num.emergency) {
@@ -550,7 +665,29 @@
           return new Promise(function (r) { setTimeout(function () { r({ call: clone(c2), blocked: true, category: card.category, reason: card.reason, alternatives: card.alternatives }); }, 700); });
         }
         var c = newCall(Object.assign({ request_text: masked, to_e164: num.e164 }, card.call));
-        return new Promise(function (r) { setTimeout(function () { r({ call: clone(c), blocked: false, missing_info: [] }); }, 900); });
+        var cl = (c.agent_notes && c.agent_notes.clarify) || [];
+        return new Promise(function (r) { setTimeout(function () { r({ call: clone(c), blocked: false, missing_info: cl.map(function (q) { return q.question; }), clarify: cl }); }, 900); });
+      },
+      schedule: function (cid, at) {
+        var c = calls[cid];
+        if (!c || c.status !== 'draft') return Promise.reject(ApiError('Only a call that has not started can be scheduled.', 'not_draft', 409));
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at || '')) return Promise.reject(ApiError('Pick a date and a time.', 'bad_time', 400));
+        if (at <= localNow()) return Promise.reject(ApiError('Pick a time in the future.', 'in_past', 400));
+        if (!openAt(at)) { var e = ApiError('Businesses are usually closed then (Mon–Fri 8:00–18:00, Sat 10:00–14:00).', 'closed', 400); e.suggestion = nextOpen(at); return Promise.reject(e); }
+        if (!callerId && profile.caller_id_mode !== 'local') return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
+        var m = at.split(/[-T:]/), when = new Date(+m[0], +m[1] - 1, +m[2], +m[3], +m[4]);
+        set(cid, { scheduled_for: when.toISOString() });
+        ev(cid, { kind: 'system', text_user_lang: 'Scheduled for ' + fmt(at), meta: { type: 'scheduled', at: at } });
+        var api = this;
+        var wait = when - Date.now();
+        if (wait < 2147483647) setTimeout(function () { if (calls[cid] && calls[cid].status === 'draft' && calls[cid].scheduled_for === when.toISOString()) { set(cid, { scheduled_for: null }); api.confirm(cid).catch(function () {}); } }, wait);
+        return later(clone(c));
+      },
+      unschedule: function (cid) {
+        var c = calls[cid];
+        if (!c || c.status !== 'draft') return Promise.reject(ApiError('The call already started.', 'not_draft', 409));
+        set(cid, { scheduled_for: null });
+        return later(clone(c));
       },
       patchCall: function (cid, patch) {
         var c = calls[cid];
@@ -570,7 +707,7 @@
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('This call was already confirmed.', 'not_draft', 409));
         var local = profile.caller_id_mode === 'local';
         if (!callerId && !local) return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
-        set(cid, { status: 'confirmed', confirmed_at: iso() });
+        set(cid, { status: 'confirmed', confirmed_at: iso(), scheduled_for: null });
         ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (local ? ' from a local Lithuanian number' : ' from your number'), meta: { type: 'dialing' } });
         runCall(cid).catch(function (e) { console.error(e); });
         return later({ call: clone(c) });

@@ -5,7 +5,7 @@ import { log } from './log.ts';
 import { registerAppRoutes } from './routes/app.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
 import { registerTwilioRoutes } from './routes/twilio.ts';
-import { sweepStuckCalls } from './core/calls.ts';
+import { runScheduledCalls, sweepStuckCalls } from './core/calls.ts';
 
 const missing = checkConfig();
 if (missing.length) {
@@ -43,6 +43,7 @@ server.listen(config.port, () => {
 
 setTimeout(sweepStuckCalls, 5_000);
 setInterval(sweepStuckCalls, 60_000).unref();
+setInterval(runScheduledCalls, Number(process.env.SCHEDULE_SWEEP_MS) || 30_000).unref();
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {

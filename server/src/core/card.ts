@@ -1,7 +1,7 @@
 // Before the call: Claude turns the typed request into the call card (screen 04) or a block (screen 05).
 import { config } from '../config.ts';
 import { claudeJson } from '../providers/claude.ts';
-import type { Limits, ShareField } from '../types.ts';
+import type { Clarify, Limits, ShareField } from '../types.ts';
 import { languageName } from './lang.ts';
 import { cleanLimits } from './limits.ts';
 import { nowLocal } from './time.ts';
@@ -21,6 +21,7 @@ export type CallCard = {
   user_name_genitive_lt: string;
   current_booking: string;
   missing_info: string[]; // questions to ask the user before calling, if any
+  clarify: Clarify[]; // the same questions with tap-able answers
 };
 
 const SCHEMA = {
@@ -79,8 +80,16 @@ const SCHEMA = {
     current_booking: { type: 'string', description: 'The existing booking or account reference, if any, in English. Empty if none.' },
     missing_info: {
       type: 'array',
-      items: { type: 'string' },
-      description: "Questions to ask the user BEFORE calling, only if the call can't work without them (e.g. no day given for a move). In the user's language. Usually empty.",
+      description:
+        "Short questions to ask the user BEFORE calling, when the call can't go well without the answer: no day or time window for a booking, no party size for a restaurant, no service for a salon, no budget when price matters. At most 3, most important first. In the user's language. Empty when the request is clear enough.",
+      items: {
+        type: 'object',
+        properties: {
+          question: { type: 'string', description: 'e.g. "What time should the table be?"' },
+          options: { type: 'array', items: { type: 'string' }, description: '2-4 short likely answers the user can tap, e.g. ["18:00–19:00", "19:00–20:30", "Any time in the evening"]' },
+        },
+        required: ['question', 'options'],
+      },
     },
   },
   required: ['blocked', 'business_name', 'goal', 'goal_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
@@ -97,6 +106,8 @@ Block the request (blocked=true) if the call would need any of these:
 - marketing, sales or mass calls (marketing)
 - anything deceptive, harassing or illegal (illegal)
 When blocked, still offer safe alternatives Dialess can do (e.g. ask how much is owed and how to pay online; ask them to email the invoice).
+
+If the request misses something the business will surely ask (when, how many people, which service, budget), put a short question in missing_info instead of guessing, and leave that limit open. Do not ask about things the user clearly does not care about.
 
 Share as little as possible: the user's name, and the existing booking details if relevant. Phone number only if needed to find a booking.
 Write user-facing text in the user's language. Write goal_lt in natural, polite Lithuanian.`;
@@ -150,8 +161,22 @@ export async function draftCard(input: {
     limits: cleanLimits(out.limits, input.defaultMaxFee),
     user_name_genitive_lt: String(out.user_name_genitive_lt || input.userName).slice(0, 120),
     current_booking: String(out.current_booking || '').slice(0, 300),
-    missing_info: Array.isArray(out.missing_info) ? out.missing_info.slice(0, 3) : [],
+    ...clarifyFrom(out.missing_info),
   };
+}
+
+/** Accepts the questions as objects (current schema) or plain strings (older answers). */
+export function clarifyFrom(raw: unknown): { missing_info: string[]; clarify: Clarify[] } {
+  const list = (Array.isArray(raw) ? raw : [])
+    .map((x: any): Clarify | null => {
+      if (typeof x === 'string') return x.trim() ? { question: x.trim().slice(0, 200), options: [] } : null;
+      if (!x || typeof x.question !== 'string' || !x.question.trim()) return null;
+      const options = Array.isArray(x.options) ? x.options.filter((o: unknown) => typeof o === 'string' && o.trim()).map((o: string) => o.slice(0, 60)).slice(0, 4) : [];
+      return { question: x.question.trim().slice(0, 200), options };
+    })
+    .filter((x): x is Clarify => !!x)
+    .slice(0, 3);
+  return { missing_info: list.map((c) => c.question), clarify: list };
 }
 
 /** Without a Claude key (simulation only): the dentist demo card, so the app can be built offline. */
@@ -171,6 +196,7 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
       user_name_genitive_lt: input.userName,
       current_booking: '',
       missing_info: [],
+      clarify: [],
     };
   }
   return {
@@ -194,5 +220,6 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
     user_name_genitive_lt: input.userName,
     current_booking: 'Wed 18 Nov, 10:00',
     missing_info: [],
+    clarify: [],
   };
 }

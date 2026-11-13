@@ -82,6 +82,8 @@
     if (d.toDateString() === now.toDateString()) return 'today ' + t;
     return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + t;
   }
+  function localInput(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function schedText(isoStr) { return fmtLocal(localInput(new Date(isoStr))); }
   function isToday(isoStr) { return new Date(isoStr).toDateString() === new Date().toDateString(); }
 
   var LANGS = [['en', 'English', 'English'], ['lt', 'Lietuvių', 'Lithuanian'], ['uk', 'Українська', 'Ukrainian'], ['ru', 'Русский', 'Russian'], ['pl', 'Polski', 'Polish'],
@@ -94,7 +96,7 @@
 
   var STATUS = {
     done: ['ok', 'Done'], needs_ok: ['warn', 'Needs OK'], unsure: ['warn', 'Unsure'], failed: ['bad', 'Failed'], blocked: ['bad', 'Blocked'],
-    draft: ['info', 'Draft'], live: ['bad live', 'Live'], writing: ['info', 'Finishing']
+    draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad live', 'Live'], writing: ['info', 'Finishing']
   };
   function phaseOf(c) {
     if (c.status === 'draft') return 'draft';
@@ -104,7 +106,7 @@
     if (c.status === 'ended') return 'writing';
     return 'result';
   }
-  function statusKey(c) { var p = phaseOf(c); return p === 'result' ? (c.outcome || 'failed') : (p === 'calling' || p === 'live') ? 'live' : p; }
+  function statusKey(c) { var p = phaseOf(c); if (p === 'draft' && c.scheduled_for) return 'scheduled'; return p === 'result' ? (c.outcome || 'failed') : (p === 'calling' || p === 'live') ? 'live' : p; }
   function pill(c) { var s = STATUS[statusKey(c)] || STATUS.draft; return '<span class="pill ' + s[0] + '">' + s[1] + '</span>'; }
 
   // ---------------------------------------------------------------- state
@@ -132,7 +134,9 @@
   function stopDictation() {
     if (Dict.rec) { try { Dict.rec.stop(); } catch (e) { /* already stopped */ } }
     if (Dict.btn) Dict.btn.classList.remove('rec');
+    document.querySelectorAll('.talk.rec').forEach(function (x) { x.classList.remove('rec'); });
     Dict.rec = null; Dict.btn = null; Dict.field = null;
+    document.querySelectorAll('.talk .talk-label').forEach(function (x) { x.textContent = 'Tap and say what you need'; });
   }
   function startDictation(btn) {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -140,7 +144,7 @@
     if (Dict.btn === btn) return stopDictation();
     stopDictation();
     var form = btn.closest('form');
-    var field = form && form.querySelector(btn.dataset.target);
+    var field = (form && form.querySelector(btn.dataset.target)) || document.querySelector(btn.dataset.target);
     if (!field) return;
     var rec = new SR();
     rec.lang = SPEECH_LANG[(S.profile && S.profile.app_language) || 'en'] || 'en-GB';
@@ -160,6 +164,7 @@
     rec.onend = function () { if (Dict.rec === rec) stopDictation(); };
     Dict.rec = rec; Dict.btn = btn; Dict.field = field;
     btn.classList.add('rec');
+    if (btn.classList.contains('talk')) { var lab = $('.talk-label', btn); if (lab) lab.textContent = 'Listening… tap to stop'; }
     field.focus();
     try { rec.start(); } catch (e) { stopDictation(); }
   }
@@ -241,6 +246,7 @@
   function parseRoute() {
     var p = location.hash.replace(/^#\/?/, '').split('/');
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
+    if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
     if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business') return { name: p[0] };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : 'language' };
     return { name: 'home' };
@@ -291,6 +297,7 @@
     if (S.route.name === 'settings') return renderSettings();
     if (S.route.name === 'business') return renderBusiness();
     if (S.route.name === 'call') return openCall(S.route.id);
+    if (S.route.name === 'group') return openGroup(S.route.id);
   }
 
   async function loadMe() {
@@ -376,8 +383,8 @@
     var r = S.route;
     var items = S.calls.slice(0, 14).map(function (c) {
       var k = statusKey(c);
-      var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : '';
-      var sub = c.headline || (k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
+      var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : k === 'scheduled' ? 'info' : '';
+      var sub = c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
       return '<a class="side-item' + (r.name === 'call' && r.id === c.id ? ' on' : '') + '" href="#/call/' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</span>' +
         '<span class="grow"><b>' + esc(c.business_name || pretty(c.to_e164) || 'New call') + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
     }).join('');
@@ -394,17 +401,36 @@
 
   // ---------------------------------------------------------------- home
   var EXAMPLES = ['Move my dentist visit on Wednesday to Friday afternoon. Any dentist is fine, but no extra fees.',
+    'Book a table for two for Valentine’s Day dinner.',
     'Ask if they are open on Saturday and how much a brake repair costs.', 'Cancel my haircut tomorrow and ask for the next free morning.'];
+  // The Valentine's example calls three restaurants at once (made-up places for the demo).
+  var DEMO_PLACES = [['Restoranas Ąžuolas', '+370 5 210 1401'], ['Bistro Linas', '+370 5 210 1402'], ['Vyno namai Rūta', '+370 5 210 1403']];
+  function placeRow(i, name, num) {
+    return '<div class="place-row"><span class="place-n">' + (i + 1) + '</span><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="Number, +370…" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
+      '<label class="numfield">' + ico('users', 'sm') + '<input name="business' + i + '" maxlength="120" placeholder="Who is it?" value="' + esc(name || '') + '"></label></div>';
+  }
   function renderHome() {
     var demo = Api.mode === 'demo';
+    var multi = S.multi;
+    var places = multi
+      ? '<div class="places">' + [0, 1, 2].map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
+      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number to call, +370…" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
+        '<label class="numfield" title="Who is it? (optional)">' + ico('users', 'sm') + '<input name="business" maxlength="120" placeholder="Who is it? (optional)" value="' + (demo ? 'Baltic Smile Dental' : '') + '"></label>';
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
       '<div class="h1">Hi ' + esc(firstName()) + '.<br>Who should I call?</div>' +
+      '<button type="button" class="talk" data-act="mic" data-target="textarea[name=text]">' + '<span class="talk-ic">' + ico('mic') + '</span><span class="talk-label">Tap and say what you need</span><span class="wave sm">' + new Array(8).join('<i></i>') + '</span></button>' +
+      '<div class="or small">or type it</div>' +
       '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
-      '<div class="tools"><label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number to call, +370…" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
-      '<label class="numfield" title="Who is it? (optional)">' + ico('users', 'sm') + '<input name="business" maxlength="120" placeholder="Who is it? (optional)" value="' + (demo ? 'Baltic Smile Dental' : '') + '"></label>' +
-      '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div></form>' +
+      '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
+      '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
+      '<div class="multi-toggle"><button type="button" class="link small" data-act="toggle-multi">' + ico(multi ? 'x' : 'users', 'sm') + (multi ? ' Call just one place' : ' Call up to 3 places at once') + '</button>' +
+      (multi ? '<span class="small">Each place gets its own AI call at the same time. Questions come to you one at a time, and you pick the best answer.</span>' : '') + '</div></form>' +
       '<div class="examples">' + EXAMPLES.map(function (x, i) { return '<button class="chip soft" data-act="example" data-i="' + i + '">' + esc(x.split('.')[0]) + '</button>'; }).join('') + '</div>' +
       (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
+      (sched.length ? '<div class="h3" style="margin:26px 0 10px 4px;text-align:left">Scheduled</div><div class="list" style="text-align:left">' + sched.map(function (c) {
+        return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
+      }).join('') + '</div>' : '') +
       '<div class="promises"><span>' + ico('shield', 'sm') + 'Says it\'s an AI and the call is transcribed</span><span>' + ico('check', 'sm') + 'Only agrees inside your limits</span><span>' + ico('lock', 'sm') + 'Audio is never recorded</span></div></div>';
     var ta = $('textarea[name=text]');
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
@@ -450,6 +476,8 @@
     if (phase !== 'live' && Voice.call) hangUpVoice();
     if (phase === 'calling' || phase === 'live' || phase === 'writing') {
       timers.poll = setTimeout(refreshCall, phase === 'live' ? 700 : 1000);
+    } else if (phase === 'draft' && b.call.scheduled_for) {
+      timers.poll = setTimeout(refreshCall, 3000);
     }
   }
   function mountCall(b, phase) {
@@ -489,8 +517,39 @@
     return rows;
   }
 
+  function viewClarify(b) {
+    var c = b.call, qs = c.agent_notes.clarify;
+    var pg = S.pendingGroup && S.pendingGroup.firstId === c.id ? S.pendingGroup : null;
+    return '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">A few quick questions</div></div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
+      '<div class="msg ai" style="margin-bottom:16px"><div class="avatar ai sm"></div><div><div class="bubble">Before I call' + (pg ? ' ' + pg.places.length + ' places' : '') + ', I need to know this, so I don\'t agree to something you don\'t want.</div></div></div>' +
+      '<form data-form="clarify" class="card" style="padding:20px">' + qs.map(function (q, i) {
+        return '<div class="clarify-q"><div style="font-weight:700;margin-bottom:10px">' + esc(q.question) + '</div>' +
+          (q.options && q.options.length ? '<div class="chips">' + q.options.map(function (o) { return '<button type="button" class="chip" data-act="clarify-pick" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' : '') +
+          '<div class="hintbar" style="margin-top:10px"><input name="q' + i + '" maxlength="200" placeholder="' + (q.options && q.options.length ? 'Or type or say it…' : 'Type or say it…') + '" autocomplete="off">' + micBtn('input[name=q' + i + ']') + '</div></div>';
+      }).join('') +
+      '<button class="btn primary big block" style="margin-top:18px">' + ico('spark') + 'Update the call card</button></form>' +
+      '<p class="small center" style="margin-top:12px"><a class="link" href="#" data-act="clarify-skip">Skip, show me the card</a> · you can edit everything on the card</p></div>';
+  }
+  function scheduleBlock(c) {
+    if (c.scheduled_for) {
+      return '<div class="notice info" style="margin-top:16px">' + ico('clock') + '<div><b>Scheduled for ' + esc(schedText(c.scheduled_for)) + '.</b> I\'ll call automatically then, with these limits. You get a notification when it starts.</div></div>' +
+        '<div class="btn-row" style="margin-top:12px"><button class="btn primary" data-act="confirm">' + ico('phone', 'sm') + 'Call now instead</button><button class="btn secondary" data-act="unschedule">Cancel schedule</button></div>';
+    }
+    if (S.edit !== 'schedule') return '<p class="small center" style="margin-top:8px"><a class="link" href="#" data-act="schedule-open">' + ico('clock', 'sm') + ' Call later instead</a></p>';
+    var e = S.schedError;
+    var def = e ? e.at : localInput(new Date(Date.now() + 3600e3));
+    return '<div class="card" style="margin-top:14px;padding:16px"><div class="h3" style="margin-bottom:10px">Call later</div>' +
+      '<form class="editor" data-form="schedule"><input class="inp" type="date" name="d" value="' + esc(def.slice(0, 10)) + '" required><input class="inp" type="time" name="t" value="' + esc(def.slice(11, 16)) + '" required>' +
+      '<button class="btn primary small">Schedule</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></form>' +
+      (e ? '<div class="notice warn" style="margin-top:10px">' + ico('alert') + '<div>' + esc(e.message) + (e.suggestion ? ' <button class="link" data-act="schedule-at" data-at="' + esc(e.suggestion) + '">Schedule for ' + esc(fmtLocal(e.suggestion)) + ' instead</button>' : '') + '</div></div>' : '') +
+      '<p class="small" style="margin-top:10px">' + ico('clock', 'sm') + ' I only call in business hours: Mon–Fri 8:00–18:00, Sat 10:00–14:00.</p></div>';
+  }
+
   function viewDraft(b) {
     var c = b.call;
+    var cq = (c.agent_notes && c.agent_notes.clarify) || [];
+    if (cq.length && !(S.extra[c.id] && S.extra[c.id].skipClarify)) return viewClarify(b);
     var share = (c.share_fields || []).map(function (f) { return esc(f.value); }).join(' · ') || 'Only your name';
     var missing = (c.agent_notes && c.agent_notes.missing_info) || [];
     var who = S.edit === 'who'
@@ -520,8 +579,8 @@
       '<div class="card" style="padding:10px">' + limitsRows(c, true) + '</div>' +
       '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
       '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
-      (canCall()
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>'
+      (canCall() && c.scheduled_for ? scheduleBlock(c) : canCall()
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>' + scheduleBlock(c)
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
       '</div></div></div>';
   }
@@ -778,12 +837,14 @@
 
   // ---------------------------------------------------------------- history and settings
   function renderHistory() {
-    var groups = [['Today', S.calls.filter(function (c) { return isToday(c.created_at); })], ['Earlier', S.calls.filter(function (c) { return !isToday(c.created_at); })]];
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
+    var groups = [['Scheduled', sched], ['Today', rest.filter(function (c) { return isToday(c.created_at); })], ['Earlier', rest.filter(function (c) { return !isToday(c.created_at); })]];
     var body = groups.map(function (g) {
       if (!g[1].length) return '';
       return '<div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
         return '<a class="item" href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b>' +
-          '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
+          '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
       }).join('') + '</div>';
     }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' +
@@ -854,6 +915,178 @@
       '<button class="btn primary">Request a pilot</button></form></div></div>';
   }
 
+  // ---------------------------------------------------------------- parallel calls (up to 3 places at once)
+  // A group is a few calls with the same request, kept in this browser.
+  var G = { group: null, bundles: {}, qKey: null, resKey: null };
+  function groups() { return store.get('dialess-groups') || {}; }
+  function saveGroup(g) { var all = groups(); all[g.id] = g; store.set('dialess-groups', all); }
+  async function draftGroup(text, places, replaces) {
+    var first = await Api.draft(text, places[0].to, places[0].business, replaces);
+    var cq = (first.call.agent_notes && first.call.agent_notes.clarify) || first.clarify || [];
+    if (first.blocked) { S.extra[first.call.id] = { alternatives: first.alternatives || [] }; await refreshList(); return go('call/' + first.call.id); }
+    if (cq.length) { S.pendingGroup = { firstId: first.call.id, places: places }; await refreshList(); return go('call/' + first.call.id); }
+    var ids = [first.call.id];
+    for (var i = 1; i < places.length; i++) {
+      var d = await Api.draft(text, places[i].to, places[i].business);
+      if (!d.blocked) ids.push(d.call.id);
+    }
+    var g = { id: 'g' + Date.now().toString(36), ids: ids, text: text, created_at: new Date().toISOString(), picked: null, released: [] };
+    saveGroup(g);
+    S.draftText = ''; S.multi = false;
+    await refreshList();
+    go('group/' + g.id);
+  }
+  async function openGroup(gid) {
+    var g = groups()[gid];
+    if (!g) { toast('That group is not here any more.'); return go(''); }
+    G = { group: g, bundles: {}, qKey: null, resKey: null, mounted: null };
+    $('#main').innerHTML = '<div class="calling"><span class="spinner"></span></div>';
+    await refreshGroup();
+  }
+  async function refreshGroup() {
+    var g = G.group;
+    if (!g || S.route.name !== 'group' || S.route.id !== g.id) return;
+    var follow = g.picked ? [g.picked.call].concat(g.released || []) : [];
+    var ids = g.ids.concat(follow);
+    try {
+      var list = await Promise.all(ids.map(function (id) { return Api.load(id).catch(function () { return null; }); }));
+      list.forEach(function (b, i) { if (b) G.bundles[ids[i]] = b; });
+    } catch (e) { /* keep trying */ }
+    if (S.route.name !== 'group' || G.group !== g) return;
+    if (!g.ids.some(function (id) { return G.bundles[id]; })) { toast('Those calls are not here any more.'); return go(''); }
+    renderGroup();
+    var bs = g.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    var allDone = bs.length && bs.every(function (b) { var p = phaseOf(b.call); return p === 'result' || p === 'blocked'; });
+    var followOpen = follow.some(function (id) { var b = G.bundles[id]; return !b || phaseOf(b.call) !== 'result'; });
+    if (!allDone || followOpen || bs.some(function (b) { return b.call.status === 'draft'; })) timers.poll = setTimeout(refreshGroup, 800);
+  }
+  function groupPhase() {
+    var bs = G.group.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    if (bs.every(function (b) { return b.call.status === 'draft'; })) return 'draft';
+    if (bs.every(function (b) { var p = phaseOf(b.call); return p === 'result' || p === 'blocked'; })) return 'result';
+    return 'live';
+  }
+  function renderGroup() {
+    var g = G.group, phase = groupPhase();
+    var bs = g.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    var first = bs[0] && bs[0].call;
+    if (!first) return;
+    if (G.mounted !== phase) {
+      G.mounted = phase; G.qKey = null; G.resKey = null;
+      $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="grow"><div class="h2">' +
+        (phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places at once' : 'Pick the best one') + '</div><div class="small">' + esc(first.goal) + '</div></div>' +
+        (phase === 'live' ? '<button class="btn danger small" data-act="group-end">' + ico('phone-off', 'sm') + 'End all</button>' : '') + '</div>' +
+        '<div id="gq"></div><div class="gpanels" id="gp"></div><div id="gres"></div></div>';
+    }
+    if (phase === 'draft') {
+      if (G.resKey === 'draft') return;
+      G.resKey = 'draft';
+      $('#gp').innerHTML = bs.map(function (b) {
+        var c = b.call;
+        return '<div class="gpanel"><div class="row"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div><span class="pill info">Ready</span></div></div>';
+      }).join('');
+      $('#gres').innerHTML = '<div class="cols" style="margin-top:18px"><div><div class="h3" style="margin:4px 0 10px 4px">Same limits for every place</div><div class="card" style="padding:10px">' + limitsRows(first, false) + '</div></div>' +
+        '<div><div class="notice info">' + ico('shield') + '<div>Each AI says it\'s an AI and that the call is transcribed. They <b>ask to hold</b> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.</div></div>' +
+        (canCall() ? '<button class="btn primary big block" style="margin-top:18px" data-act="group-confirm">' + ico('phone') + 'Confirm and call all ' + bs.length + '</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>'
+          : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button>') + '</div></div>';
+      return;
+    }
+    // mini transcripts
+    $('#gp').innerHTML = bs.map(function (b) {
+      var c = b.call, k = statusKey(c), s = STATUS[k] || STATUS.draft;
+      if (b.result && (b.result.offers || []).some(function (o) { return o.within_limits; })) s = ['ok', 'Held'];
+      var waiting = c.status === 'waiting_for_user';
+      var lines = b.events.filter(function (e) { return e.kind === 'turn' || e.kind === 'shield' || (e.meta && e.meta.type === 'limit_check'); }).slice(-3).map(function (e) {
+        if (e.kind !== 'turn') return '<div class="gline sys">' + esc(e.text_user_lang) + '</div>';
+        return '<div class="gline ' + (e.speaker === 'ai' ? 'ai' : 'them') + '"><b>' + (e.speaker === 'ai' ? 'Dialess' : esc(c.business_name || 'Them')) + ':</b> ' + esc(e.text_user_lang || e.text_original || '') + '</div>';
+      }).join('');
+      var head = b.result ? esc(b.result.headline) : waiting ? 'Waiting for your answer' : phaseOf(c) === 'calling' ? (c.status === 'ringing' ? 'Ringing…' : 'Calling…') : '';
+      return '<a class="gpanel' + (waiting ? ' ask-on' : '') + '" href="#/call/' + esc(c.id) + '"><div class="row"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b>' +
+        '<div class="small">' + head + '</div></div><span class="pill ' + (waiting ? 'warn' : s[0]) + '">' + (waiting ? 'Question' : s[1]) + '</span></div><div class="glines">' + (lines || '<div class="gline sys">…</div>') + '</div></a>';
+    }).join('');
+    // question queue: one at a time
+    var qs = [];
+    bs.forEach(function (b) {
+      if (b.call.status !== 'waiting_for_user') return;
+      var q = b.events.filter(function (e) { return e.kind === 'question' && e.meta && e.meta.status === 'waiting'; }).pop();
+      if (q) qs.push({ call: b.call, q: q });
+    });
+    qs.sort(function (a, b2) { return (a.q.meta.asked_at || a.q.at) < (b2.q.meta.asked_at || b2.q.at) ? -1 : 1; });
+    var qKey = qs.map(function (x) { return x.q.id; }).join(',');
+    if (qKey !== G.qKey) {
+      G.qKey = qKey;
+      var head = qs[0];
+      $('#gq').innerHTML = head ? '<div class="ask" style="margin-bottom:16px"><div class="row"><span class="pill info">' + ico('help', 'sm') + 'Question ' + 1 + ' of ' + qs.length + '</span><span class="small grow">from <b>' + esc(head.call.business_name) + '</b></span>' +
+        (qs.length > 1 ? '<span class="small">' + (qs.length - 1) + ' more waiting, one at a time</span>' : '') + '</div>' +
+        '<div class="q">' + esc(head.q.text_user_lang) + '</div><div class="chips">' + (head.q.meta.options || []).map(function (o) {
+          return '<button class="chip" data-act="group-answer" data-call="' + esc(head.call.id) + '" data-a="' + esc(o) + '">' + esc(o) + '</button>';
+        }).join('') + '</div>' +
+        '<form class="hintbar" data-form="group-answer" data-call="' + esc(head.call.id) + '"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form></div>' : '';
+    }
+    // results: pick the best hold
+    if (phase !== 'result') { if (G.resKey !== 'live') { G.resKey = 'live'; $('#gres').innerHTML = ''; } return; }
+    var fkeys = g.picked ? [g.picked.call].concat(g.released || []).map(function (id) { var b = G.bundles[id]; return b ? statusKey(b.call) : '?'; }).join(',') : '';
+    var resKey = 'res' + (g.picked ? g.picked.call : '') + fkeys;
+    if (resKey === G.resKey) return;
+    G.resKey = resKey;
+    var opts = [];
+    bs.forEach(function (b) {
+      (b.result && b.result.offers || []).forEach(function (o) { opts.push({ b: b, o: o }); });
+      if (b.result && !(b.result.offers || []).length) opts.push({ b: b, o: null });
+    });
+    opts.sort(function (a, b2) { return (b2.o && b2.o.within_limits ? 1 : 0) - (a.o && a.o.within_limits ? 1 : 0); });
+    var picked = g.picked ? G.bundles[g.picked.from] : null;
+    var followHtml = g.picked ? [g.picked.call].concat(g.released || []).map(function (id, i) {
+      var b = G.bundles[id]; if (!b) return '';
+      var c = b.call;
+      var line = b.result ? b.result.headline : phaseOf(c) === 'result' ? '' : 'On the call now…';
+      return '<a class="option" href="#/call/' + esc(id) + '"><div class="badge-ic ' + (i === 0 ? 'ok' : 'info') + ' sm">' + ico(i === 0 ? 'check' : 'phone') + '</div><div class="grow"><b>' + (i === 0 ? 'Booking ' : 'Releasing ') + esc(c.business_name) + '</b><div class="small">' + esc(line || '') + '</div></div>' + pill(c) + '</a>';
+    }).join('') : '';
+    $('#gres').innerHTML = (picked ? '<div class="h3" style="margin:22px 0 10px 4px">You picked ' + esc(picked.call.business_name) + '</div>' + followHtml : '') +
+      '<div class="h3" style="margin:22px 0 10px 4px">' + (picked ? 'All answers' : 'What they offered') + '</div>' + opts.map(function (x) {
+        var c = x.b.call, o = x.o, r = x.b.result;
+        var tag = !o ? '<span class="pill bad">' + esc((r && r.status_line) || 'No offer') + '</span>' : o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">Outside your limits</span>';
+        var sub = o ? esc(o.label || '') + (r && r.details && r.details.note ? ' · ' + esc(r.details.note) : '') : esc((r && (r.details && r.details.summary)) || '');
+        return '<div class="option"><div class="avatar sm">' + esc(initials(c.business_name)) + '</div><div class="grow"><b>' + esc(c.business_name) + '</b><div class="small">' + sub + '</div></div>' + tag +
+          (o && o.within_limits && !g.picked ? '<button class="btn primary small" data-act="group-pick" data-call="' + esc(c.id) + '" data-offer="' + esc(o.offer_id) + '">Book this</button>' : '') + '</div>';
+      }).join('') +
+      (picked ? '' : '<p class="small center" style="margin-top:12px">Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</p>');
+  }
+  async function groupConfirm() {
+    var g = G.group;
+    for (var i = 0; i < g.ids.length; i++) await Api.confirm(g.ids[i]);
+    G.mounted = null;
+    clearTimeout(timers.poll);
+    await refreshGroup();
+    refreshList();
+  }
+  async function groupAnswer(callId, text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    await Api.answer(callId, text);
+    G.qKey = null;
+    clearTimeout(timers.poll);
+    await refreshGroup();
+  }
+  async function groupPick(callId, offerId) {
+    var g = G.group;
+    var booked = await Api.callback(callId, { offer_id: offerId });
+    g.picked = { from: callId, call: booked.id };
+    for (var i = 0; i < g.ids.length; i++) {
+      var b = G.bundles[g.ids[i]];
+      if (g.ids[i] === callId || !b || !b.result) continue;
+      if ((b.result.offers || []).some(function (o) { return o.within_limits; })) {
+        var rel = await Api.callback(g.ids[i], { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.' }).catch(function () { return null; });
+        if (rel) g.released.push(rel.id);
+      }
+    }
+    saveGroup(g);
+    toast('Booking ' + (b0(callId) || 'it') + ' and releasing the other tables');
+    await refreshList();
+    go('call/' + booked.id);
+    function b0(id) { return G.bundles[id] && G.bundles[id].call.business_name; }
+  }
+
   // ---------------------------------------------------------------- actions (clicks)
   function cur() { return S.view && S.view.bundle; }
   function remount() { var b = cur(); if (b) mountCall(b, S.view.mounted); }
@@ -900,10 +1133,33 @@
     'verify-again': function () { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); },
     'verify-first': function () { S.afterVerify = location.hash; go('setup/number'); },
     example: function (el) {
+      var i = +el.dataset.i;
+      S.draftText = EXAMPLES[i];
+      var wantMulti = /valentin/i.test(EXAMPLES[i]);
+      if (wantMulti !== !!S.multi) { S.multi = wantMulti; S.multiPrefill = wantMulti && Api.mode === 'demo' ? DEMO_PLACES : null; renderHome(); return; }
       var ta = $('textarea[name=text]');
-      ta.value = S.draftText = EXAMPLES[+el.dataset.i]; ta.focus();
+      ta.value = S.draftText; ta.focus();
     },
-    edit: function (el) { S.edit = el.dataset.what || null; remount(); },
+    'toggle-multi': function () {
+      S.multi = !S.multi;
+      S.multiPrefill = S.multi && Api.mode === 'demo' && /valentin|table/i.test(S.draftText) ? DEMO_PLACES : null;
+      renderHome();
+    },
+    'clarify-pick': function (el) {
+      var box = el.closest('.clarify-q');
+      box.querySelectorAll('.chip.sel').forEach(function (x) { if (x !== el) x.classList.remove('sel'); });
+      el.classList.toggle('sel');
+      var inp = $('input', box); if (inp && el.classList.contains('sel')) inp.value = '';
+    },
+    'clarify-skip': function () { S.extra[S.view.id] = Object.assign({}, S.extra[S.view.id], { skipClarify: true }); remount(); },
+    'schedule-open': function () { S.edit = 'schedule'; remount(); },
+    'schedule-at': function (el) { return doSchedule(el, el.dataset.at); },
+    'unschedule': async function () { var c = await Api.unschedule(S.view.id); S.view.bundle.call = c; S.edit = null; remount(); refreshList(); toast('Schedule cancelled. It is a draft again.'); },
+    'group-confirm': function (el) { askNotifyPermission(); return busy(el, groupConfirm); },
+    'group-end': function (el) { return busy(el, async function () { var g = G.group; for (var i = 0; i < g.ids.length; i++) await Api.end(g.ids[i]).catch(function () {}); }); },
+    'group-answer': function (el) { return groupAnswer(el.dataset.call, el.dataset.a); },
+    'group-pick': function (el) { return busy(el, function () { return groupPick(el.dataset.call, el.dataset.offer); }); },
+    edit: function (el) { S.edit = el.dataset.what || null; S.schedError = null; remount(); },
     'toggle-provider': async function () {
       var c = cur().call;
       await patch({ limits: { other_provider_ok: c.limits.other_provider_ok === false } });
@@ -1001,8 +1257,21 @@
     var c = await Api.patchCall(S.view.id, body);
     S.view.bundle.call = c; S.edit = null; remount();
   }
-  async function draft(text, to, business) {
-    var d = await Api.draft(text, to, business);
+  async function doSchedule(el, at) {
+    return busy(el, async function () {
+      try {
+        var c = await Api.schedule(S.view.id, at);
+        S.view.bundle.call = c; S.edit = null; S.schedError = null;
+        remount(); refreshList();
+        toast('Scheduled. I\'ll call ' + (c.business_name || 'them') + ' ' + schedText(c.scheduled_for) + '.');
+      } catch (e) {
+        if (e.code === 'closed' || e.code === 'in_past' || e.code === 'bad_time' || e.code === 'too_far') { S.schedError = { message: e.message, suggestion: e.suggestion || null, at: at }; remount(); return; }
+        throw e;
+      }
+    });
+  }
+  async function draft(text, to, business, replaces) {
+    var d = await Api.draft(text, to, business, replaces);
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
     S.draftText = '';
     await refreshList();
@@ -1059,9 +1328,33 @@
       if (btn.disabled) return;
       var old = btn.innerHTML;
       btn.innerHTML = '<span class="spinner" style="border-color:rgba(128,128,128,.4);border-top-color:currentColor"></span>';
-      try { await busy(btn, function () { return draft(f.text.value.trim(), f.to.value.trim(), f.business.value.trim()); }); }
-      finally { btn.innerHTML = old; }
+      try {
+        await busy(btn, function () {
+          if (!S.multi) return draft(f.text.value.trim(), f.to.value.trim(), f.business.value.trim());
+          var places = [0, 1, 2].map(function (i) { return { to: f['to' + i].value.trim(), business: f['business' + i].value.trim() }; }).filter(function (x) { return x.to; });
+          if (places.length < 2) { if (places[0]) return draft(f.text.value.trim(), places[0].to, places[0].business); return toast('Add at least one number.'); }
+          return draftGroup(f.text.value.trim(), places);
+        });
+      } finally { btn.innerHTML = old; }
     },
+    clarify: async function (f) {
+      var b = cur(), c = b.call;
+      var qs = (c.agent_notes && c.agent_notes.clarify) || [];
+      var answers = [];
+      f.querySelectorAll('.clarify-q').forEach(function (box, i) {
+        var sel = $('.chip.sel', box), typed = $('input', box).value.trim();
+        var a = typed || (sel && sel.dataset.a) || '';
+        if (a) answers.push(qs[i].question + ' → ' + a);
+      });
+      if (!answers.length) return toast('Pick or type at least one answer, or skip.');
+      var text = c.request_text.replace(/\s*Answers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; ');
+      await busy($('button[type=submit], button:not([type])', f), async function () {
+        var pg = S.pendingGroup;
+        if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(text, pg.places, c.id); }
+        return draft(text, c.to_e164, c.business_name, c.id);
+      });
+    },
+    schedule: function (f) { return doSchedule($('button', f), f.d.value + 'T' + f.t.value); },
     who: function (f) { return patch({ business_name: f.business.value.trim(), to: f.to.value.trim() }); },
     goal: function (f) { return patch({ goal: f.goal.value.trim() }); },
     'limit-time': function (f) {
@@ -1087,6 +1380,7 @@
     biz: function (f) {
       f.innerHTML = '<div class="notice ok">' + ico('check') + '<div>Thanks! We\'ll get back to you about a pilot for <b>' + esc(f.company.value.trim()) + '</b>.</div></div>';
     },
+    'group-answer': function (f) { return groupAnswer(f.dataset.call, f.a.value); },
     'callback-text': async function (f) {
       var text = f.choice.value.trim();
       if (!text) return;

@@ -28,7 +28,11 @@ export type AgentNotes = {
   user_name_genitive_lt?: string;
   current_booking?: string;
   missing_info?: string[];
+  clarify?: Clarify[];
 };
+
+/** A short question asked BEFORE the call card, when the request misses something the call needs. */
+export type Clarify = { question: string; options: string[] };
 
 export type Profile = {
   id: string;
@@ -76,6 +80,7 @@ export type Call = {
   twilio_call_sid: string | null;
   twilio_status: string | null;
   el_conversation_ids: string[];
+  scheduled_for?: string | null;
   confirmed_at: string | null;
   started_at: string | null;
   ended_at: string | null;

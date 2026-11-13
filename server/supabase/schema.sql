@@ -79,6 +79,7 @@ create table if not exists public.calls (
   twilio_status        text,
   el_conversation_ids  text[] not null default '{}',
 
+  scheduled_for    timestamptz,                   -- a draft the user scheduled: dialled automatically at this time
   confirmed_at     timestamptz,
   started_at       timestamptz,
   ended_at         timestamptz,
@@ -86,6 +87,8 @@ create table if not exists public.calls (
   created_at       timestamptz not null default now()
 );
 create index if not exists calls_user_idx on public.calls (user_id, created_at desc);
+alter table public.calls add column if not exists scheduled_for timestamptz;
+create index if not exists calls_scheduled_idx on public.calls (scheduled_for) where status = 'draft' and scheduled_for is not null;
 create index if not exists calls_twilio_idx on public.calls (twilio_call_sid);
 
 -- ---------------------------------------------------------------------------

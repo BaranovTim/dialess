@@ -216,3 +216,27 @@ test('website files are served, nothing outside the web folder is', async () => 
     assert.equal(await readStatic(config.webDir, p), null, p);
   }
 });
+
+test('business hours and scheduling checks', async () => {
+  const { isOpen, nextOpen, checkScheduleTime, localToIso } = await import('../src/core/hours.ts');
+  assert.ok(isOpen('2026-11-16T09:00')); // Monday
+  assert.ok(!isOpen('2026-11-16T18:00'));
+  assert.ok(isOpen('2026-11-21T11:00')); // Saturday
+  assert.ok(!isOpen('2026-11-21T15:00'));
+  assert.ok(!isOpen('2026-11-22T11:00')); // Sunday
+  assert.equal(nextOpen('2026-11-21T15:00'), '2026-11-23T08:00');
+  assert.equal(nextOpen('2026-11-16T06:30'), '2026-11-16T08:00');
+  assert.equal(localToIso('2026-11-16T09:00'), '2026-11-16T07:00:00.000Z'); // Vilnius is UTC+2 in winter
+  const now = new Date('2026-11-13T10:00:00Z');
+  assert.deepEqual(checkScheduleTime('2026-11-16T09:00', now), { ok: true, at: '2026-11-16T07:00:00.000Z' });
+  assert.equal((checkScheduleTime('2026-11-22T11:00', now) as any).suggestion, '2026-11-23T08:00');
+  assert.equal((checkScheduleTime('2026-11-12T11:00', now) as any).code, 'in_past');
+  assert.equal((checkScheduleTime('2027-02-01T11:00', now) as any).code, 'too_far');
+});
+
+test('clarifying questions accept objects or plain strings', async () => {
+  const { clarifyFrom } = await import('../src/core/card.ts');
+  const out = clarifyFrom([{ question: 'What time?', options: ['18:00', 7, ''] }, 'How many people?', { question: '' }, null]);
+  assert.deepEqual(out.clarify, [{ question: 'What time?', options: ['18:00'] }, { question: 'How many people?', options: [] }]);
+  assert.deepEqual(out.missing_info, ['What time?', 'How many people?']);
+});

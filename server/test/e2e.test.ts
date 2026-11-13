@@ -341,3 +341,53 @@ test('simulated call: the dentist demo end to end, answering the question card',
     throw err;
   }
 });
+
+test('clarifying questions, redraft, scheduled call inside business hours', async () => {
+  fakes.tables.profiles!.length = 0;
+  fakes.tables.caller_ids!.length = 0;
+  fakes.tables.profiles!.push({ id: USER, display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: USER, phone_e164: '+37061234567', status: 'verified', verified_at: new Date().toISOString() });
+  const { base, logs } = await startServer({ SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '', SCHEDULE_SWEEP_MS: '200' });
+  try {
+    // A request without a time or party size gets questions, with tap-able answers, before the card.
+    const d1 = await api(base, 'POST', '/calls/draft', { request_text: 'Book a table for Valentine’s Day', to: '+37052123456' });
+    assert.equal(d1.status, 201);
+    assert.deepEqual(d1.json.clarify, [
+      { question: 'What time should the table be?', options: ['18:00–19:00', '19:00–20:30'] },
+      { question: 'How many people?', options: [] },
+    ]);
+    // The redraft with the answers replaces the first draft.
+    const d2 = await api(base, 'POST', '/calls/draft', { request_text: 'Book a table for Valentine’s Day. Answers: 19:00–20:30; 2 people', to: '+37052123456', replaces: d1.json.call.id });
+    assert.deepEqual(d2.json.clarify, []);
+    assert.ok(!fakes.tables.calls!.some((c) => c.id === d1.json.call.id), 'first draft removed');
+    const id = d2.json.call.id;
+
+    // Closed hours are refused with the next opening time.
+    const sunday = new Date(Date.now() + 7 * 864e5);
+    sunday.setUTCDate(sunday.getUTCDate() + ((7 - sunday.getUTCDay()) % 7));
+    const sun = sunday.toISOString().slice(0, 10);
+    const closed = await api(base, 'POST', `/calls/${id}/schedule`, { at: `${sun}T12:00` });
+    assert.equal(closed.status, 400);
+    assert.equal(closed.json.error, 'closed');
+    assert.match(closed.json.suggestion, /T08:00$/);
+    assert.equal((await api(base, 'POST', `/calls/${id}/schedule`, { at: '2020-01-06T10:00' })).json.error, 'in_past');
+
+    const ok = await api(base, 'POST', `/calls/${id}/schedule`, { at: closed.json.suggestion });
+    assert.equal(ok.status, 200);
+    assert.ok(ok.json.call.scheduled_for);
+    assert.equal(fakes.tables.calls!.find((c) => c.id === id)!.status, 'draft', 'not dialled before its time');
+
+    // When the time comes, the server confirms it by itself (once).
+    fakes.tables.calls!.find((c) => c.id === id)!.scheduled_for = new Date(Date.now() - 1000).toISOString();
+    const started = await waitFor(() => {
+      const c = fakes.tables.calls!.find((r) => r.id === id)!;
+      return c.status !== 'draft' ? c : null;
+    }, 5_000);
+    assert.ok(['confirmed', 'ringing', 'in_call'].includes(started.status));
+    assert.equal(started.scheduled_for, null);
+    await api(base, 'POST', `/calls/${id}/end`);
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});

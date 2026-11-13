@@ -8,6 +8,7 @@ import { log } from '../log.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Offer, ShareField } from '../types.ts';
 import { draftCard } from '../core/card.ts';
+import { checkScheduleTime } from '../core/hours.ts';
 import {
   confirmCall,
   deleteHistory,
@@ -99,6 +100,9 @@ export function registerAppRoutes(r: Router) {
     const rawText = reqString(req.body.request_text, 'request_text', 1000);
     const toRaw = reqString(req.body.to, 'to (phone number)', 40);
     const businessHint = optString(req.body.business_name, 'business_name', 120);
+    // A redraft after the user answered the clarifying questions replaces the earlier draft.
+    const replaces = optString(req.body.replaces, 'replaces', 64);
+    if (replaces) await db.delete('calls', { id: eq(replaces), user_id: eq(user.id), status: eq('draft') }).catch(() => {});
 
     const masked = maskSensitive(rawText);
     const profile = await getProfile(user.id);
@@ -175,6 +179,7 @@ export function registerAppRoutes(r: Router) {
         user_name_genitive_lt: card.user_name_genitive_lt,
         current_booking: card.current_booking,
         missing_info: card.missing_info,
+        clarify: card.clarify,
       },
       status: 'draft',
     });
@@ -185,6 +190,7 @@ export function registerAppRoutes(r: Router) {
         call,
         blocked: false,
         missing_info: card.missing_info,
+        clarify: card.clarify,
         masked: masked.found,
         caller_id: caller ? { id: caller.id, phone: caller.phone_e164, pretty: prettyLt(caller.phone_e164), verified: true } : null,
         to_pretty: prettyLt(numberCheck.e164),
@@ -227,6 +233,30 @@ export function registerAppRoutes(r: Router) {
     if (!Object.keys(patch).length) throw bad('Nothing to change.');
 
     const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, patch);
+    if (!updated) throw conflict('The call already started.', 'not_draft');
+    return { json: { call: updated } };
+  });
+
+  // ---------------------------------------------------------------- 04 schedule the call for later
+  // Scheduling is the user's confirmation, given in advance: at that time the server confirms the draft.
+  r.post('/calls/:id/schedule', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (call.status !== 'draft') throw conflict('Only a call that has not started can be scheduled.', 'not_draft');
+    if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
+    const at = reqString(req.body.at, 'at (YYYY-MM-DDTHH:MM)', 16);
+    const check = checkScheduleTime(at);
+    if (!check.ok) return { status: 400, json: { error: check.code, message: check.reason, suggestion: check.suggestion || null } };
+    if (!(await verifiedCallerId(user.id, call.caller_id_id))) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { scheduled_for: check.at });
+    if (!updated) throw conflict('The call already started.', 'not_draft');
+    await addEvent(updated, { kind: 'system', text_user_lang: `Scheduled for ${at.replace('T', ' ')}`, meta: { type: 'scheduled', at } });
+    return { json: { call: updated } };
+  });
+  r.delete('/calls/:id/schedule', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { scheduled_for: null });
     if (!updated) throw conflict('The call already started.', 'not_draft');
     return { json: { call: updated } };
   });
