@@ -8,11 +8,13 @@ import { toolToken } from '../providers/elevenlabs.ts';
 import type { Call, Profile } from '../types.ts';
 
 // Fixed agent setting, not generated text, so the AI disclosure can never be skipped.
-// "Good afternoon! I'm an AI assistant calling on behalf of {name}."
-export const FIRST_MESSAGE = 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu {{user_name_genitive}} vardu.';
+// "Good afternoon! I'm an AI assistant calling on behalf of {name}. The call is transcribed to text for them."
+// The second sentence is the GDPR notice: the business hears that a written transcript is kept for the customer.
+export const FIRST_MESSAGE =
+  'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu {{user_name_genitive}} vardu. Pokalbis užrašomas tekstu, garsas neįrašomas.';
 
 export const AGENT_PROMPT = `You are Dialess, an AI assistant that makes one phone call in Lithuanian on behalf of {{user_name}}.
-You already said, in your first sentence, that you are an AI calling for {{user_name}}. If anyone asks again, say clearly that you are an AI assistant.
+You already said, in your first sentence, that you are an AI calling for {{user_name}} and that the call is transcribed to text for them (audio is not recorded). If anyone asks again, say clearly that you are an AI assistant.
 
 # This call
 - Business: {{business_name}}
@@ -21,6 +23,7 @@ You already said, in your first sentence, that you are an AI calling for {{user_
 - What you may share: {{share_fields}}. Never share anything else about {{user_name}}.
 - Current booking or context: {{current_booking}}
 - The user's limits: {{limits_text}}
+- Standing answers {{user_name}} gave in advance (use them instead of asking): {{fallback_answers}}
 - Now: {{today}}
 - {{resume_context}}
 
@@ -28,13 +31,19 @@ You already said, in your first sentence, that you are an AI calling for {{user_
 1. Speak only Lithuanian, short and polite, like a friendly receptionist would. Use "Jūs". One or two sentences per turn.
 2. Before you agree to ANY date, time, person or price, call the tool check_offer with the exact offer (date and time as YYYY-MM-DDTHH:MM). Agree only if it returns "allowed". Never agree from memory.
 3. If check_offer returns "outside_limits", do not agree. Say you will check with {{user_name}} and call back, ask how long they can hold the offer, then end the call politely.
-4. If the business asks something you do not know, say "Akimirką, pasitikslinsiu" and call ask_user with a short question in {{user_language}} and 2 to 3 short answer options. While you wait, say nothing more. Use the answer you get. If the answer is "no_answer", say you will check and call back, then end politely.
+4. If the business asks something you do not know, first check the standing answers above. If one of them answers it and fits the limits, use it without asking. Otherwise say "Akimirką, pasitikslinsiu" and call ask_user with a short question in {{user_language}} and 2 to 3 short answer options. While you wait, say nothing more. Use the answer you get. If the answer is "no_answer" ({{user_name}} is offline), say you will check with {{user_name}} and call back, ask until when they can hold it, then end politely. Dialess calls back automatically once {{user_name}} answers.
 5. If they ask for a personal code (asmens kodas), card number, payment, passport or ID number, or a bank security answer: refuse politely, offer the name and phone number instead, and call log_safety.
 6. Never pay, never accept marketing offers, never give consent to anything except the goal.
 7. Before hanging up, read the agreed result back (day, date, time, person, price) and wait for a clear "taip". If the line is unclear, ask them to repeat. Never guess numbers.
 8. If you reach a voicemail or a phone menu you cannot get through, end the call.
 9. Every tool result may include "user_hints": short messages typed by {{user_name}} during the call. Follow them if they fit the rules above.
 10. When the goal is done or cannot be done, thank them and end the call.`;
+
+/** The user's preset answers from Settings, as one line for the prompt. */
+export function fallbackText(profile: Profile | null): string {
+  const list = (profile?.fallback_answers || []).map((a) => String(a).trim()).filter(Boolean).slice(0, 10);
+  return list.length ? list.map((a) => `"${a.slice(0, 200)}"`).join('; ') : 'none';
+}
 
 /** Variables sent with each call in conversation_initiation_client_data.dynamic_variables. */
 export function dynamicVariables(call: Call, profile: Profile | null, opts: { resumeSummary?: string } = {}) {
@@ -55,6 +64,7 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     share_fields: share,
     current_booking: call.agent_notes?.current_booking || 'none given',
     limits_text: limitsText(call.limits),
+    fallback_answers: fallbackText(profile),
     today: `${now.text}; in Lithuanian: ${now.weekdayLt}, ${now.date}`,
     resume_context: opts.resumeSummary
       ? `You are back on the call after ${name} spoke to the business directly. Do not start over and do not repeat what was already agreed. The call so far: ${opts.resumeSummary}`

@@ -38,6 +38,10 @@ export type Profile = {
   theme: string;
   show_original: boolean;
   default_max_fee_eur: number;
+  /** Answers the AI may use without asking, e.g. "any weekday after 15:00". */
+  fallback_answers?: string[] | null;
+  /** 'own' = the user's verified number; 'local' = a local Lithuanian number (for users abroad). */
+  caller_id_mode?: 'own' | 'local' | null;
 };
 
 export type CallerId = {

@@ -37,7 +37,11 @@
     pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
-    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+    brief: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/>',
+    plane: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+    sim: '<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><rect x="8" y="11" width="8" height="7" rx="1"/>'
   };
   function ico(n, cls) { return '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (P[n] || '') + '</svg>'; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -112,6 +116,82 @@
 
   function firstName() { return ((S.profile && S.profile.display_name) || '').trim().split(/\s+/)[0] || 'there'; }
   function showOriginal() { return !S.profile || S.profile.show_original !== false; }
+  function localMode() { return !!(S.profile && S.profile.caller_id_mode === 'local'); }
+  function canCall() { return !!S.callerId || localMode(); }
+  function presets() { return ((S.profile && S.profile.fallback_answers) || []).filter(Boolean); }
+  function fromText() { return localMode() ? 'a local Lithuanian number' : S.callerId ? 'your number ' + pretty(S.callerId.phone_e164) : 'your own number'; }
+
+  // ---------------------------------------------------------------- dictation (speech to text, browser Web Speech API)
+  var SPEECH_LANG = { en: 'en-GB', lt: 'lt-LT', uk: 'uk-UA', ru: 'ru-RU', pl: 'pl-PL', be: 'be-BY', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pt: 'pt-PT', tr: 'tr-TR',
+    ar: 'ar-SA', hi: 'hi-IN', ur: 'ur-PK', bn: 'bn-IN', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', vi: 'vi-VN', fil: 'fil-PH', uz: 'uz-UZ', kk: 'kk-KZ', ka: 'ka-GE', az: 'az-AZ',
+    lv: 'lv-LV', et: 'et-EE', yo: 'yo-NG', ig: 'ig-NG', ha: 'ha-NG' };
+  var Dict = { rec: null, btn: null, field: null };
+  function micBtn(target, cls) {
+    return '<button type="button" class="mic-btn ' + (cls || '') + '" data-act="mic" data-target="' + target + '" title="Speak instead of typing" aria-label="Speak instead of typing">' + ico('mic', 'sm') + '</button>';
+  }
+  function stopDictation() {
+    if (Dict.rec) { try { Dict.rec.stop(); } catch (e) { /* already stopped */ } }
+    if (Dict.btn) Dict.btn.classList.remove('rec');
+    Dict.rec = null; Dict.btn = null; Dict.field = null;
+  }
+  function startDictation(btn) {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('Speaking needs Chrome, Edge or Safari. You can type instead.');
+    if (Dict.btn === btn) return stopDictation();
+    stopDictation();
+    var form = btn.closest('form');
+    var field = form && form.querySelector(btn.dataset.target);
+    if (!field) return;
+    var rec = new SR();
+    rec.lang = SPEECH_LANG[(S.profile && S.profile.app_language) || 'en'] || 'en-GB';
+    rec.interimResults = true; rec.continuous = true;
+    var base = field.value ? field.value.replace(/\s+$/, '') + ' ' : '';
+    rec.onresult = function (e) {
+      var text = '';
+      for (var i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+      field.value = base + text.replace(/^\s+/, '');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    rec.onerror = function (e) {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Allow the microphone to speak your request.');
+      else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('Could not hear that. Try again or type.');
+      stopDictation();
+    };
+    rec.onend = function () { if (Dict.rec === rec) stopDictation(); };
+    Dict.rec = rec; Dict.btn = btn; Dict.field = field;
+    btn.classList.add('rec');
+    field.focus();
+    try { rec.start(); } catch (e) { stopDictation(); }
+  }
+
+  // ---------------------------------------------------------------- notifications (the clinic asked something while you were away)
+  var notified = {};
+  function notify(callId, title, body) {
+    if (notified[callId]) return;
+    notified[callId] = true;
+    try {
+      if (window.Notification && Notification.permission === 'granted') {
+        var n = new Notification(title, { body: body, icon: 'logo.svg', tag: 'dialess-' + callId });
+        n.onclick = function () { window.focus(); go('call/' + callId); n.close(); };
+      }
+    } catch (e) { /* some browsers only allow notifications from a service worker */ }
+    var old = $('.notif'); if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'notif'; el.setAttribute('role', 'alert');
+    el.innerHTML = '<div class="badge-ic warn sm">' + ico('bell') + '</div><div class="grow"><b>' + esc(title) + '</b><div class="small">' + esc(body) + '</div></div>' +
+      '<button class="btn primary small" data-act="notif-open" data-id="' + esc(callId) + '">Answer</button><button class="icon-btn ghost" data-act="notif-close" aria-label="Dismiss">' + ico('x', 'sm') + '</button>';
+    document.body.appendChild(el);
+  }
+  function askNotifyPermission() {
+    try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* not supported */ }
+  }
+  // The question the business asked that you did not answer during the call, if any.
+  function pendingQuestion(b) {
+    if (!b || !b.result || b.result.outcome !== 'needs_ok') return null;
+    return b.events.filter(function (e) {
+      return e.kind === 'question' && e.meta && (e.meta.status === 'expired' || /don.?t know|call (them )?back|not now/i.test(e.meta.answer || ''));
+    }).pop() || null;
+  }
 
   // ---------------------------------------------------------------- theme
   function resolveTheme(t) { return t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
@@ -161,7 +241,7 @@
   function parseRoute() {
     var p = location.hash.replace(/^#\/?/, '').split('/');
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
-    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome') return { name: p[0] };
+    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business') return { name: p[0] };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : 'language' };
     return { name: 'home' };
   }
@@ -192,6 +272,7 @@
 
   async function onRoute() {
     stopTimers();
+    stopDictation();
     closeModal();
     S.route = parseRoute();
     S.view = null; S.edit = null; S.pick = null;
@@ -208,6 +289,7 @@
     if (S.route.name === 'home') return renderHome();
     if (S.route.name === 'history') return renderHistory();
     if (S.route.name === 'settings') return renderSettings();
+    if (S.route.name === 'business') return renderBusiness();
     if (S.route.name === 'call') return openCall(S.route.id);
   }
 
@@ -242,7 +324,7 @@
       '<div class="wordmark"><span class="mark"></span>Dialess</div>' +
       '<h1>Type what you need.<br>An AI makes the call.</h1>' +
       '<p>Dialess phones clinics, salons and offices in Lithuania for you, in Lithuanian, and tells you what was agreed.</p>' +
-      '<ul><li>' + ico('check') + 'Says it is an AI in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
+      '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
       '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
       '<div class="foot">You watch the call live, in your language.</div></section>' +
       '<section class="auth"><div class="auth-box">' + form + '</div></section></div>';
@@ -265,6 +347,7 @@
         '<p class="sub" style="margin:8px 0 18px">So the business sees a number it can call back. We just need to check the number is yours.</p>' +
         '<div id="verify">' + verifyForm() + '</div>' +
         '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>Your number is only used as caller ID for calls you confirm. Nothing is ever dialled without your click on <b>Confirm</b>.</div></div>' +
+        '<button class="option" style="margin-top:12px" data-act="use-local"><div class="badge-ic info sm">' + ico('sim') + '</div><div class="grow"><b>Abroad, or no Lithuanian number?</b><div class="small">Call from a local Lithuanian number instead. Callbacks are forwarded to you.</div></div>' + ico('chev', 'chev') + '</button>' +
         '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="verify-skip">I\'ll do this later</a></p>';
     }
     $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + html + '</div></div>';
@@ -304,8 +387,9 @@
       '<div class="side-scroll">' + (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
       '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
       '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
+      '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>' +
       '<a class="side-item" href="#/settings" style="margin-top:4px"><span class="avatar sm round">' + esc(initials(name)) + '</span><span class="grow"><b>' + esc(name) + '</b>' +
-      '<span class="small">' + (S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'Number not verified') + '</span></span></a></div>';
+      '<span class="small">' + (localMode() ? 'Local Lithuanian number' : S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'Number not verified') + '</span></span></a></div>';
   }
 
   // ---------------------------------------------------------------- home
@@ -318,10 +402,10 @@
       '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools"><label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number to call, +370…" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
       '<label class="numfield" title="Who is it? (optional)">' + ico('users', 'sm') + '<input name="business" maxlength="120" placeholder="Who is it? (optional)" value="' + (demo ? 'Baltic Smile Dental' : '') + '"></label>' +
-      '<span class="grow"></span><button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div></form>' +
+      '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div></form>' +
       '<div class="examples">' + EXAMPLES.map(function (x, i) { return '<button class="chip soft" data-act="example" data-i="' + i + '">' + esc(x.split('.')[0]) + '</button>'; }).join('') + '</div>' +
-      (S.callerId ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
-      '<div class="promises"><span>' + ico('shield', 'sm') + 'Says it\'s an AI first</span><span>' + ico('check', 'sm') + 'Only agrees inside your limits</span><span>' + ico('lock', 'sm') + 'Audio is never recorded</span></div></div>';
+      (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
+      '<div class="promises"><span>' + ico('shield', 'sm') + 'Says it\'s an AI and the call is transcribed</span><span>' + ico('check', 'sm') + 'Only agrees inside your limits</span><span>' + ico('lock', 'sm') + 'Audio is never recorded</span></div></div>';
     var ta = $('textarea[name=text]');
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
     ta.addEventListener('input', function () { S.draftText = ta.value; });
@@ -356,6 +440,10 @@
       v.mounted = mountKey; v.rendered = {}; v.footKey = null; v.sideKey = null;
       mountCall(b, mountKey);
       if (!first) refreshList(); else renderSide();
+    }
+    if (phase === 'result' && v.phase && v.phase !== 'result') {
+      var pq = pendingQuestion(b);
+      if (pq) notify(b.call.id, (b.call.business_name || 'The business') + ' asked you a question', '“' + pq.text_user_lang + '” Answer it and I\'ll call them back.');
     }
     v.phase = phase;
     if (mountKey === 'live' || mountKey === 'writing') updateLive(b);
@@ -420,7 +508,10 @@
       '<div class="kv">' + ico('spark') + '<div><div class="k">Goal</div>' + goal + '</div></div>' +
       '<div class="kv">' + ico('user') + '<div><div class="k">I can share</div><div class="v">' + share + '</div></div></div>' +
       '<div class="kv">' + ico('globe') + '<div><div class="k">Call language</div><div class="v">Lietuvių <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span></div></div></div>' +
-      '<div class="kv">' + ico('phone') + '<div><div class="k">Calls from</div><div class="v">' + (S.callerId
+      (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
+      '<div class="kv">' + ico(localMode() ? 'sim' : 'phone') + '<div><div class="k">Calls from</div><div class="v">' + (localMode()
+        ? 'A local Lithuanian number <span class="pill info" style="margin-left:4px">' + ico('globe', 'sm') + 'You\'re abroad</span><div class="small">Callbacks to it are forwarded to you.</div>'
+        : S.callerId
         ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
         : 'Your own number <span class="pill warn" style="margin-left:4px">Not verified yet</span>') + '</div></div></div></div>' +
       (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
@@ -428,8 +519,8 @@
       '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
       '<div class="card" style="padding:10px">' + limitsRows(c, true) + '</div>' +
       '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
-      '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>I\'ll say <b>I\'m an AI calling for you</b> in my first sentence. I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
-      (S.callerId
+      '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
+      (canCall()
         ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>'
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
       '</div></div></div>';
@@ -458,10 +549,11 @@
     return '<div class="calling"><div class="ring"><span></span><span></span><div class="ring-av">' + esc(initials(c.business_name || c.to_e164)) + '</div></div>' +
       '<div class="small" style="margin-top:30px;font-weight:700">' + (c.status === 'ringing' ? 'Ringing…' : 'Calling…') + '</div>' +
       '<div class="h1" style="margin-top:6px;font-size:32px">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="sub" style="margin-top:6px">' + esc(pretty(c.to_e164)) + '</div>' +
-      (S.callerId ? '<div class="chip soft" style="margin-top:14px;font-size:13px">' + ico('phone', 'sm') + 'From your number ' + esc(pretty(S.callerId.phone_e164)) + '</div>' : '') +
+      (canCall() ? '<div class="chip soft" style="margin-top:14px;font-size:13px">' + ico(localMode() ? 'sim' : 'phone', 'sm') + 'From ' + esc(fromText()) + '</div>' : '') +
       '<div class="card" style="margin-top:30px;text-align:left;width:100%;max-width:460px"><div class="h3" style="margin-bottom:8px">My first sentence</div>' +
-      '<p style="font-weight:600">"Good afternoon! I\'m an AI assistant calling on behalf of ' + esc(name) + '."</p>' +
-      '<p class="small" style="font-style:italic;margin-top:6px">Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + esc(gen) + ' vardu.</p></div>' +
+      '<p style="font-weight:600">"Good afternoon! I\'m an AI assistant calling on behalf of ' + esc(name) + '. The call is transcribed to text for them, audio is not recorded."</p>' +
+      '<p class="small" style="font-style:italic;margin-top:6px">Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + esc(gen) + ' vardu. Pokalbis užrašomas tekstu, garsas neįrašomas.</p>' +
+      '<div class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' AI disclosure and GDPR notice, every call</div></div>' +
       '<button class="btn danger" style="margin-top:28px" data-act="end">' + ico('phone-off') + 'Cancel</button></div>';
   }
 
@@ -482,6 +574,8 @@
     if (e.kind === 'hint') return '<div class="msg you hint"><div><div class="who">Your hint ' + t + '</div><div class="bubble">' + esc(text) + '</div></div></div>';
     if (e.kind === 'takeover') return '<div class="sysline">' + ico('hand', 'sm') + esc(text) + '</div>';
     var m = e.meta || {};
+    if (m.type === 'preset') return '<div class="sysline shield">' + ico('msg', 'sm') + esc(text) + '</div>';
+    if (m.type === 'offline') return '<div class="sysline warn">' + ico('bell', 'sm') + esc(text) + '</div>';
     if (m.type === 'limit_check') return '<div class="sysline' + (m.verdict === 'allowed' ? '' : ' warn') + '">' + ico(m.verdict === 'allowed' ? 'check' : 'alert', 'sm') + esc(text) + '</div>';
     return '<div class="sysline">' + ico(m.type === 'ended' || m.type === 'user_end' ? 'phone-off' : 'lock', 'sm') + esc(text) + '</div>';
   }
@@ -523,6 +617,7 @@
     if (mode !== v.footKey) {
       v.footKey = mode;
       var foot = $('#foot');
+      stopDictation();
       if (ended) {
         foot.innerHTML = '<div class="row" style="justify-content:center;padding:10px 0;font-weight:600"><span class="spinner"></span>The call has ended. Writing the result…</div>';
       } else if (c.speaking === 'user') {
@@ -533,12 +628,14 @@
       } else if (q) {
         var opts = (q.meta.options || []).map(function (o) { return '<button class="chip" data-act="answer" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('');
         foot.innerHTML = '<div class="ask"><div class="row"><span class="pill info">' + ico('help', 'sm') + 'I need your answer</span><span class="grow"></span>' +
-          '<span class="small">' + ico('clock', 'sm') + ' Waiting <span id="waiting" data-at="' + esc(q.meta.asked_at || q.at) + '">0:00</span></span></div>' +
+          '<span class="small">' + ico('clock', 'sm') + ' <span id="waiting" data-at="' + esc(q.meta.asked_at || q.at) + '" data-limit="' + esc(q.meta.timeout_s || 30) + '">0:30</span> left</span></div>' +
           '<div class="q">' + esc(q.text_user_lang) + '</div><div class="chips">' + opts + '</div>' +
-          '<form class="hintbar" data-form="answer"><input name="a" maxlength="300" placeholder="Or type your answer…" autocomplete="off"><button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form></div>';
+          '<form class="hintbar" data-form="answer"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form>' +
+          '<div class="row small" style="margin-top:10px;gap:8px">' + ico('bell', 'sm') + '<span class="grow">Busy? If you don\'t answer, I tell them I\'ll call back, and you answer later.</span>' +
+          '<button class="link small" data-act="answer" data-a="Not now, call them back later">Not now, call back later</button></div></div>';
         var inp = $('input[name=a]', foot); if (inp) inp.focus();
       } else {
-        foot.innerHTML = '<form class="hintbar" data-form="hint"><input name="h" maxlength="300" placeholder="Type a hint for the AI, e.g. ‘ask for Dr Petrauskas’" autocomplete="off"><button class="send sm" aria-label="Send hint">' + ico('send', 'sm') + '</button></form>';
+        foot.innerHTML = '<form class="hintbar" data-form="hint"><input name="h" maxlength="300" placeholder="Type or say a hint for the AI, e.g. ‘ask for Dr Petrauskas’" autocomplete="off">' + micBtn('input[name=h]') + '<button class="send sm" aria-label="Send hint">' + ico('send', 'sm') + '</button></form>';
       }
       box.scrollTop = box.scrollHeight;
     }
@@ -550,7 +647,8 @@
       if (pillEl && ended) { pillEl.className = 'pill info'; pillEl.textContent = 'Ended'; }
       $('#lside').innerHTML = '<div class="side-info"><div class="h3" style="margin-bottom:8px">Goal</div><div style="font-weight:600">' + esc(c.goal) + '</div></div>' +
         '<div class="side-info"><div class="h3" style="margin-bottom:8px">Your limits</div>' + limitsRows(c, false) + '</div>' +
-        '<div class="side-info notice info">' + ico('lock') + '<div>Audio is not recorded. Only this text is kept.</div></div>' +
+        (presets().length ? '<div class="side-info"><div class="h3" style="margin-bottom:8px">Ready answers</div>' + presets().map(function (a) { return '<div class="limit">' + ico('msg') + '<div>' + esc(a) + '</div></div>'; }).join('') + '</div>' : '') +
+        '<div class="side-info notice info">' + ico('lock') + '<div>Audio is not recorded. Only this text is kept, and the business was told so.</div></div>' +
         (ended ? '' : '<div class="live-ctl">' + (c.speaking === 'user' ? '' : '<button class="btn secondary block" data-act="takeover">' + ico('mic') + 'Take over by voice</button>') +
           '<button class="btn danger block" data-act="end">' + ico('phone-off') + 'End call</button></div>');
     }
@@ -565,7 +663,7 @@
       t.textContent = mmss((end - new Date(c.started_at).getTime()) / 1000);
     }
     var w = $('#waiting');
-    if (w) w.textContent = mmss((Date.now() - new Date(w.getAttribute('data-at')).getTime()) / 1000);
+    if (w) w.textContent = mmss(Math.max(0, (+w.getAttribute('data-limit') || 30) - (Date.now() - new Date(w.getAttribute('data-at')).getTime()) / 1000));
   }
 
   // ---------------------------------------------------------------- take over by voice (Twilio Voice SDK)
@@ -625,6 +723,20 @@
         (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
         ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
         '<a class="btn primary big block" style="margin-top:18px" href="#/">Done</a>';
+    } else if (r.outcome === 'needs_ok' && pendingQuestion(b)) {
+      var pq = pendingQuestion(b);
+      var held = (r.offers || []).filter(function (o) { return o.within_limits; })[0];
+      left = '<div class="hero"><div class="badge-ic warn">' + ico('bell') + '</div><span class="pill warn">Waiting for your answer</span>' +
+        '<div class="h2">' + esc(r.headline || 'They asked something only you can answer') + '</div><div class="sub">You were away, so I said "I\'ll check and call you back". Nothing is lost.</div></div>' +
+        (held || r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>' + (held ? '<b>' + esc(String(held.label || '').split(' · ').slice(0, 2).join(' · ')) + '</b> is held for you' : 'They hold the offer') +
+          (r.hold_until ? ' <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>' : '') + '.</div></div>' : '') +
+        '<div class="card" style="margin-top:16px"><div class="h3" style="margin-bottom:8px">' + esc(c.business_name || 'They') + ' asked</div>' +
+        '<div class="q" style="font-size:19px;font-weight:700">' + esc(pq.text_user_lang) + '</div>' + (showOriginal() && pq.text_original ? '<div class="small" style="font-style:italic;margin-top:4px">' + esc(pq.text_original) + '</div>' : '') +
+        '<div class="chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' + (pq.meta.options || []).filter(function (o) { return !/don.?t know/i.test(o); }).map(function (o) {
+          return '<button class="chip" style="box-shadow:0 0 0 1px var(--line);font-weight:600" data-act="pq-answer" data-a="' + esc(o) + '">' + esc(o) + '</button>';
+        }).join('') + '</div>' +
+        '<form data-form="pq-answer" class="hintbar" style="margin-top:14px"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Answer and call back">' + ico('send', 'sm') + '</button></form></div>' +
+        '<p class="small center" style="margin-top:12px">' + ico('phone', 'sm') + ' When you answer, I call them back right away with your answer and finish the booking.</p>';
     } else if (r.outcome === 'needs_ok') {
       var offs = r.offers || [];
       left = '<div class="hero"><div class="badge-ic warn">' + ico('clock') + '</div><span class="pill warn">' + esc(r.status_line || 'Needs your OK') + '</span>' +
@@ -637,7 +749,7 @@
           return '<button class="option' + (S.pick === o.offer_id ? ' sel' : '') + '" data-act="pick" data-id="' + esc(o.offer_id) + '"><span class="radio"></span><div class="grow"><b>' + esc(parts[0]) + '</b>' +
             (parts.length > 1 ? '<div class="small">' + esc(parts.slice(1).join(' · ')) + '</div>' : '') + '</div>' + tag + '</button>';
         }).join('') +
-        '<form data-form="callback-text" class="hintbar" style="margin-top:14px"><input name="choice" maxlength="300" placeholder="Something else? e.g. ‘any day next week after 15:00’" autocomplete="off"><button class="send sm" aria-label="Call back with this">' + ico('send', 'sm') + '</button></form>' +
+        '<form data-form="callback-text" class="hintbar" style="margin-top:14px"><input name="choice" maxlength="300" placeholder="Something else? e.g. ‘any day next week after 15:00’" autocomplete="off">' + micBtn('input[name=choice]') + '<button class="send sm" aria-label="Call back with this">' + ico('send', 'sm') + '</button></form>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="callback-pick"' + (S.pick ? '' : ' disabled') + '>' + ico('phone') + 'Call back and book it</button>' +
         '<p class="small center" style="margin-top:10px">Same number, same limits, plus your choice. Or <a class="link" href="#/">leave things as they are</a>.</p>';
     } else if (r.outcome === 'unsure') {
@@ -688,8 +800,17 @@
     $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
       '<div class="card row" style="margin-top:22px"><div class="avatar round">' + esc(initials(p.display_name || 'You')) + '</div>' +
       '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
-      '<div class="card row">' + ico('phone') + '<div class="grow"><b>' + (S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'No number yet') + '</b><div class="small">Businesses see this number when the AI calls.</div></div>' +
-      (S.callerId ? '<span class="pill ok">' + ico('check', 'sm') + 'Caller ID verified</span>' : '') + '<a class="btn secondary small" href="#/setup/number">' + (S.callerId ? 'Change' : 'Verify') + '</a></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Calls come from</div>' +
+      '<div class="seg" style="max-width:460px"><button class="' + (localMode() ? '' : 'on') + '" data-act="caller-mode" data-m="own">' + ico('phone', 'sm') + 'My own number</button>' +
+      '<button class="' + (localMode() ? 'on' : '') + '" data-act="caller-mode" data-m="local">' + ico('sim', 'sm') + 'Local Lithuanian number</button></div>' +
+      (localMode()
+        ? '<div class="card row" style="margin-top:12px">' + ico('globe') + '<div class="grow"><b>A Dialess number in Lithuania (+370)</b><div class="small">For when you\'re abroad or your SIM isn\'t Lithuanian. Businesses see a local number and pick up more often. If they call it back, it is forwarded to you.</div></div><span class="pill info">eSIM-style</span></div>'
+        : '<div class="card row" style="margin-top:12px">' + ico('phone') + '<div class="grow"><b>' + (S.callerId ? esc(pretty(S.callerId.phone_e164)) : 'No number yet') + '</b><div class="small">Businesses see this number when the AI calls.</div></div>' +
+          (S.callerId ? '<span class="pill ok">' + ico('check', 'sm') + 'Caller ID verified</span>' : '') + '<a class="btn secondary small" href="#/setup/number">' + (S.callerId ? 'Change' : 'Verify') + '</a></div>') +
+      '<div class="h3" style="margin:24px 0 10px 4px">Ready answers · the AI uses these without asking you</div><div class="list">' +
+      presets().map(function (a, i) { return '<div class="item">' + ico('msg') + '<div class="grow">' + esc(a) + '</div><button class="icon-btn ghost" data-act="preset-del" data-i="' + i + '" aria-label="Remove">' + ico('x', 'sm') + '</button></div>'; }).join('') +
+      '<form class="item" data-form="preset-add">' + ico('plus') + '<input class="inp grow" name="a" maxlength="200" placeholder="e.g. Any weekday after 15:00" aria-label="New ready answer">' + micBtn('input[name=a]') + '<button class="btn secondary small">Add</button></form></div>' +
+      '<p class="small" style="margin:8px 4px 0">If they ask something these don\'t cover and you don\'t answer in time, I say "I\'ll check and call you back" and you get a notification.</p>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
@@ -701,9 +822,36 @@
       '<input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + (Number(p.default_max_fee_eur) || 0) + '" aria-label="Max extra cost in euros"><button class="btn secondary small">Save</button></form></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Privacy and safety</div><div class="list">' +
       '<div class="item">' + ico('shield') + '<div class="grow">AI says it\'s an AI first<div class="small">Always on.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+      '<div class="item">' + ico('msg') + '<div class="grow">Tells the business the call is transcribed<div class="small">Always on. Required by GDPR, since you get a written transcript.</div></div>' + ico('lock', 'sm chev') + '</div>' +
       '<div class="item">' + ico('lock') + '<div class="grow">Keep call audio<div class="small">Never. Only text is kept.</div></div>' + ico('lock', 'sm chev') + '</div>' +
       '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Other ways to ask</div><div class="list">' +
+      '<button class="item" data-act="telegram">' + ico('plane') + '<div class="grow">Telegram<div class="small">Send your request to the Dialess bot and confirm with one tap</div></div><span class="pill info">Soon</span></button>' +
+      '<a class="item" href="#/business">' + ico('brief') + '<div class="grow">Dialess for business<div class="small">For relocation agencies, HR teams and universities</div></div>' + ico('chev', 'sm chev') + '</a></div>' +
       '<button class="btn secondary" style="margin-top:24px" data-act="signout">' + ico('out', 'sm') + 'Sign out</button></div>';
+  }
+
+  function renderBusiness() {
+    var who = [['users', 'Relocation agencies', 'Your clients arrive without Lithuanian. Dialess makes their first calls: doctor, landlord, migration office.'],
+      ['brief', 'HR teams with international staff', 'Give every foreign hire calls in Lithuanian from day one, without tying up your office team.'],
+      ['globe', 'Universities and student offices', 'Exchange students book clinics, dorm repairs and appointments themselves.']];
+    var what = [['users', 'Team seats', 'One account, a seat per employee or client, usage on one invoice.'],
+      ['shield', 'Same safety rules', 'AI disclosure and transcription notice on every call. No card or ID numbers, ever.'],
+      ['history', 'Shared results', 'Your coordinators see what was agreed, with the transcript, when the client allows it.'],
+      ['sim', 'Local numbers', 'Calls from a Lithuanian number, even for people who just landed.']];
+    $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Dialess for business</div></div>' +
+      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Phone calls in Lithuanian,<br>for everyone you look after.</div>' +
+      '<p class="sub" style="max-width:560px">Your people type what they need in their own language. Dialess makes the call, only agrees inside their limits, and shows them the result.</p></div>' +
+      '<div class="h3" style="margin:26px 0 10px 4px">Who it\'s for</div><div class="biz-grid">' + who.map(function (x) {
+        return '<div class="card"><div class="badge-ic info sm">' + ico(x[0]) + '</div><b style="display:block;margin-top:10px">' + esc(x[1]) + '</b><p class="small" style="margin-top:6px">' + esc(x[2]) + '</p></div>';
+      }).join('') + '</div>' +
+      '<div class="h3" style="margin:26px 0 10px 4px">What you get</div><div class="list">' + what.map(function (x) {
+        return '<div class="item">' + ico(x[0]) + '<div class="grow"><b>' + esc(x[1]) + '</b><div class="small">' + esc(x[2]) + '</div></div></div>';
+      }).join('') + '</div>' +
+      '<div class="card" style="margin-top:22px"><div class="h3" style="margin-bottom:10px">Talk to us</div><form data-form="biz" class="stack">' +
+      '<label class="field"><span>Company</span><input name="company" maxlength="120" placeholder="Your company" required></label>' +
+      '<label class="field"><span>How many people would use it?</span><input name="size" maxlength="40" placeholder="e.g. 40 new hires a year"></label>' +
+      '<button class="btn primary">Request a pilot</button></form></div></div>';
   }
 
   // ---------------------------------------------------------------- actions (clicks)
@@ -723,6 +871,31 @@
       await busy(el, async function () { S.profile = (await Api.updateProfile({ app_language: sel ? sel.dataset.code : 'en' })) || S.profile; });
       go(S.callerId ? '' : 'setup/number');
     },
+    mic: function (el) { startDictation(el); },
+    'notif-open': function (el) { var n = $('.notif'); if (n) n.remove(); go('call/' + el.dataset.id); },
+    'notif-close': function () { var n = $('.notif'); if (n) n.remove(); },
+    'pq-answer': function (el) { return answerLater(el, el.dataset.a); },
+    'use-local': async function (el) {
+      await busy(el, async function () { S.profile = (await Api.updateProfile({ caller_id_mode: 'local' })) || S.profile; });
+      toast('Calls will come from a local Lithuanian number');
+      var next = S.afterVerify; S.afterVerify = null;
+      if (next) location.hash = next; else go('');
+    },
+    'caller-mode': async function (el) {
+      S.profile = (await Api.updateProfile({ caller_id_mode: el.dataset.m })) || S.profile;
+      renderSettings(); renderSide();
+    },
+    'preset-del': async function (el) {
+      var list = presets().slice(); list.splice(+el.dataset.i, 1);
+      S.profile = (await Api.updateProfile({ fallback_answers: list })) || S.profile;
+      renderSettings();
+    },
+    telegram: function () {
+      modal('<div class="h2">Dialess on Telegram</div><p class="sub" style="margin:8px 0 16px">Coming soon. Send the bot what you need, in any language, and confirm the call card with one tap.</p>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><div class="msg you" style="margin:0 0 10px auto"><div><div class="bubble">Move my dentist visit to Friday afternoon, no extra fees</div></div></div>' +
+        '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble">Baltic Smile Dental · Friday 13:00–17:00 · no fees. Call now?<div class="btn-row" style="margin-top:8px"><span class="chip soft">Confirm and call</span><span class="chip soft">Edit</span></div></div></div></div></div>' +
+        '<button class="btn primary block" style="margin-top:16px" data-close>OK</button>');
+    },
     'verify-skip': function () { var next = S.afterVerify; S.afterVerify = null; if (next) location.hash = next; else go(''); },
     'verify-again': function () { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); },
     'verify-first': function () { S.afterVerify = location.hash; go('setup/number'); },
@@ -737,6 +910,7 @@
     },
     'limit-anytime': function () { return patch({ limits: { time_windows: [] } }); },
     confirm: function (el) {
+      askNotifyPermission();
       return busy(el, async function () {
         await Api.confirm(S.view.id);
         await refreshCall();
@@ -834,6 +1008,19 @@
     await refreshList();
     go('call/' + d.call.id);
   }
+  async function answerLater(el, text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    var b = cur(), pq = pendingQuestion(b);
+    var held = (b.result.offers || []).filter(function (o) { return o.within_limits; })[0];
+    var choice = 'They asked: "' + (pq ? pq.text_user_lang : '') + '". My answer: ' + text + '.' + (held ? ' Then book ' + held.label + '.' : '');
+    var n = $('.notif'); if (n) n.remove();
+    return busy(el, async function () {
+      var c = await Api.callback(S.view.id, { choice: choice.slice(0, 300), answer: text });
+      toast('Calling them back with your answer');
+      await refreshList(); go('call/' + c.id);
+    });
+  }
   async function sendAnswer(text) {
     text = String(text || '').trim();
     if (!text) return;
@@ -867,6 +1054,7 @@
       }, 2000);
     },
     draft: async function (f) {
+      stopDictation();
       var btn = $('.send', f);
       if (btn.disabled) return;
       var old = btn.innerHTML;
@@ -886,7 +1074,18 @@
       var text = f.h.value.trim();
       if (!text) return;
       f.h.value = '';
+      stopDictation();
       await Api.hint(S.view.id, text);
+    },
+    'pq-answer': function (f) { return answerLater($('button.send', f), f.a.value); },
+    'preset-add': async function (f) {
+      var a = f.a.value.trim();
+      if (!a) return;
+      S.profile = (await Api.updateProfile({ fallback_answers: presets().concat([a]).slice(0, 10) })) || S.profile;
+      renderSettings(); toast('Ready answer added');
+    },
+    biz: function (f) {
+      f.innerHTML = '<div class="notice ok">' + ico('check') + '<div>Thanks! We\'ll get back to you about a pilot for <b>' + esc(f.company.value.trim()) + '</b>.</div></div>';
     },
     'callback-text': async function (f) {
       var text = f.choice.value.trim();

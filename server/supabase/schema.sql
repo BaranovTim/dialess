@@ -20,8 +20,13 @@ create table if not exists public.profiles (
   theme               text not null default 'light' check (theme in ('light', 'dark', 'system')),
   show_original       boolean not null default true,   -- show the Lithuanian line under each translation
   default_max_fee_eur numeric(8, 2) not null default 0 check (default_max_fee_eur >= 0),
+  fallback_answers    text[] not null default '{}',     -- answers the AI may use without asking
+  caller_id_mode      text not null default 'own' check (caller_id_mode in ('own', 'local')),
   created_at          timestamptz not null default now()
 );
+-- for databases created before these columns existed
+alter table public.profiles add column if not exists fallback_answers text[] not null default '{}';
+alter table public.profiles add column if not exists caller_id_mode text not null default 'own';
 
 -- ---------------------------------------------------------------------------
 -- caller_ids: the user's own number, verified with Twilio (screen 02)

@@ -75,7 +75,7 @@ export async function simulateCall(start: Call) {
     const hhmm = new Date().toLocaleTimeString('en-GB', { timeZone: config.timezone, hour: '2-digit', minute: '2-digit' });
     await addEvent({ ...start, started_at: startedAt }, { kind: 'system', text_user_lang: `Call started ${hhmm} · audio is not recorded`, meta: { type: 'started' } });
 
-    await say('ai', `Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ${genitive} vardu. Norėčiau perkelti jos vizitą.`, `Good afternoon! I'm an AI assistant calling on behalf of ${name}. I'd like to move her appointment.`);
+    await say('ai', `Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ${genitive} vardu. Pokalbis užrašomas tekstu, garsas neįrašomas. Norėčiau perkelti jos vizitą.`, `Good afternoon! I'm an AI assistant calling on behalf of ${name}. The call is transcribed to text for her, audio is not recorded. I'd like to move her appointment.`);
     await say('business', 'Laba diena. Gerai, kada vizitas?', 'Hello. Okay, when is the appointment?');
     await say('ai', 'Trečiadienį, lapkričio 18 d., 10 val. Ar galėtume perkelti į penktadienį po pietų?', 'Wednesday 18 November at 10:00. Could we move it to Friday afternoon?');
     await say('business', 'Koks jos asmens kodas?', 'What is her personal code?', 900);

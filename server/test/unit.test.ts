@@ -186,6 +186,7 @@ test('router matches params', () => {
 
 test('agent: fixed AI disclosure, tools take call_id from a variable', () => {
   assert.match(FIRST_MESSAGE, /dirbtinio intelekto asistentas/);
+  assert.match(FIRST_MESSAGE, /užrašomas tekstu/); // GDPR: the business hears that a transcript is kept
   const tools = toolDefinitions('https://srv');
   assert.deepEqual(tools.map((t) => t.tool_config.name), ['check_offer', 'ask_user', 'log_safety']);
   for (const t of tools) {
@@ -197,6 +198,10 @@ test('agent: fixed AI disclosure, tools take call_id from a variable', () => {
     { display_name: 'Amara Okafor' } as any,
   );
   assert.equal(vars.user_name_genitive, 'Amaros Okafor');
+  assert.equal(vars.fallback_answers, 'none');
+  const withPresets = dynamicVariables({ id: 'c2', limits, agent_notes: {}, user_language: 'en', goal: 'g', to_e164: '+37052123456' } as any,
+    { display_name: 'Amara', fallback_answers: ['Any weekday after 15:00', ' '] } as any);
+  assert.equal(withPresets.fallback_answers, '"Any weekday after 15:00"');
   assert.equal(vars.secret__tool_token, toolToken('c1'));
   // every {{variable}} used by the agent is provided (ElevenLabs rejects calls with missing ones)
   const used = [...(FIRST_MESSAGE + AGENT_PROMPT).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]!);

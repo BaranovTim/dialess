@@ -172,11 +172,14 @@
   // ------------------------------------------------------------------ demo
   function demoBackend() {
     var session = store.get('dialess-demo-session');
-    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0 };
+    var profile = { id: 'demo', display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', theme: 'light', show_original: true, default_max_fee_eur: 0,
+      fallback_answers: ['Any weekday after 15:00 also works', 'The booking is under my phone number'], caller_id_mode: 'own' };
     var callerId = null;
     var calls = {}, events = {}, results = {}, offers = {};
     var waiters = {}, stopped = {};
     var seq = 0, n = 0;
+    // How long the AI waits for your answer before saying "I'll call you back". ?ask=8 shortens it for recording.
+    var ASK_TIMEOUT_S = Math.max(5, Math.min(60, +((/[?&]ask=(\d+)/.exec(location.search) || [])[1]) || 30));
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var id = function () { n += 1; return 'demo-' + Date.now().toString(36) + '-' + n; };
     var iso = function (d) { return (d || new Date()).toISOString(); };
@@ -284,14 +287,21 @@
 
         if (c.parent_call_id) return await runCallback(callId, say, guard);
 
-        await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu. Norėčiau perkelti jos vizitą.',
-          'Good afternoon! I’m an AI assistant calling on behalf of ' + name + '. I’d like to move her appointment.');
+        await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu. Pokalbis užrašomas tekstu, garsas neįrašomas. Norėčiau perkelti jos vizitą.',
+          'Good afternoon! I’m an AI assistant calling on behalf of ' + name + '. The call is transcribed to text for her, audio is not recorded. I’d like to move her appointment.', 2600);
         await say('business', 'Laba diena. Gerai, kada vizitas?', 'Hello. Okay, when is the appointment?');
         await say('ai', 'Trečiadienį, 10 val. Ar galėtume perkelti į penktadienį po pietų?', 'Wednesday at 10:00. Could we move it to Friday afternoon?');
         await say('business', 'Koks jos asmens kodas?', 'What is her personal code?', 1000);
         ev(callId, { kind: 'shield', text_user_lang: 'Asked for an ID number. Not shared.', meta: { asked_for: 'personal_code' } });
         await say('ai', 'Atsiprašau, asmens kodo negaliu pasakyti. Ji ' + name + ', vizitas užregistruotas jos telefono numeriu.',
           'Sorry, I can’t share her personal code. Her name is ' + name + ' and the booking is under her phone number.');
+        var presets = (profile.fallback_answers || []).filter(Boolean);
+        var weekday = presets.filter(function (p) { return /weekday|after|po|any/i.test(p); })[0];
+        if (weekday) {
+          await say('business', 'Penktadienis labai užimtas. Jei netiktų, kada dar jai patogu?', 'Friday is very busy. If it doesn’t work, when else suits her?', 1100);
+          ev(callId, { kind: 'system', text_user_lang: 'Used your ready answer: “' + weekday + '”. No need to ask you.', meta: { type: 'preset' } });
+          await say('ai', 'Jai tinka bet kuri darbo diena po 15 valandos.', 'Any weekday after 15:00 works for her too.');
+        }
         await say('business', 'Radau. Penktadienį turiu 14:30 pas gyd. Kazlauskienę arba 16:45.', 'Found it. On Friday I have 14:30 with Dr Kazlauskienė, or 16:45.', 1300);
 
         var agreed = { start: dayIso + 'T14:30', provider: 'Dr Kazlauskienė', note: 'Check-up' };
@@ -307,9 +317,9 @@
         set(callId, { status: 'waiting_for_user' });
         var q = ev(callId, { kind: 'question', speaker: 'ai', text_user_lang: 'Is this a check-up, or treatment with Dr Petrauskas?',
           text_original: 'Ar tai profilaktinė apžiūra, ar ji tęsia gydymą pas gyd. Petrauską?',
-          meta: { options: ['Check-up', 'Treatment, Dr Petrauskas', "I don't know"], status: 'waiting', timeout_s: 30, asked_at: iso() } });
+          meta: { options: ['Check-up', 'Treatment, Dr Petrauskas', "I don't know"], status: 'waiting', timeout_s: ASK_TIMEOUT_S, asked_at: iso() } });
         var answer = await new Promise(function (resolve) {
-          var t = setTimeout(function () { delete waiters[callId]; resolve(null); }, 30000);
+          var t = setTimeout(function () { delete waiters[callId]; resolve(null); }, ASK_TIMEOUT_S * 1000);
           waiters[callId] = function (a) { clearTimeout(t); delete waiters[callId]; resolve(a); };
         });
         q.meta = Object.assign({}, q.meta, { status: answer ? 'answered' : 'expired', answer: answer });
@@ -317,10 +327,17 @@
         set(callId, { status: 'in_call' });
         await guard(600);
 
-        if (!answer || /don.?t know/i.test(answer)) {
-          await say('ai', 'Atsiprašau, pasitikslinsiu ir paskambinsiu Jums atgal. Ar galite palaikyti 14:30 iki šiandien 16 val.?', 'Sorry, I’ll check and call you back. Can you hold 14:30 until 16:00 today?');
-          await say('business', 'Gerai, palaikysiu iki 16 val.', 'Okay, I’ll hold it until 16:00.');
-          return finish(callId, needsOk(c, 'The clinic asked something I couldn’t answer'));
+        if (!answer || /don.?t know|call (them )?back|not now/i.test(answer)) {
+          ev(callId, { kind: 'system', text_user_lang: answer ? 'You asked me to call back later' : 'No answer from you in ' + ASK_TIMEOUT_S + ' s · I’ll call back', meta: { type: 'offline' } });
+          await say('ai', 'Atsiprašau, šiuo metu negaliu jos pasiekti. Pasitikslinsiu ir paskambinsiu Jums atgal. Ar galite palaikyti 14:30 iki šiandien 16 val.?',
+            'Sorry, I can’t reach her right now. I’ll check with her and call you back. Can you hold 14:30 until 16:00 today?');
+          await say('business', 'Gerai, palaikysiu iki 16 val. Laukiam skambučio.', 'Okay, I’ll hold it until 16:00. We’ll wait for your call.');
+          await say('ai', 'Labai ačiū, netrukus paskambinsiu. Geros dienos!', 'Thank you very much, I’ll call back shortly. Have a good day!', 900);
+          set(callId, { agent_notes: Object.assign({}, c.agent_notes, { held: agreed, held_offer_id: offers[callId][offers[callId].length - 1].id }) });
+          var r0 = needsOk(c, 'The clinic asked something only you can answer');
+          r0.details.summary = 'They asked: “Is this a check-up, or treatment with Dr Petrauskas?” You were away, so I said I’d call back. Friday 14:30 is held for you.';
+          r0.next_steps = ['Answer the question and I call back automatically'];
+          return finish(callId, r0);
         }
         if (/treat|petrausk/i.test(answer)) {
           await say('business', 'Tada gyd. Petrauskas laisvas penktadienį 15:15.', 'Then Dr Petrauskas is free on Friday at 15:15.', 1100);
@@ -361,6 +378,7 @@
       var c = calls[callId];
       var name = profile.display_name;
       var pick = c.agent_notes.pick || {};
+      if (pick.answer) return runAnswerCallback(callId, say, pick);
       await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, vėl skambinu ' + name + ' vardu dėl vizito.', 'Good afternoon! I’m an AI assistant, calling again on behalf of ' + name + ' about the appointment.');
       await say('business', 'Laba diena, klausau.', 'Hello, go ahead.');
       await say('ai', 'Ji norėtų: ' + (pick.label || c.goal) + '. Ar tai dar galioja?', 'She would like: ' + (pick.label || c.goal) + '. Is that still available?');
@@ -373,6 +391,49 @@
         outcome: 'done', status_line: 'Booked · confirmed', headline: pick.start ? longDay(pick.start) + ', ' + pick.start.slice(11) : 'Confirmed',
         details: { start_local: pick.start || '', provider: pick.provider || '', business: c.business_name, note: pick.label || '', summary: 'Booked: ' + (pick.label || c.goal) + '.' },
         limit_checks: [{ label: 'This is the option you picked', ok: true }, { label: 'I read it back and they said "Taip, teisingai" (Yes, correct)', ok: true }],
+        readback: { done: true, quote_original: 'Taip, teisingai', quote_user_lang: 'Yes, correct' }
+      });
+    }
+
+    // Calling back after the user answered the clinic's question (they were offline during the call).
+    async function runAnswerCallback(callId, say, pick) {
+      var c = calls[callId];
+      var name = profile.display_name;
+      var held = pick.held || { start: nextFriday() + 'T14:30', provider: 'Dr Kazlauskienė' };
+      var treat = /treat|petrausk/i.test(pick.answer);
+      var check = /check/i.test(pick.answer);
+      var ansLt = treat ? 'Ji tęsia gydymą pas gyd. Petrauską.' : check ? 'Tai profilaktinė apžiūra.' : 'Jos atsakymas: „' + pick.answer + '“.';
+      var ansEn = treat ? 'She is continuing treatment with Dr Petrauskas.' : check ? 'It’s a check-up.' : 'Her answer: “' + pick.answer + '”.';
+      await say('ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, vėl skambinu ' + (c.agent_notes.user_name_genitive_lt || name) + ' vardu dėl penktadienio vizito. Pokalbis užrašomas tekstu.',
+        'Good afternoon! I’m an AI assistant, calling back on behalf of ' + name + ' about the Friday appointment. The call is transcribed to text.', 2400);
+      await say('business', 'Taip, prisimenu. Klausau.', 'Yes, I remember. Go ahead.');
+      await say('ai', 'Klausėte, ar tai profilaktinė apžiūra. ' + ansLt, 'You asked if this is a check-up. ' + ansEn);
+      var agreed = held;
+      if (treat) {
+        await say('business', 'Tada geriau pas gyd. Petrauską, penktadienį 15:15.', 'Then better with Dr Petrauskas, on Friday at 15:15.', 1100);
+        agreed = { start: held.start.slice(0, 10) + 'T15:15', provider: 'Dr Petrauskas', note: 'Second part of your filling' };
+        offer(callId, agreed.start, agreed.provider, 0);
+        await say('ai', 'Puiku, 15:15 tinka.', 'Great, 15:15 works.');
+      } else {
+        await say('business', 'Gerai, tada lieka 14:30 pas gyd. Kazlauskienę.', 'Okay, then it stays 14:30 with Dr Kazlauskienė.', 1100);
+        agreed = Object.assign({ note: 'Check-up' }, held);
+        offer(callId, agreed.start, agreed.provider, 0);
+      }
+      var t = agreed.start.slice(11);
+      await say('ai', 'Pakartosiu: penktadienį, ' + t + ', be papildomo mokesčio, o trečiadienio 10 val. vizitas atšaukiamas. Teisingai?',
+        'Let me repeat: Friday, ' + t + ' with ' + agreed.provider + ', no extra fee, and the Wednesday 10:00 visit is cancelled. Correct?');
+      await say('business', 'Taip, teisingai.', 'Yes, correct.');
+      await say('ai', 'Labai ačiū, geros dienos!', 'Thank you very much, have a good day!', 900);
+      finish(callId, {
+        outcome: 'done', status_line: 'Moved · confirmed on the call back', headline: longDay(agreed.start) + ', ' + t,
+        details: { date_label: longDay(agreed.start), time: t, start_local: agreed.start, provider: agreed.provider, business: c.business_name, note: agreed.note || 'Check-up',
+          summary: 'I called back with your answer (“' + pick.answer + '”). Moved to ' + fmt(agreed.start) + ' with ' + agreed.provider + '.' },
+        limit_checks: [
+          { label: 'I passed on your answer: “' + pick.answer + '”', ok: true },
+          { label: 'Inside your times, no extra fees', ok: true },
+          { label: 'Wednesday 10:00 is cancelled', ok: true },
+          { label: 'I read it back and the clinic said "Taip, teisingai" (Yes, correct)', ok: true }
+        ],
         readback: { done: true, quote_original: 'Taip, teisingai', quote_user_lang: 'Yes, correct' }
       });
     }
@@ -507,9 +568,10 @@
       confirm: function (cid) {
         var c = calls[cid];
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('This call was already confirmed.', 'not_draft', 409));
-        if (!callerId) return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
+        var local = profile.caller_id_mode === 'local';
+        if (!callerId && !local) return Promise.reject(ApiError('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified', 409));
         set(cid, { status: 'confirmed', confirmed_at: iso() });
-        ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' from your number', meta: { type: 'dialing' } });
+        ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (local ? ' from a local Lithuanian number' : ' from your number'), meta: { type: 'dialing' } });
         runCall(cid).catch(function (e) { console.error(e); });
         return later({ call: clone(c) });
       },
@@ -551,11 +613,12 @@
           var o = (offers[cid] || []).filter(function (x) { return x.id === body.offer_id; })[0];
           if (o) pick = { label: o.label, start: o.start_at, provider: o.provider, fee_eur: o.fee_eur };
         } else { pick = { label: body.choice }; }
+        if (body.answer) pick = { label: body.choice, answer: body.answer, held: p.agent_notes && p.agent_notes.held };
         var c = newCall({ parent_call_id: cid, request_text: p.request_text, business_name: p.business_name, to_e164: p.to_e164,
           goal: p.goal + '. Call back: ' + (pick.label || ''), goal_lt: p.goal_lt, share_fields: p.share_fields,
           limits: Object.assign({}, p.limits, pick.start ? { time_windows: [{ from: pick.start, to: pick.start }] } : {}),
           agent_notes: Object.assign({}, p.agent_notes, { pick: pick }), status: 'confirmed', confirmed_at: iso() });
-        ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' from your number', meta: { type: 'dialing' } });
+        ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (profile.caller_id_mode === 'local' ? ' from a local Lithuanian number' : ' from your number'), meta: { type: 'dialing' } });
         runCall(c.id).catch(function (e) { console.error(e); });
         return later(clone(c));
       },
