@@ -3,6 +3,7 @@ import { checkConfig, config } from './config.ts';
 import { createServer, Router } from './http.ts';
 import { log } from './log.ts';
 import { registerAppRoutes } from './routes/app.ts';
+import { registerBillingRoutes } from './routes/billing.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
 import { registerTwilioRoutes } from './routes/twilio.ts';
 import { runScheduledCalls, sweepStuckCalls } from './core/calls.ts';
@@ -24,10 +25,12 @@ router.get('/app-config.json', () => ({
     supabaseAnonKey: config.supabase.anonKey,
     simulate: config.simulateCalls,
     takeover: !!(config.twilio.apiKeySid && config.twilio.twimlAppSid),
+    billing: config.billing.enabled,
   },
   headers: { 'cache-control': 'no-store' },
 }));
 registerAppRoutes(router);
+registerBillingRoutes(router);
 registerTwilioRoutes(router);
 registerElevenLabsRoutes(router);
 

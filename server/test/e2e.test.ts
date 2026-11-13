@@ -120,7 +120,7 @@ test('live call: card → confirm → webhooks → tools → result → delete',
     assert.equal(home.status, 200);
     assert.match(await home.text(), /<div id="app">/);
     const cfg = await (await fetch(`${base}/app-config.json`)).text();
-    assert.deepEqual(JSON.parse(cfg), { supabaseUrl: fakes.url, supabaseAnonKey: 'anon-test', simulate: false, takeover: true });
+    assert.deepEqual(JSON.parse(cfg), { supabaseUrl: fakes.url, supabaseAnonKey: 'anon-test', simulate: false, takeover: true, billing: true });
     assert.ok(!cfg.includes('sb_secret_test'));
     assert.equal((await fetch(`${base}/../server/.env.example`)).status, 404);
 
@@ -394,6 +394,89 @@ test('clarifying questions, redraft, scheduled call inside business hours', asyn
     assert.ok(['confirmed', 'ringing', 'in_call'].includes(started.status));
     assert.equal(started.scheduled_for, null);
     await api(base, 'POST', `/calls/${id}/end`);
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});
+
+test('balance: welcome credit, per-second charge, empty balance blocks, Stripe top-up', async () => {
+  const U2 = '22222222-2222-4222-8222-222222222222';
+  const A2 = { authorization: `Bearer user-${U2}`, 'content-type': 'application/json' };
+  fakes.tables.profiles!.push({ id: U2, display_name: 'Jonas', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: U2, phone_e164: '+37061234568', status: 'verified', verified_at: new Date().toISOString() });
+  const WHSEC = 'whsec_test123';
+  const { base, logs } = await startServer({
+    SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '',
+    WELCOME_CREDIT_CENTS: '60', PRICE_PER_MINUTE_CENTS: '50',
+    STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API_BASE: fakes.url, STRIPE_WEBHOOK_SECRET: WHSEC,
+  });
+  try {
+    // A new account gets its welcome credit once, however often it looks.
+    let b = await api(base, 'GET', '/billing', undefined, A2);
+    assert.equal(b.status, 200);
+    b = await api(base, 'GET', '/billing', undefined, A2);
+    assert.equal(b.json.balance_cents, 60);
+    assert.equal(b.json.can_call, true);
+    assert.equal(b.json.payments, true);
+    assert.equal(b.json.test_mode, true);
+    assert.deepEqual(b.json.packs_cents, [500, 1000, 2000]);
+
+    // A finished call is charged per second, once, even if 'finished' is reached twice.
+    const callId = crypto.randomUUID();
+    fakes.tables.calls!.push({ id: callId, user_id: U2, status: 'ended', duration_s: 61, business_name: 'Clinic', ended_at: new Date(Date.now() - 600e3).toISOString(), created_at: new Date().toISOString() });
+    // The server's sweep finishes it (a result already exists), which charges it.
+    fakes.tables.results!.push({ call_id: callId, user_id: U2, outcome: 'done' });
+    await waitFor(() => fakes.tables.calls!.find((c) => c.id === callId)!.status === 'finished', 15_000);
+    b = await api(base, 'GET', '/billing', undefined, A2);
+    assert.equal(b.json.balance_cents, 60 - 51, '61 s at €0.50/min = 51 cents');
+    assert.equal(b.json.ledger[0].kind, 'call');
+    assert.equal(b.json.can_call, false);
+
+    // Below one minute of credit, Confirm is refused with 402 and nothing is dialled.
+    const d = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist appointment to Friday afternoon', to: '+37052123456' }, A2);
+    const no = await api(base, 'POST', `/calls/${d.json.call.id}/confirm`, undefined, A2);
+    assert.equal(no.status, 402);
+    assert.equal(no.json.error, 'insufficient_balance');
+    assert.equal(fakes.tables.calls!.find((c) => c.id === d.json.call.id)!.status, 'draft');
+
+    // Top-up: only listed packs, then Stripe Checkout.
+    assert.equal((await api(base, 'POST', '/billing/checkout', { amount_cents: 123 }, A2)).status, 400);
+    const co = await api(base, 'POST', '/billing/checkout', { amount_cents: 1000 }, A2);
+    assert.equal(co.status, 201);
+    assert.match(co.json.url, /^https:\/\/checkout\.stripe\.test\//);
+    const sess = fakes.stripeSessions.find((x) => x.id === co.json.id)!;
+    assert.equal(sess.params['line_items[0][price_data][unit_amount]'], '1000');
+    assert.match(sess.params.success_url, /\?topup=\{CHECKOUT_SESSION_ID\}#\/balance$/);
+
+    // Unpaid: syncing adds nothing.
+    let sy = await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`, undefined, A2);
+    assert.equal(sy.json.paid, false);
+    assert.equal(sy.json.billing.balance_cents, 9);
+
+    // A webhook with a bad signature is refused; a good one credits once.
+    sess.payment_status = 'paid';
+    const event = JSON.stringify({ type: 'checkout.session.completed', data: { object: { id: sess.id, payment_status: 'paid', amount_total: 1000, client_reference_id: U2, metadata: {} } } });
+    const t = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', WHSEC).update(`${t}.${event}`).digest('hex');
+    const bad = await fetch(`${base}/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=deadbeef` }, body: event });
+    assert.equal(bad.status, 400);
+    for (let i = 0; i < 2; i++) {
+      const ok = await fetch(`${base}/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${sig}` }, body: event });
+      assert.equal(ok.status, 200);
+    }
+    sy = await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`, undefined, A2);
+    assert.equal(sy.json.paid, true);
+    assert.equal(sy.json.added, false, 'already credited by the webhook');
+    assert.equal(sy.json.billing.balance_cents, 1009);
+
+    // Another user cannot sync someone else's top-up.
+    assert.equal((await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`)).status, 404);
+
+    // Now the call goes through, capped to what the balance covers.
+    const yes = await api(base, 'POST', `/calls/${d.json.call.id}/confirm`, undefined, A2);
+    assert.equal(yes.status, 200);
+    await api(base, 'POST', `/calls/${d.json.call.id}/end`, undefined, A2);
   } catch (err) {
     console.log(logs());
     throw err;

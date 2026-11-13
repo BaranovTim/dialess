@@ -252,6 +252,7 @@
   function fail(e) {
     console.error(e);
     if (e && e.code === 'unauthorized') { toast(e.message); go('welcome'); return; }
+    if (e && e.code === 'insufficient_balance') { loadBilling(); return lowBalanceModal(e.message); }
     toast((e && e.message) || 'Something went wrong.');
   }
   async function busy(el, fn) {
@@ -270,7 +271,7 @@
     var p = location.hash.replace(/^#\/?/, '').split('/');
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
-    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled') return { name: p[0] };
+    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance') return { name: p[0] };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
     return { name: 'home' };
   }
@@ -295,6 +296,7 @@
       (note ? '<div class="banner">' + ico('alert', 'sm') + esc(note) + '</div>' : '') +
       '<div class="topbar-m"><div class="grow"><a class="wordmark" href="#/" title="New call"><span class="mark"></span>Dialess</a>' +
       '<button class="menu-link" data-act="drawer-open" aria-label="Scheduled calls and history">' + ico('menu') + '</button></div>' +
+      '<a class="bal-chip" href="#/balance" title="Balance" data-bal-chip><span>' + esc(balText()) + '</span></a>' +
       '<a href="#/settings" title="Settings" id="topavatar">' + userAvatar('sm') + '</a></div>' +
       '<main class="main" id="main"></main></div></div>';
   }
@@ -312,6 +314,7 @@
     }
     if (S.route.name === 'welcome') return go('');
     if (!S.profile) await loadMe();
+    else if (S.route.name !== 'balance') loadBilling();
     if (S.route.name === 'setup') { layout('bare'); return renderSetup(); }
     layout('shell');
     renderSide();
@@ -319,6 +322,7 @@
     if (S.route.name === 'history') return renderHistory();
     if (S.route.name === 'scheduled') return renderScheduled();
     if (S.route.name === 'settings') return renderSettings();
+    if (S.route.name === 'balance') return renderBalance();
     if (S.route.name === 'business') return renderBusiness();
     if (S.route.name === 'call') { if (S.pendingSchedule === S.route.id) { S.edit = 'schedule'; S.pendingSchedule = null; } return openCall(S.route.id); }
     if (S.route.name === 'group') return openGroup(S.route.id);
@@ -330,6 +334,7 @@
     if (S.profile.app_language) window.DialessI18n && window.DialessI18n.set(S.profile.app_language);
     S.callerId = got[1];
     S.calls = got[2];
+    loadBilling();
     if (S.profile.theme && !store.get('dialess-theme')) setTheme(S.profile.theme, true);
   }
   async function refreshList() {
@@ -443,6 +448,7 @@
       '<a class="btn primary block new" href="#/">' + ico('plus', 'sm') + 'New call</a></div>' +
       '<div class="side-scroll">' + (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
       '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
+      '<a class="nav-item' + (r.name === 'balance' ? ' on' : '') + '" href="#/balance">' + ico('euro') + '<span class="grow">Balance</span><span class="small" data-bal-side>' + esc(balText()) + '</span></a>' +
       '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
       '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>' +
       '<a class="side-item" href="#/settings" style="margin-top:4px">' + userAvatar('sm') + '<span class="grow"><b>' + esc(name) + '</b>' +
@@ -475,6 +481,7 @@
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
       '<div class="multi-toggle"><button type="button" class="link small" data-act="toggle-multi">' + ico(multi ? 'x' : 'users', 'sm') + (multi ? ' Call just one place' : ' Call up to 3 places at once') + '</button>' +
       (multi ? '<span class="small">Each place gets its own AI call at the same time. Questions come to you one at a time, and you pick the best answer.</span>' : '') + '</div></form>' +
+      (S.billing && S.billing.enabled && !S.billing.can_call ? '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('euro') + '<div>Your balance is ' + esc(money(S.billing.balance_cents)) + '. <a class="link" href="#/balance">Add money</a> to make a call.</div></div>' : '') +
       (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
       (sched.length ? '<div class="h3" style="margin:26px 0 10px 4px;text-align:left">Scheduled</div><div class="list" style="text-align:left">' + sched.map(function (c) {
         return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
@@ -628,7 +635,7 @@
       '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
       '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
       (canCall() && c.scheduled_for ? scheduleBlock(c) : canCall()
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>' + scheduleBlock(c)
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine() + '</p>' + scheduleBlock(c)
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
       '</div></div></div>';
   }
@@ -899,6 +906,8 @@
     return '<div class="drawer-top"><a class="wordmark" href="#/" data-act="drawer-close"><span class="mark"></span>Dialess</a></div>' +
       '<a class="drawer-sched" href="#/scheduled" data-act="drawer-close">' + ico('clock') + '<div class="grow"><b>Scheduled calls</b><div class="small">' +
         (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
+      '<a class="drawer-sched" style="margin-top:10px" href="#/balance" data-act="drawer-close">' + ico('euro') + '<div class="grow"><b>Balance</b><div class="small">' +
+        (S.billing && S.billing.enabled ? esc(money(S.billing.balance_cents)) + (S.billing.can_call ? ' · about ' + S.billing.minutes_left + ' min of calls' : ' · add money to call') : 'Add money for calls') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
       '<div class="h3" style="margin:22px 0 6px 10px">' + (showArch ? 'Archived' : 'History') + '</div>' +
       (list.length ? list.map(function (c) {
         var m = meta[c.id] || {};
@@ -960,6 +969,68 @@
     $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' +
       (body || '<div class="card center" style="margin-top:22px;padding:36px"><p class="sub">No calls yet.</p><a class="btn primary" style="margin-top:14px" href="#/">Make your first call</a></div>') +
       '<p class="small center" style="margin-top:20px">' + ico('lock', 'sm') + ' Text only. Audio is never stored.</p></div>';
+  }
+
+  // ---------------------------------------------------------------- balance and top-ups
+  function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '€' + (Math.abs(c) / 100).toFixed(2); }
+  function balText() { return S.billing && S.billing.enabled ? money(S.billing.balance_cents) : ''; }
+  function costLine() {
+    var b = S.billing;
+    if (!b || !b.enabled) return '';
+    return '<br>' + money(b.price_per_minute_cents) + ' a minute, only while connected · balance ' + money(b.balance_cents);
+  }
+  function paintBalance() {
+    var t = balText();
+    document.querySelectorAll('[data-bal-chip] span,[data-bal-side]').forEach(function (x) { x.textContent = t; });
+    var chip = $('[data-bal-chip]');
+    if (chip) { chip.style.display = t ? '' : 'none'; chip.classList.toggle('low', !!(S.billing && S.billing.enabled && !S.billing.can_call)); }
+  }
+  async function loadBilling() {
+    if (!Api.billing) return null;
+    try { S.billing = await Api.billing(); } catch (e) { return null; }
+    paintBalance();
+    return S.billing;
+  }
+  function lowBalanceModal(msg) {
+    modal('<div class="h2">Add money to call</div><p class="sub" style="margin:8px 0 16px">' + esc(msg || 'Your balance is too low for a call.') + '</p>' +
+      '<div class="btn-row"><a class="btn primary" href="#/balance">' + ico('euro', 'sm') + 'Add money</a><button class="btn secondary" data-close>Not now</button></div>');
+  }
+  // Stripe sends the user back to /?topup=<session id>#/balance. Count the payment right away, then tidy the address.
+  async function handleTopupReturn() {
+    var m = /[?&]topup=([^&#]+)/.exec(location.search);
+    if (!m) return;
+    var id = decodeURIComponent(m[1]);
+    try { history.replaceState(null, '', location.pathname + (location.hash || '#/balance')); } catch (e) {}
+    if (id === 'cancelled') { toast('Top-up cancelled. Nothing was charged.'); return; }
+    try {
+      var r = await Api.syncTopup(id);
+      S.billing = r.billing; paintBalance();
+      toast(r.paid ? 'Payment received. Your balance is ' + money(r.billing.balance_cents) + '.' : 'The payment is not finished yet. It will show up here once it is.');
+    } catch (e) { fail(e); }
+  }
+  async function renderBalance() {
+    var b = S.billing || await loadBilling();
+    if (!b) { $('#main').innerHTML = '<div class="page"><div class="h2">Balance</div><p class="sub" style="margin-top:8px">The balance could not be loaded. Try again.</p></div>'; return; }
+    var kindIco = { welcome: 'check', topup: 'plus', call: 'phone', refund: 'back', adjust: 'euro' };
+    var packs = (b.packs_cents || []).map(function (c, i) {
+      return '<button class="pack' + (i === 1 ? ' sel' : '') + '" data-act="topup" data-c="' + c + '"><b>' + esc(money(c)) + '</b><span>about ' + Math.floor(c / b.price_per_minute_cents) + ' min</span></button>';
+    }).join('');
+    $('#main').innerHTML = '<div class="page"><div class="h2">Balance</div>' +
+      '<div class="card bal-card" style="margin-top:22px"><div class="small">Your balance</div><div class="bal-big' + (b.can_call ? '' : ' low') + '">' + esc(money(b.balance_cents)) + '</div>' +
+      '<div class="small">' + (b.can_call ? 'About ' + b.minutes_left + ' min of calls' : 'Add money to make your next call') + ' · ' + esc(money(b.price_per_minute_cents)) + ' a minute</div></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Add money</div>' +
+      (b.payments ? '<div class="packs">' + packs + '</div>' +
+        '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</p>' +
+        (b.test_mode ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Test mode: no real money is taken. Pay with card <b>4242 4242 4242 4242</b>, any future date and any CVC.</div></div>' : '') +
+        (b.demo ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Demo: top-ups are added at once, with no payment.</div></div>' : '')
+        : '<div class="notice">' + ico('alert') + '<div>Top-ups are not switched on yet.</div></div>') +
+      '<div class="h3" style="margin:24px 0 10px 4px">History</div><div class="list">' +
+      ((b.ledger || []).length ? b.ledger.map(function (l) {
+        var inner = ico(kindIco[l.kind] || 'euro') + '<div class="grow"><b>' + esc(l.note || l.kind) + '</b><div class="small">' + esc(whenText(l.at)) + '</div></div>' +
+          '<span class="amt' + (l.amount_cents < 0 ? '' : ' plus') + '">' + (l.amount_cents < 0 ? '' : '+') + esc(money(l.amount_cents)) + '</span>';
+        return l.call_id ? '<a class="item" href="#/call/' + esc(l.call_id) + '">' + inner + '</a>' : '<div class="item">' + inner + '</div>';
+      }).join('') : '<div class="item"><div class="grow small">Nothing yet.</div></div>') + '</div></div>';
+    loadBilling().then(function (nb) { if (nb && S.route.name === 'balance' && JSON.stringify(nb) !== JSON.stringify(b)) renderBalance(); });
   }
 
   function renderSettings() {
@@ -1192,6 +1263,16 @@
   function remount() { var b = cur(); if (b) mountCall(b, S.view.mounted); }
 
   var A = {
+    topup: async function (el) {
+      var cents = Number(el.dataset.c);
+      await busy(el, async function () {
+        var r = await Api.topup(cents);
+        if (r && r.url) { location.href = r.url; return; }
+        await loadBilling();
+        toast('Added ' + money(cents) + ' to your balance');
+        renderBalance();
+      });
+    },
     'modal-close': function (el, e) { if (e.target === el || e.target.closest('[data-close]')) closeModal(); },
     'auth-mode': function (el) { S.login = Object.assign(S.login || {}, { step: 'email', emailMode: el.dataset.mode }); renderWelcome(el.dataset.mode); },
     'login-step': function (el) { S.login = Object.assign(S.login || {}, { step: el.dataset.step }); renderWelcome(); },
@@ -1610,8 +1691,15 @@
   applyTheme();
   window.DialessApi.init().then(function (api) {
     Api = api;
+    // A top-up paid from the phone app: hand the user straight back to the app, which counts the payment itself.
+    var back = decodeURIComponent((/[?&]back=([^&#]+)/.exec(location.search) || [])[1] || '');
+    if (back && /^(dialess|exp\+?[\w-]*):\/\//.test(back)) {
+      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Payment done</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
+      location.href = back;
+      return;
+    }
     window.addEventListener('hashchange', function () { onRoute().catch(fail); });
-    return onRoute();
+    return onRoute().then(function () { if (Api.getSession()) return handleTopupReturn(); });
   }).catch(function (e) {
     console.error(e);
     $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Dialess could not start</div><p class="sub" style="margin-top:8px">' + esc(e.message || '') + '</p><button class="btn primary" style="margin-top:16px" onclick="location.reload()">Reload</button></div></div>';

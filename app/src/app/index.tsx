@@ -11,6 +11,7 @@ import { AppHeader, Avatar, H1, H3, ListGroup, ListItem, MicBtn, Orb, Pill, Row,
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
+import { BalancePill } from '../ui/balance';
 
 export default function Home() {
   const s = useSession();
@@ -86,7 +87,7 @@ export default function Home() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen scroll={false} header={<AppHeader onMenu={() => setMenu(true)} right={demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null} />}>
+      <Screen scroll={false} header={<AppHeader onMenu={() => setMenu(true)} right={<Row gap={8}>{demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null}<BalancePill /></Row>} />}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280 }}>
             <Orb size={112} />
