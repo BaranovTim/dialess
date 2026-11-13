@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
-import { useApp, useCallerInfo } from '../lib/state';
+import { DEFAULT_SERVER, useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { Lang } from '../lib/api';
 import { LANGS, langName, nativeName, pretty } from '../lib/format';
@@ -101,8 +101,7 @@ export default function Settings() {
         <ListGroup>
           <View style={{ padding: 16, gap: 10 }}>
             <Seg value={settings.mode} options={[['demo', 'Demo', 'play'], ['live', 'Real calls', 'server']]} onChange={(m) => {
-              if (m === 'live' && !settings.serverUrl) return toast('Add your server address below first.');
-              saveSettings({ mode: m }).then(() => router.replace('/welcome'));
+              saveSettings(m === 'live' && !settings.serverUrl ? { mode: m, serverUrl: DEFAULT_SERVER } : { mode: m }).then(() => router.replace('/welcome'));
             }} />
             <Small>{settings.mode === 'demo' ? 'Demo: scripted calls play on this phone. Nothing is dialled.' : 'Real calls through ' + settings.serverUrl + (api?.simulate ? ' (the server is in simulation mode)' : '')}</Small>
             <Row gap={8} style={{ backgroundColor: t.surface2, borderRadius: 14, paddingHorizontal: 12, height: 44 }}>

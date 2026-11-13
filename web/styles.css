@@ -351,10 +351,13 @@ button.option:hover { background: var(--surface-2); }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { display: none; }
   .topbar-m { display: flex; align-items: center; gap: 6px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
-  .welcome { grid-template-columns: 1fr; }
-  .pitch { padding: 28px 24px; }
-  .pitch h1 { font-size: 36px; margin-top: 28px; }
-  .pitch ul { margin: 22px 0; }
+  /* Phones: the first page is just the headline, the phone number and the demo. */
+  .welcome { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .pitch { background: transparent; color: var(--text); padding: 26px 20px 0; }
+  .pitch .wordmark .mark { background-image: var(--mark); }
+  .pitch h1 { font-size: 32px; line-height: 1.08; margin-top: 40px; }
+  .pitch p, .pitch ul, .pitch .foot { display: none; }
+  .auth { align-items: flex-start; padding: 26px 20px 36px; }
   .h1 { font-size: 30px; }
   .bigresult { font-size: 34px; }
   .langs { grid-template-columns: repeat(2, 1fr); }

@@ -320,21 +320,38 @@
   }
 
   // ---------------------------------------------------------------- welcome and setup
+  // First page. Phone first: number → Next → SMS code → you're in. Email + password stays as a fallback.
   function renderWelcome(mode) {
     var demo = Api.mode === 'demo';
-    var form = demo
-      ? '<div class="h2">Try Dialess</div><p class="sub" style="margin:8px 0 22px">This is the demo. It plays a scripted dentist call in your browser, so you can see every step. Nothing is dialled.</p>' +
-        '<button class="btn primary big block" data-act="demo-start">' + ico('phone') + 'Start the demo</button>'
-      : '<div class="h2">' + (mode === 'signup' ? 'Create your account' : 'Welcome back') + '</div>' +
-        '<p class="sub" style="margin:8px 0 22px">' + (mode === 'signup' ? 'One minute, then your first call.' : 'Sign in to make a call.') + '</p>' +
-        '<form data-form="' + mode + '">' +
-        (mode === 'signup' ? '<label class="field"><span>Your name</span><input name="name" autocomplete="name" placeholder="Amara Okafor" required></label>' : '') +
-        '<label class="field"><span>Email or phone number</span><input name="email" type="text" inputmode="email" autocomplete="username" placeholder="you@example.com or +370 612 34 567" required></label>' +
-        '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="' + (mode === 'signup' ? 'new-password' : 'current-password') + '" minlength="6" placeholder="At least 6 characters" required></label>' +
-        '<button class="btn primary big block" style="margin-top:16px">' + (mode === 'signup' ? 'Create account' : 'Sign in') + '</button></form>' +
-        '<p class="small center" style="margin-top:16px">' + (mode === 'signup'
+    var L = S.login || (S.login = { step: 'phone', phone: '' });
+    var form;
+    if (L.step === 'code') {
+      form = '<div class="h2">Enter the code</div>' +
+        '<p class="sub" style="margin:8px 0 20px">We sent a 6-digit code by SMS to <b data-no-i18n>' + esc(pretty(L.phone)) + '</b>.' + (demo ? ' In the demo it is <b>123456</b>.' : '') + '</p>' +
+        '<form data-form="phone-code"><label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" required autofocus></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">Continue</button></form>' +
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="code-resend">Send a new code</a> · <a class="link" href="#" data-act="login-step" data-step="phone">Change number</a></p>';
+    } else if (L.step === 'email') {
+      var up = L.emailMode !== 'signin';
+      form = '<div class="h2">' + (up ? 'Create your account' : 'Welcome back') + '</div>' +
+        '<form data-form="' + (up ? 'signup' : 'signin') + '" style="margin-top:18px">' +
+        (up ? '<label class="field"><span>Your name</span><input name="name" autocomplete="name" placeholder="Amara Okafor" required></label>' : '') +
+        '<label class="field"><span>Email</span><input name="email" type="email" autocomplete="username" placeholder="you@example.com" required></label>' +
+        '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" minlength="6" placeholder="At least 6 characters" required></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">' + (up ? 'Create account' : 'Sign in') + '</button></form>' +
+        '<p class="small center" style="margin-top:16px">' + (up
           ? 'Already have an account? <a class="link" href="#" data-act="auth-mode" data-mode="signin">Sign in</a>'
-          : 'New here? <a class="link" href="#" data-act="auth-mode" data-mode="signup">Create an account</a>') + '</p>';
+          : 'New here? <a class="link" href="#" data-act="auth-mode" data-mode="signup">Create an account</a>') +
+        '<br><a class="link" href="#" data-act="login-step" data-step="phone">Use my phone number instead</a></p>';
+    } else {
+      form = '<div class="h2">Get started</div>' +
+        '<p class="sub" style="margin:8px 0 20px">Enter your phone number. We text you a code, and you\'re in.</p>' +
+        '<form data-form="phone-start"><label class="field"><span>Your phone number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(L.phone || '') + '" required autofocus></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">' + ico('msg') + 'Send me a code</button></form>' +
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="login-step" data-step="email">Use email instead</a></p>';
+    }
+    var demoLink = '<button class="btn secondary block" style="margin-top:12px" data-act="demo-start">' + ico('phone') + (demo ? 'Watch a demo call first' : 'See a demo call') + '</button>' +
+      '<p class="small center" style="margin-top:8px">A scripted call plays on this page. Nothing is dialled.</p>';
     $('#main').innerHTML = '<div class="welcome"><section class="pitch">' +
       '<div class="wordmark"><span class="mark"></span>Dialess</div>' +
       '<h1>Type what you need.<br>An AI makes the call.</h1>' +
@@ -342,7 +359,7 @@
       '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
       '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
       '<div class="foot">You watch the call live, in your language.</div></section>' +
-      '<section class="auth"><div class="auth-box">' + form + '</div></section></div>';
+      '<section class="auth"><div class="auth-box">' + form + (L.step === 'code' ? '' : demoLink) + '</div></section></div>';
   }
 
   function renderSetup() {
@@ -350,7 +367,11 @@
     var html;
     if (step === 'language') {
       var cur = (S.profile && S.profile.app_language) || 'en';
-      html = '<div class="small" style="font-weight:700">Step 1 of 2</div><div class="h2" style="margin-top:6px">Which language do you read?</div>' +
+      var needName = !(S.profile && S.profile.display_name);
+      html = '<div class="small" style="font-weight:700">Step 1 of 2</div>' +
+        (needName ? '<div class="h2" style="margin-top:6px">What\'s your name?</div><p class="sub" style="margin:8px 0 12px">The AI says it calls on your behalf.</p>' +
+          '<label class="field"><span>Your name</span><input id="setup-name" autocomplete="name" placeholder="Amara Okafor"></label><div style="height:22px"></div>' : '') +
+        '<div class="h2" style="margin-top:6px">Which language do you read?</div>' +
         '<p class="sub" style="margin:8px 0 18px">You type and read in this language. On the call, the AI speaks the business\'s language, and you can choose it on each call.</p>' +
         '<div class="langs">' + LANGS.map(function (l) {
           return '<button class="lang' + (l[0] === cur ? ' sel' : '') + '" data-act="pick-lang" data-code="' + l[0] + '"><b data-no-i18n>' + esc(l[1]) + '</b><span>' + esc(l[2]) + '</span></button>';
@@ -368,7 +389,7 @@
     $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + html + '</div></div>';
   }
   function verifyForm() {
-    return '<form data-form="verify"><label class="field"><span>Your mobile number</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" required></label>' +
+    return '<form data-form="verify"><label class="field"><span>Your mobile number</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(store.get('dialess-login-phone') || '') + '" required></label>' +
       '<button class="btn primary big block" style="margin-top:14px">' + ico('phone') + 'Call me with a code</button></form>';
   }
   function verifyWaiting(code) {
@@ -1100,7 +1121,9 @@
 
   var A = {
     'modal-close': function (el, e) { if (e.target === el || e.target.closest('[data-close]')) closeModal(); },
-    'auth-mode': function (el) { renderWelcome(el.dataset.mode); },
+    'auth-mode': function (el) { S.login = Object.assign(S.login || {}, { step: 'email', emailMode: el.dataset.mode }); renderWelcome(el.dataset.mode); },
+    'login-step': function (el) { S.login = Object.assign(S.login || {}, { step: el.dataset.step }); renderWelcome(); },
+    'code-resend': async function (el) { await Api.sendCode(S.login.phone); toast('New code sent'); },
     'demo-start': async function () { await Api.signUp('Amara Okafor'); S.profile = null; go('setup/language'); },
     'pick-lang': function (el) {
       document.querySelectorAll('.lang.sel').forEach(function (x) { x.classList.remove('sel'); });
@@ -1109,7 +1132,11 @@
     },
     'lang-next': async function (el) {
       var sel = $('.lang.sel');
-      await busy(el, async function () { S.profile = (await Api.updateProfile({ app_language: sel ? sel.dataset.code : 'en' })) || S.profile; });
+      var nm = $('#setup-name');
+      if (nm && !nm.value.trim()) { nm.focus(); return toast('Add your name first.'); }
+      var patch = { app_language: sel ? sel.dataset.code : 'en' };
+      if (nm) patch.display_name = nm.value.trim();
+      await busy(el, async function () { S.profile = (await Api.updateProfile(patch)) || S.profile; });
       go(S.callerId ? '' : 'setup/number');
     },
     mic: function (el) { startDictation(el); },
@@ -1311,6 +1338,19 @@
 
   // ---------------------------------------------------------------- forms (submits)
   var F = {
+    'phone-start': async function (f) {
+      var r = await busy($('button', f), function () { return Api.sendCode(f.phone.value.trim()); });
+      if (!r) return;
+      S.login = { step: 'code', phone: r.phone };
+      renderWelcome();
+    },
+    'phone-code': async function (f) {
+      var r = await busy($('button', f), function () { return Api.verifyCode(S.login.phone, f.code.value); });
+      if (!r) return;
+      store.set('dialess-login-phone', S.login.phone);
+      S.login = null; S.profile = null;
+      go(r.isNew ? 'setup/language' : '');
+    },
     signup: async function (f) {
       await busy($('button', f), async function () { await Api.signUp(f.name.value.trim(), f.email.value.trim(), f.password.value); });
       S.profile = null; go('setup/language');

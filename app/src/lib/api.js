@@ -2,8 +2,8 @@ import { store } from './store';
 // Dialess data layer. Two backends with the same interface:
 //   live: the Dialess server (calls) + Supabase (sign-in, reading your own rows)
 //   demo: everything in the browser, a scripted dentist call. Nothing is dialled.
-// Ported from web/js/api.js. The app picks "live" when a server address is set in
-// Settings (the server's /app-config.json gives the Supabase URL and anon key); otherwise "demo".
+// Ported from web/js/api.js (keep them in sync). The app picks "live" when a server address is set
+// (the server's /app-config.json gives the Supabase URL and anon key); otherwise "demo".
 
 
   // ---------------------------------------------------------------- call language (same rules as the server, core/lang.ts)
@@ -69,19 +69,35 @@ import { store } from './store';
     function drop() { session = null; store.del('dialess-session'); }
 
     async function auth(path, body) {
-      var r = await fetch(SUPA + '/auth/v1/' + path, {
+      var r;
+      try { r = await fetch(SUPA + '/auth/v1/' + path, {
         method: 'POST', headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify(body)
-      });
+      }); } catch (e) { throw ApiError('No connection. Try again in a moment.', 'network', 0); }
       var j = await r.json().catch(function () { return {}; });
-      if (!r.ok) throw ApiError(j.msg || j.error_description || j.message || 'That did not work. Check your email and password.', j.error_code || 'auth', r.status);
+      if (!r.ok) throw ApiError(j.msg || j.error_description || j.message || 'That did not work. Check your email or phone number and password.', j.error_code || 'auth', r.status);
       return j;
+    }
+
+    // "you@example.com" or a phone number ("+370 612 34567", "8 612 34567") → the Supabase auth body
+    function ident(id) {
+      id = String(id || '').trim();
+      if (id.indexOf('@') > 0) return { email: id };
+      var d = id.replace(/[^\d+]/g, '');
+      if (/^\+\d{8,15}$/.test(d)) return { phone: d };
+      if (/^8\d{8}$/.test(d)) return { phone: '+370' + d.slice(1) }; // Lithuanian local format
+      if (/^00\d{8,15}$/.test(d)) return { phone: '+' + d.slice(2) };
+      throw ApiError('Enter an email, or a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
     }
 
     async function token() {
       if (!session) throw ApiError('Sign in first', 'unauthorized', 401);
       if (session.expires_at - Date.now() < 60000) {
         try { save(await auth('token?grant_type=refresh_token', { refresh_token: session.refresh_token })); }
-        catch (e) { drop(); throw ApiError('Your session expired. Sign in again.', 'unauthorized', 401); }
+        catch (e) {
+          // Offline or a server hiccup: keep the user signed in and try again next time.
+          if (!(e.status >= 400 && e.status < 500)) throw ApiError('No connection. Try again in a moment.', 'network', 0);
+          drop(); throw ApiError('Your session expired. Sign in again.', 'unauthorized', 401);
+        }
       }
       return session.access_token;
     }
@@ -120,16 +136,34 @@ import { store } from './store';
       simulate: !!cfg.simulate,
       getSession: function () { return session; },
       signIn: async function (email, password) {
-        save(await auth('token?grant_type=password', { email: email, password: password }));
+        save(await auth('token?grant_type=password', Object.assign(ident(email), { password: password })));
       },
       signUp: async function (name, email, password) {
-        var j = await auth('signup', { email: email, password: password, data: { display_name: name } });
+        var who = ident(email);
+        var j = await auth('signup', Object.assign({}, who, { password: password, data: { display_name: name } }));
         if (!save(j)) {
-          try { save(await auth('token?grant_type=password', { email: email, password: password })); }
-          catch (e) { throw ApiError('Account created. Confirm your email, then sign in.', 'confirm_email', 200); }
+          try { save(await auth('token?grant_type=password', Object.assign({}, who, { password: password }))); }
+          catch (e) { throw ApiError(who.phone ? 'Account created, but it needs a code by SMS first. Try signing in in a minute.' : 'Account created. Confirm your email, then sign in.', 'confirm_email', 200); }
         }
         // The database trigger copies the name; this covers accounts made before it existed.
         await rest('profiles?id=eq.' + uid(), { method: 'PATCH', body: JSON.stringify({ display_name: name }) }).catch(function () {});
+      },
+      // Phone sign-in: Supabase texts a 6-digit code (Twilio SMS), and the code signs you in.
+      // A new number gets an account on the first code.
+      sendCode: async function (phone) {
+        var who = ident(phone);
+        if (!who.phone) throw ApiError('Enter a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
+        await auth('otp', { phone: who.phone, create_user: true });
+        return { phone: who.phone };
+      },
+      verifyCode: async function (phone, code) {
+        var who = ident(phone);
+        var j;
+        try { j = await auth('verify', { type: 'sms', phone: who.phone, token: String(code || '').replace(/\D/g, '') }); }
+        catch (e) { if (e.code === 'network') throw e; throw ApiError('That code is not right, or it expired. Check it, or send a new one.', 'bad_code', 400); }
+        save(j);
+        var created = j.user && j.user.created_at ? new Date(j.user.created_at).getTime() : 0;
+        return { isNew: Date.now() - created < 10 * 60 * 1000 };
       },
       signOut: async function () {
         var t = session && session.access_token;
@@ -673,6 +707,12 @@ import { store } from './store';
       getSession: function () { return session; },
       signIn: async function () { session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session); },
       signUp: async function (name) { if (name) profile.display_name = name; session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session); },
+      sendCode: function (phone) { var n = e164(phone); if (!n.e164) return Promise.reject(ApiError('Enter your full mobile number, for example +370 612 34 567.', 'bad_login', 400)); return later({ phone: n.e164, demoCode: '123456' }); },
+      verifyCode: function (phone, code) {
+        if (String(code).replace(/\D/g, '') !== '123456') return Promise.reject(ApiError('That code is not right. In the demo it is 123456.', 'bad_code', 400));
+        session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session);
+        return later({ isNew: true });
+      },
       signOut: async function () { session = null; store.del('dialess-demo-session'); store.del('dialess-demo-profile'); store.del('dialess-demo-callerid'); },
       getProfile: function () { return later(clone(profile)); },
       updateProfile: function (patch) { Object.assign(profile, patch); store.set('dialess-demo-profile', profile); return later(clone(profile)); },
@@ -820,21 +860,22 @@ import { store } from './store';
   }
 
   // ------------------------------------------------------------------ pick a backend
-  // serverUrl: the Dialess server (it serves /app-config.json with the Supabase URL and anon key).
-  // Demo mode needs nothing and dials nothing.
   async function init(opts) {
     opts = opts || {};
     var cfg = null;
     var serverUrl = String(opts.serverUrl || '').trim().replace(/\/+$/, '');
     if (!opts.demo && serverUrl) {
       var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      var t = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
+      var t = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
       try {
         var r = await fetch(serverUrl + '/app-config.json', { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
         if (r.ok) cfg = Object.assign({ apiUrl: serverUrl }, await r.json());
       } catch (e) { /* not reachable */ }
       if (t) clearTimeout(t);
-      if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw ApiError('Could not reach the Dialess server at ' + serverUrl + '. Check the address, or use the demo.', 'network', 0);
+      // Offline at start-up: use the last config, so a signed-in user stays signed in.
+      if (cfg && cfg.supabaseUrl) store.set('dialess-server-config', cfg);
+      else cfg = store.get('dialess-server-config');
+      if (!cfg || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw ApiError('Could not reach the Dialess server at ' + serverUrl + '. Check your connection.', 'network', 0);
     }
     var backend = cfg ? liveBackend(cfg) : demoBackend(opts);
     backend.config = cfg || {};

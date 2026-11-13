@@ -12,7 +12,8 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Dialess listens when you tap the mic, so you can say your request instead of typing it.",
         "NSSpeechRecognitionUsageDescription": "Dialess turns what you say into text for your request."
-      }
+      },
+      "appleTeamId": "NRN89F4X7D"
     },
     "android": {
       "adaptiveIcon": {
@@ -22,7 +23,10 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.dialess"
+      "package": "app.dialess",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -39,6 +43,17 @@
       ]
     ],
     "scheme": "dialess",
-    "backgroundColor": "#F5F5F5"
+    "backgroundColor": "#F5F5F5",
+    "owner": "dialess",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "16aa963e-a7dd-4667-ab21-31b44f8ada46"
+      }
+    }
   }
 }

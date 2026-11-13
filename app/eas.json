@@ -1,0 +1,22 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_DIALESS_SERVER": "https://www.dialess.live"
+      }
+    },
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_DIALESS_SERVER": "https://www.dialess.live"
+      }
+    }
+  }
+}

@@ -98,6 +98,8 @@ export interface Api {
   signIn(email: string, password: string): Promise<void>;
   signUp(name: string, email?: string, password?: string): Promise<void>;
   signOut(): Promise<void>;
+  sendCode(phone: string): Promise<{ phone: string; demoCode?: string }>;
+  verifyCode(phone: string, code: string): Promise<{ isNew: boolean }>;
   getProfile(): Promise<Profile | null>;
   updateProfile(patch: Partial<Profile>): Promise<Profile | null>;
   getCallerId(): Promise<CallerId | null>;

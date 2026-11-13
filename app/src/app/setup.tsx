@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../lib/state';
+import { store } from '../lib/store';
 import { LANGS } from '../lib/format';
 import { Btn, Card, Field, H2, Notice, Pill, Row, Screen, Small, Spinner, Sub, T, TopBar, Wordmark, shadow, tap } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -11,8 +12,10 @@ export default function Setup() {
   const { api, signedIn, setSignedIn, profile, setProfile, loadMe, setCallerId, toast, t } = useApp();
   const [step, setStep] = useState<'language' | 'number'>(p.step === 'number' ? 'number' : 'language');
   const [lang, setLang] = useState('en');
-  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState<string>(() => store.get<string>('dialess-login-phone') || '');
   const [code, setCode] = useState<string | null>(null);
+  const [noCall, setNoCall] = useState(false);
   const poll = useRef<any>(null);
   const next = typeof p.next === 'string' ? p.next : '/';
 
@@ -33,11 +36,21 @@ export default function Setup() {
   if (step === 'language') {
     return (
       <Screen footer={<Btn title="Continue" onPress={async () => {
-        const pr = await api!.updateProfile({ app_language: lang }); if (pr) setProfile(pr);
+        const needName = !profile?.display_name;
+        if (needName && !name.trim()) return toast('Add your name first.');
+        const pr = await api!.updateProfile(needName ? { app_language: lang, display_name: name.trim() } : { app_language: lang }); if (pr) setProfile(pr);
         setStep('number');
       }} />}>
         <View style={{ paddingTop: 10, marginBottom: 26 }}><Wordmark /></View>
         <Small>Step 1 of 2</Small>
+        {!profile.display_name ? (
+          <>
+            <H2 style={{ marginTop: 6 }}>What's your name?</H2>
+            <Sub style={{ marginTop: 8, marginBottom: 12 }}>The AI says it calls on your behalf.</Sub>
+            <Field label="Your name" value={name} onChangeText={setName} autoComplete="name" placeholder="Amara Okafor" />
+            <View style={{ height: 26 }} />
+          </>
+        ) : null}
         <H2 style={{ marginTop: 6 }}>Which language do you read?</H2>
         <Sub style={{ marginTop: 8, marginBottom: 18 }}>You type and read in this language. On the call, the AI speaks the business's language.</Sub>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -58,9 +71,11 @@ export default function Setup() {
   const verify = async () => {
     const v = await api!.startVerify(phone);
     if (v.verified) { setCallerId(await api!.getCallerId()); toast('Your number is verified'); return done(); }
-    setCode(v.code);
+    setCode(v.code); setNoCall(false);
     clearInterval(poll.current);
+    const started = Date.now();
     poll.current = setInterval(async () => {
+      if (Date.now() - started > 45000) { clearInterval(poll.current); setNoCall(true); return; }
       try {
         const st = await api!.checkVerify(v.id);
         if (st === 'verified') { setCallerId(await api!.getCallerId()); toast('Your number is verified'); done(); }
@@ -83,7 +98,10 @@ export default function Setup() {
             <Row gap={8}>{code.split('').map((d, i) => (
               <View key={i} style={{ width: 40, height: 52, borderRadius: 12, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}><T w={800} size={24}>{d}</T></View>
             ))}</Row>
-            <Pressable onPress={() => { clearInterval(poll.current); setCode(null); }} style={{ marginTop: 14 }}><Small>Didn't get a call? <T size={13} w={700}>Try again</T></Small></Pressable>
+            {noCall ? (
+              <Notice tone="warn" icon="alert" style={{ marginTop: 14 }}>The call didn't come through. You can try again, call from a local Lithuanian number (below), or do this later. You can still sign in and use the app.</Notice>
+            ) : null}
+            <Pressable onPress={() => { clearInterval(poll.current); setCode(null); setNoCall(false); }} style={{ marginTop: 14 }}><Small>Didn't get a call? <T size={13} w={700}>Try again</T></Small></Pressable>
           </Card>
         ) : (
           <>

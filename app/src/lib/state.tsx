@@ -8,9 +8,10 @@ import { dark, light, type Theme } from '../ui/theme';
 export type ThemePref = 'light' | 'dark' | 'system';
 export interface Settings { mode: 'demo' | 'live'; serverUrl: string; askTimeout: number; theme: ThemePref }
 
-const ENV_SERVER = (process.env.EXPO_PUBLIC_DIALESS_SERVER || '').trim();
+// The live Dialess server. EXPO_PUBLIC_DIALESS_SERVER overrides it (e.g. a local tunnel).
+export const DEFAULT_SERVER = (process.env.EXPO_PUBLIC_DIALESS_SERVER || 'https://www.dialess.live').trim().replace(/\/+$/, '');
 function defaults(): Settings {
-  return { mode: ENV_SERVER ? 'live' : 'demo', serverUrl: ENV_SERVER, askTimeout: 30, theme: 'light' };
+  return { mode: 'live', serverUrl: DEFAULT_SERVER, askTimeout: 30, theme: 'light' };
 }
 
 interface Ctx {
