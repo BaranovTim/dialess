@@ -235,6 +235,8 @@
       deleteHistory: function () { return srv('DELETE', '/history'); },
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
       callerIds: async function () { return (await srv('GET', '/caller-ids')).caller_ids || []; },
+      pushKey: async function () { var r = await fetch(API + '/push/key'); return (await r.json()).key; },
+      pushSubscribe: function (sub) { return srv('POST', '/push/subscribe', { subscription: sub }); },
       billing: function () { return srv('GET', '/billing'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },

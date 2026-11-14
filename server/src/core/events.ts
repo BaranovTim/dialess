@@ -1,4 +1,5 @@
 // Writes transcript lines and status lines into call_events. Supabase Realtime pushes them to the app.
+import { notifyUser } from './push.ts';
 import { config } from '../config.ts';
 import { db, eq } from '../db.ts';
 import { log } from '../log.ts';
@@ -27,6 +28,10 @@ export async function addEvent(call: Pick<Call, 'id' | 'user_id' | 'started_at'>
     text_original: e.text_original == null ? null : maskSensitive(e.text_original).text,
     meta: e.meta ?? {},
   });
+  // A question from the business: tell the user even if Dialess is closed.
+  if (e.kind === 'question' && e.text_user_lang) {
+    void notifyUser(call.user_id, { title: 'They asked you a question', body: maskSensitive(e.text_user_lang).text, url: `/#/call/${call.id}`, tag: 'q-' + call.id });
+  }
   return row!;
 }
 

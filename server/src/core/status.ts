@@ -3,6 +3,7 @@
 import { db, eq, inList } from '../db.ts';
 import type { Call, CallStatus } from '../types.ts';
 import { chargeForCall } from './billing.ts';
+import { notifyUser } from './push.ts';
 
 const FROM: Record<CallStatus, CallStatus[]> = {
   draft: [],
@@ -24,7 +25,16 @@ export async function moveTo(callId: string, to: CallStatus, patch: Partial<Call
   const rows = await db.update<Call>('calls', { id: eq(callId), status: inList(FROM[to]) }, { ...patch, status: to });
   const row = rows[0] ?? null;
   // A call is charged once, when it reaches 'finished' (only one update can win that move).
-  if (row && to === 'finished') await chargeForCall(row);
+  if (row && to === 'finished') {
+    await chargeForCall(row);
+    const o = row.outcome;
+    void notifyUser(row.user_id, {
+      title: o === 'done' ? 'Done: ' + (row.business_name || 'your call') : o === 'needs_ok' ? 'Needs your OK: ' + (row.business_name || 'your call') : o === 'unsure' ? 'Please check: ' + (row.business_name || 'your call') : 'Not done: ' + (row.business_name || 'your call'),
+      body: 'Tap to see what was agreed.',
+      url: `/#/call/${row.id}`,
+      tag: 'r-' + row.id,
+    });
+  }
   return row;
 }
 

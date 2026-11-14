@@ -211,8 +211,23 @@
       '<button class="btn primary small" data-act="notif-open" data-id="' + esc(callId) + '">Answer</button><button class="icon-btn ghost" data-act="notif-close" aria-label="Dismiss">' + ico('x', 'sm') + '</button>';
     document.body.appendChild(el);
   }
+  // Push notifications: "They asked you a question" and "Done: …" arrive even when Dialess is closed.
+  // Asked once, on a tap (Confirm), then the browser's subscription is sent to the server on every visit.
   function askNotifyPermission() {
-    try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* not supported */ }
+    try {
+      if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(function (p) { if (p === 'granted') setupPush(); });
+    } catch (e) { /* not supported */ }
+  }
+  function b64ToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); var r = atob(s + '==='.slice((s.length + 3) % 4)); var a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  async function setupPush() {
+    try {
+      if (Api.mode !== 'live' || !Api.pushKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification || Notification.permission !== 'granted') return;
+      var reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(await Api.pushKey()) });
+      await Api.pushSubscribe(JSON.parse(JSON.stringify(sub)));
+    } catch (e) { console.warn('push setup failed', e); }
   }
   // The question the business asked that you did not answer during the call, if any.
   function pendingQuestion(b) {
@@ -339,6 +354,7 @@
     S.calls = got[2];
     loadBilling();
     if (S.profile.theme && !store.get('dialess-theme')) setTheme(S.profile.theme, true);
+    setupPush();
   }
   async function refreshList() {
     try { S.calls = await Api.listCalls(); renderSide(); } catch (e) { /* the list is not critical */ }
@@ -1103,6 +1119,8 @@
       '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
       '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list" id="acct-phone">' + acctPhoneHtml() + '</div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Notifications</div><div class="list"><button class="item" data-act="notif-on">' + ico('bell') + '<div class="grow">Notify me<div class="small">When a business asks you something, and when a call is done. Even when Dialess is closed.</div></div>' +
+        '<span class="small" style="font-weight:700;color:var(--text)">' + (!window.Notification ? 'Not supported here' : Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in the browser' : 'Turn on') + '</span></button></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
@@ -1344,6 +1362,13 @@
       window.DialessI18n && window.DialessI18n.set(el.dataset.code);
     },
     'drawer-open': function () { openDrawer(); },
+    'notif-on': async function () {
+      if (!window.Notification) return toast('This browser can\'t show notifications. On iPhone, add Dialess to your Home Screen first (Share → Add to Home Screen).');
+      if (Notification.permission === 'denied') return toast('Notifications are blocked for this site. Allow them in your browser\'s site settings.');
+      var p = await Notification.requestPermission();
+      if (p === 'granted') { await setupPush(); toast('Notifications are on'); }
+      renderSettings();
+    },
     'scroll-down': function () { var d = document.getElementById('demo'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     'phone-resend': async function () { await Api.addPhone(S.phoneAdd.sentTo); toast('New code sent'); },
     'phone-change': function () { S.phoneAdd = null; renderPhone(); },

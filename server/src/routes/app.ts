@@ -1,6 +1,7 @@
 // Endpoints the Dialess app calls. Every request carries the user's Supabase access token:
 //   Authorization: Bearer <session.access_token>
 // History, results and settings are read straight from Supabase (row-level security), so they need no endpoint.
+import * as push from '../core/push.ts';
 import { config } from '../config.ts';
 import { db, eq, userFromToken } from '../db.ts';
 import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
@@ -429,6 +430,19 @@ export function registerAppRoutes(r: Router) {
     // Tapping "Call back and book …" on screen 11 is the user's Confirm for this new call.
     const started = await confirmCall(child!, user.id);
     return { status: 201, json: { call: started } };
+  });
+
+  // ---------------------------------------------------------------- push notifications (website)
+  r.get('/push/key', async () => ({ json: { key: push.publicKey() } }));
+  r.post('/push/subscribe', async (req) => {
+    const user = await requireUser(req);
+    try { push.subscribe(user.id, req.body?.subscription); } catch { throw bad('That notification subscription is not valid.'); }
+    return { json: { ok: true } };
+  });
+  r.post('/push/unsubscribe', async (req) => {
+    const user = await requireUser(req);
+    push.unsubscribe(user.id, String(req.body?.endpoint || ''));
+    return { json: { ok: true } };
   });
 
   // ---------------------------------------------------------------- delete one call from the history
