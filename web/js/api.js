@@ -211,6 +211,7 @@
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
+      callerIds: async function () { return (await srv('GET', '/caller-ids')).caller_ids || []; },
       billing: function () { return srv('GET', '/billing'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
@@ -796,6 +797,7 @@
           c.call_language = patch.call_language;
         }
         if (patch.business_name !== undefined) c.business_name = patch.business_name;
+        if (patch.caller_id_id !== undefined) c.caller_id_id = patch.caller_id_id;
         if (patch.limits) c.limits = Object.assign({}, c.limits, patch.limits);
         return later(clone(c));
       },
@@ -855,6 +857,9 @@
         ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(c.id).catch(function (e) { console.error(e); });
         return later(clone(c));
+      },
+      callerIds: function () {
+        return later([].concat(callerId ? [clone(callerId)] : [], [{ id: 'demo-dialess', phone_e164: '+13392307521', status: 'verified', twilio_caller_id_sid: 'dialess' }]));
       },
       deleteCall: function (cid) {
         if (calls[cid] && live(calls[cid])) return Promise.reject(ApiError('End the call first.', 'call_in_progress', 409));

@@ -11,6 +11,7 @@ export interface Limits {
 export interface Call {
   id: string;
   parent_call_id: string | null;
+  caller_id_id?: string | null;
   request_text: string;
   business_name: string;
   to_e164: string;
@@ -124,6 +125,7 @@ export interface Api {
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteCall(id: string): Promise<{ deleted: number }>;
+  callerIds(): Promise<(CallerId & { twilio_caller_id_sid?: string | null })[]>;
   billing(): Promise<Billing>;
   topup(cents: number, returnTo?: string): Promise<{ id: string | null; url: string | null; demo?: boolean }>;
   syncTopup(id: string): Promise<{ paid: boolean; added: boolean; billing: Billing }>;

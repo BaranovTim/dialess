@@ -413,3 +413,9 @@ button.option:hover { background: var(--surface-2); }
 .pack:disabled { opacity: .5; }
 .amt { font-weight: 700; white-space: nowrap; }
 .amt.plus { color: var(--ok); }
+
+.place-row .numfield { flex: 1; min-width: 0; }
+.multi-toggle .link { display: inline-flex; align-items: center; gap: 6px; }
+
+.caller-choices { display: grid; gap: 8px; margin-top: 6px; }
+.caller-choices .option { margin: 0; }

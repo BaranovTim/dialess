@@ -25,8 +25,9 @@ export default function Home() {
   const [text, setText] = useState('');
   const [to, setTo] = useState(demo ? '+370 5 212 3456' : '');
   const [biz, setBiz] = useState(demo ? 'Baltic Smile Dental' : '');
-  const [multi, setMulti] = useState(false);
-  const [places, setPlaces] = useState<{ to: string; business: string }[]>([{ to: '', business: '' }, { to: '', business: '' }, { to: '', business: '' }]);
+  // Extra places beyond the first number (up to 3 places in all).
+  const [more, setMore] = useState<{ to: string; business: string }[]>([]);
+  const multi = more.length > 0;
   const [busy, setBusy] = useState(false);
 
   useFocusEffect(React.useCallback(() => { refreshCalls(); }, [refreshCalls]));
@@ -35,13 +36,16 @@ export default function Home() {
   if (s === 'welcome') return <Redirect href="/welcome" />;
   if (s === 'loading') return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
 
-  const toggleMulti = () => {
-    const m = !multi;
-    setMulti(m);
-    if (m && demo) {
-      setPlaces(DEMO_PLACES.map(([business, num]) => ({ business, to: num })));
-      if (!text.trim() || /dentist/i.test(text)) setText(VALENTINE);
+  const addPlace = () => {
+    if (more.length >= 2) return;
+    // Demo: the first extra place starts the Valentine's Day example with made-up restaurants.
+    if (demo && !more.length && (!text.trim() || /dentist/i.test(text))) {
+      setText(VALENTINE); setTo(DEMO_PLACES[0][1]); setBiz(DEMO_PLACES[0][0]);
+      setMore([{ business: DEMO_PLACES[1][0], to: DEMO_PLACES[1][1] }]);
+      return;
     }
+    const d = demo ? DEMO_PLACES[more.length + 1] : null;
+    setMore([...more, { business: d ? d[0] : '', to: d ? d[1] : '' }]);
   };
 
   // A new call starts in the language of your previous call; you can change it on the call card.
@@ -53,11 +57,11 @@ export default function Home() {
     setBusy(true);
     try {
       if (multi) {
-        const list = places.filter((p) => p.to.trim());
+        const list = [{ to, business: biz }, ...more].filter((p) => p.to.trim());
         if (!list.length) return toast('Add at least one number.');
         if (list.length > 1) {
           const href = await draftGroup(api, req, list, extra);
-          setText(''); setMulti(false);
+          setText(''); setMore([]);
           await refreshCalls();
           return router.push(href as any);
         }
@@ -117,25 +121,24 @@ export default function Home() {
           <View style={{ backgroundColor: t.surface, borderRadius: 26, borderWidth: 1, borderColor: t.line, padding: 14, paddingLeft: 18, paddingBottom: 10, ...shadow(t) }}>
             <TextInput value={text} onChangeText={setText} multiline placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 48, maxHeight: 130 }} />
-            {multi ? (
-              <View style={{ gap: 6, marginTop: 8 }}>
-                {places.map((p, i) => (
-                  <Row key={i} gap={6}>
-                    <T w={700} size={13} color={t.muted} style={{ width: 14 }}>{i + 1}</T>
-                    {numField(p.to, (v) => setPlaces(places.map((x, j) => (j === i ? { ...x, to: v } : x))), 'phone', 'Number', true)}
-                  </Row>
-                ))}
-              </View>
-            ) : (
-              <Row gap={6} style={{ marginTop: 8 }}>
-                {numField(to, setTo, 'phone', 'Number', true)}
-              </Row>
-            )}
+            <View style={{ gap: 6, marginTop: 8 }}>
+              <Row gap={6}>{numField(to, setTo, 'phone', 'Number', true)}</Row>
+              {more.map((p, i) => (
+                <Row key={i} gap={6}>
+                  {numField(p.to, (v) => setMore(more.map((x, j) => (j === i ? { ...x, to: v } : x))), 'phone', 'Another number', true)}
+                  <Pressable onPress={() => { tap(); setMore(more.filter((_, j) => j !== i)); }} hitSlop={8} style={{ padding: 6 }} accessibilityLabel="Remove this place">
+                    <Icon name="x" size={16} color={t.muted} />
+                  </Pressable>
+                </Row>
+              ))}
+            </View>
             <Row gap={6} style={{ marginTop: 8 }}>
-              <Pressable onPress={() => { tap(); toggleMulti(); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 }}>
-                <Icon name={multi ? 'x' : 'users'} size={15} color={t.text2} />
-                <Small color={t.text2} style={{ fontFamily: font[600] }}>{multi ? 'Call just one place' : 'Call up to 3 places at once'}</Small>
-              </Pressable>
+              {more.length < 2 ? (
+                <Pressable onPress={() => { tap(); addPlace(); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 }}>
+                  <Icon name="plus" size={15} color={t.text2} />
+                  <Small color={t.text2} style={{ fontFamily: font[600] }}>Add another place</Small>
+                </Pressable>
+              ) : null}
               <View style={{ flex: 1 }} />
               <MicBtn value={text} onText={setText} />
               <Pressable onPress={submit} style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: t.text, alignItems: 'center', justifyContent: 'center', opacity: text.trim() ? 1 : 0.35 }}>

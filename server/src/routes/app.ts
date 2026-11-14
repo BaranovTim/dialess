@@ -14,6 +14,7 @@ import {
   confirmCall,
   deleteHistory,
   deleteOneCall,
+  callerIdChoices,
   endAsFailed,
   getProfile,
   loadOwnCall,
@@ -75,6 +76,12 @@ export function registerAppRoutes(r: Router) {
     }
   });
 
+  // Numbers this user can call from (their own verified numbers + the Dialess number), for the call card.
+  r.get('/caller-ids', async (req) => {
+    const user = await requireUser(req);
+    return { json: { caller_ids: await callerIdChoices(user.id) } };
+  });
+
   r.get('/caller-ids/:id', async (req) => {
     const user = await requireUser(req);
     let row = await db.one<CallerId>('caller_ids', { id: eq(req.params.id!), user_id: eq(user.id) });
@@ -90,6 +97,14 @@ export function registerAppRoutes(r: Router) {
         const sid = await twilio.findVerifiedCallerId(row.phone_e164).catch(() => null);
         if (sid) {
           row = (await db.update<CallerId>('caller_ids', { id: eq(row.id) }, { status: 'verified', twilio_caller_id_sid: sid, verified_at: new Date().toISOString() }))[0] ?? row;
+        }
+        else if (row.validation_call_sid) {
+          // The validation call itself failed (for example Twilio can't call this country): say so now.
+          const st = await twilio.getCallStatus(row.validation_call_sid).catch(() => null);
+          if (st && ['failed', 'busy', 'no-answer', 'canceled'].includes(st)) {
+            row = (await db.update<CallerId>('caller_ids', { id: eq(row.id) }, { status: 'failed' }))[0] ?? row;
+            return { json: { caller_id: row, reason: st === 'failed' ? 'call_failed' : st } };
+          }
         }
       }
     }

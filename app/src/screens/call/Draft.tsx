@@ -108,6 +108,9 @@ export function DraftView(props: ViewProps) {
   const { ownNumber, callerText } = useCallerInfo();
   const c = b.call;
   const qp = useLocalSearchParams<{ schedule?: string }>();
+  // Numbers you can call from: your own verified number (the default) and the Dialess number.
+  const [choices, setChoices] = useState<any[]>([]);
+  React.useEffect(() => { api?.callerIds().then(setChoices).catch(() => {}); }, [api]);
   const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(qp.schedule === '1' && !b.call.scheduled_for ? 'schedule' : null);
   const [goal, setGoal] = useState(c.goal);
   const [who, setWho] = useState({ business: c.business_name, to: pretty(c.to_e164) });
@@ -164,6 +167,14 @@ export function DraftView(props: ViewProps) {
         <Btn title="Cancel" kind="secondary" onPress={async () => { const nc = await api!.unschedule(c.id); setB({ ...b, call: nc }); refreshCalls(); toast('Schedule cancelled. It is a draft again.'); }} style={{ flex: 0.6 }} />
       </Row>
     </>
+  ) : qp.schedule === '1' ? (
+    <>
+      <Btn title="Call later" icon="clock" onPress={() => setEdit('schedule')} />
+      <Row gap={6} style={{ justifyContent: 'center', marginTop: 10 }}>
+        <Small>Pick the day and time.</Small>
+        <Pressable onPress={confirm} hitSlop={8}><Small style={{ fontFamily: font[700] }} color={t.text}>Call now instead</Small></Pressable>
+      </Row>
+    </>
   ) : (
     <>
       <Btn title="Confirm and call" icon="phone" onPress={confirm} />
@@ -194,7 +205,26 @@ export function DraftView(props: ViewProps) {
             {numLang && numLang !== callLang(c) ? <Small>This number is in a {langName(numLang)}-speaking country.</Small> : null}
           </View>
         ), () => setEdit('lang'))}
-        {kv('phone', 'Calls from', (
+        {kv('phone', 'Calls from', choices.length > 1 ? (
+          <View style={{ gap: 8, marginTop: 6 }}>
+            {choices.map((cid) => {
+              const dialess = cid.twilio_caller_id_sid === 'dialess';
+              const sel = (c.caller_id_id || choices[0].id) === cid.id;
+              return (
+                <Pressable key={cid.id} onPress={() => { if (!sel) patch({ caller_id_id: cid.id }).catch((e) => toast(e?.message || 'Could not change it.')); }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, backgroundColor: sel ? t.text : t.surface2 }}>
+                  <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: sel ? t.bg : t.muted, alignItems: 'center', justifyContent: 'center' }}>
+                    {sel ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.bg }} /> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <T w={600} color={sel ? t.bg : t.text}>{dialess ? 'The Dialess number' : 'Your number ' + pretty(cid.phone_e164)}</T>
+                    <Small color={sel ? t.surface3 : t.muted}>{dialess ? 'If they call back, the AI tells you' : 'They can call you back directly'}</Small>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
           <View>
             <Row gap={6} style={{ flexWrap: 'wrap' }}>
               <T w={600}>{ownNumber ? 'Your number ' + pretty(callerId!.phone_e164) : callerText}</T>

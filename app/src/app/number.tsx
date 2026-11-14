@@ -39,12 +39,12 @@ export default function NumberScreen() {
         <Sub style={{ marginTop: 8, marginBottom: 18 }}>Optional. Businesses then see your number and can call you back directly. To check it's yours, we call you once and you type a code on the keypad.</Sub>
         {code ? (
           <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
-            <Pill label={noCall ? 'No call yet' : 'Calling you now'} live={!noCall} tone={noCall ? 'warn' : 'info'} />
+            <Pill label={noCall ? "Couldn't call you" : 'Calling you now'} live={!noCall} tone={noCall ? 'warn' : 'info'} />
             <T w={600} style={{ textAlign: 'center', marginVertical: 14 }}>Answer the call and type this code{'\n'}on your phone keypad</T>
             <Row gap={8}>{code.split('').map((d, i) => (
               <View key={i} style={{ width: 40, height: 52, borderRadius: 12, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}><T w={800} size={24}>{d}</T></View>
             ))}</Row>
-            {noCall ? <Notice tone="warn" icon="alert" style={{ marginTop: 16 }}>The call didn't come through. Calls keep working from the Dialess number; try again later.</Notice> : null}
+            {noCall ? <Notice tone="warn" icon="alert" style={{ marginTop: 16 }}>Our phone provider couldn't call this number. Calls to Lithuanian numbers are blocked on its side right now, and we're getting that fixed. Until then, your calls simply show the Dialess number. Nothing else changes.</Notice> : null}
             <Pressable onPress={() => { clearInterval(poll.current); setCode(null); setNoCall(false); }} style={{ marginTop: 14 }}><Small>Try again</Small></Pressable>
           </Card>
         ) : (

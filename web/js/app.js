@@ -427,6 +427,7 @@
       '<p class="small" style="margin-top:14px">Didn\'t get a call? <a class="link" href="#" data-act="verify-again">Try again</a></p></div>';
   }
   function afterVerified() {
+    S.callerChoices = null; S.callerChoicesLoading = false;
     clearInterval(timers.verify);
     var next = S.afterVerify; S.afterVerify = null;
     toast('Your number is verified');
@@ -464,16 +465,24 @@
   // The Valentine's example calls three restaurants at once (made-up places for the demo).
   var DEMO_PLACES = [['Restoranas Ąžuolas', '+370 5 210 1401'], ['Bistro Linas', '+370 5 210 1402'], ['Vyno namai Rūta', '+370 5 210 1403']];
   function placeRow(i, name, num) {
-    return '<div class="place-row"><span class="place-n">' + (i + 1) + '</span><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="Number" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
+    return '<div class="place-row"><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="' + (i ? 'Another number' : 'Number') + '" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
+      (i ? '<button type="button" class="icon-btn ghost" data-act="remove-place" data-i="' + i + '" aria-label="Remove this place">' + ico('x', 'sm') + '</button>' : '') +
       '<input type="hidden" name="business' + i + '" value="' + esc(name || '') + '"></div>';
+  }
+  // Keep what was typed in the number fields when the request box is drawn again.
+  function readPlaces() {
+    var f = $('form[data-form=draft]');
+    if (!f) return S.multiPrefill || [];
+    return [0, 1, 2].map(function (i) { var t = f['to' + i], b = f['business' + i]; return t ? [b ? b.value : '', t.value] : (S.multiPrefill || [])[i] || []; });
   }
   function renderHome() {
     var demo = Api.mode === 'demo';
     var multi = S.multi;
+    var n = S.placeCount || 1;
     var places = multi
-      ? '<div class="places">' + [0, 1, 2].map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
-      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + (demo ? '+370 5 212 3456' : '') + '" required></label>' +
-        '<input type="hidden" name="business" value="' + (demo ? 'Baltic Smile Dental' : '') + '">';
+      ? '<div class="places">' + [0, 1, 2].slice(0, n).map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
+      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + esc(S.firstNumber != null ? S.firstNumber : (demo ? '+370 5 212 3456' : '')) + '" required></label>' +
+        '<input type="hidden" name="business" value="' + esc(S.firstBusiness != null ? S.firstBusiness : (demo ? 'Baltic Smile Dental' : '')) + '">';
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
       '<div class="h1">' + (S.scheduleMode ? 'Schedule a call.' : 'Hi ' + esc(firstName()) + '.') + '<br>Who should I call?</div>' +
@@ -481,7 +490,7 @@
       '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
-      '<div class="multi-toggle"><button type="button" class="link small" data-act="toggle-multi">' + ico(multi ? 'x' : 'users', 'sm') + (multi ? ' Call just one place' : ' Call up to 3 places at once') + '</button>' +
+      '<div class="multi-toggle">' + (n < 3 ? '<button type="button" class="link small" data-act="add-place">' + ico('plus', 'sm') + ' Add another place</button>' : '') +
       (multi ? '<span class="small">Each place gets its own AI call at the same time. Questions come to you one at a time, and you pick the best answer.</span>' : '') + '</div></form>' +
       (S.billing && S.billing.enabled && !S.billing.can_call ? '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('euro') + '<div>Your balance is ' + esc(money(S.billing.balance_cents)) + '. <a class="link" href="#/balance">Add money</a> to make a call.</div></div>' : '') +
       (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
@@ -588,6 +597,16 @@
       '<button class="btn primary big block" style="margin-top:18px">' + ico('spark') + 'Update the call card</button></form>' +
       '<p class="small center" style="margin-top:12px"><a class="link" href="#" data-act="clarify-skip">Skip, show me the card</a> · you can edit everything on the card</p></div>';
   }
+  // Calls from: your own verified number (default) or the Dialess number, when you have both.
+  function callerChoiceHtml(c) {
+    var list = S.callerChoices || [];
+    var cur = c.caller_id_id && list.some(function (x) { return x.id === c.caller_id_id; }) ? c.caller_id_id : list[0].id;
+    return '<div class="caller-choices">' + list.map(function (x) {
+      var dialess = x.twilio_caller_id_sid === 'dialess';
+      return '<button class="option' + (x.id === cur ? ' sel' : '') + '" data-act="pick-caller" data-id="' + esc(x.id) + '"><span class="radio"></span><div class="grow"><b>' +
+        (dialess ? 'The Dialess number' : 'Your number ' + esc(pretty(x.phone_e164))) + '</b><div class="small">' + (dialess ? 'If they call back, the AI tells you' : 'They can call you back directly') + '</div></div></button>';
+    }).join('') + '</div>';
+  }
   function scheduleBlock(c) {
     if (c.scheduled_for) {
       return '<div class="notice info" style="margin-top:16px">' + ico('clock') + '<div><b>Scheduled for ' + esc(schedText(c.scheduled_for)) + '.</b> I\'ll call automatically then, with these limits. You get a notification when it starts.</div></div>' +
@@ -604,6 +623,10 @@
   }
 
   function viewDraft(b) {
+    if (!S.callerChoices && !S.callerChoicesLoading && Api.callerIds) {
+      S.callerChoicesLoading = true;
+      Api.callerIds().then(function (x) { S.callerChoices = x; if (x.length > 1 && S.view && S.view.bundle && S.view.bundle.call.status === 'draft') remount(); }).catch(function () {});
+    }
     var c = b.call;
     var cq = (c.agent_notes && c.agent_notes.clarify) || [];
     if (cq.length && !(S.extra[c.id] && S.extra[c.id].skipClarify)) return viewClarify(b);
@@ -627,7 +650,7 @@
         ' <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span>' +
         (Lang.forNumber(c.to_e164) && Lang.forNumber(c.to_e164) !== callLang(c) ? '<div class="small" style="margin-top:4px">' + ico('alert', 'sm') + ' This number is in a ' + esc(langName(Lang.forNumber(c.to_e164))) + '-speaking country.</div>' : '') + '</div></div></div>' +
       (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
-      '<div class="kv">' + ico('phone') + '<div><div class="k">Calls from</div><div class="v">' + (ownNumber()
+      '<div class="kv">' + ico('phone') + '<div class="grow"><div class="k">Calls from</div><div class="v">' + ((S.callerChoices || []).length > 1 ? callerChoiceHtml(c) : ownNumber()
         ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
         : 'The Dialess number<div class="small">You don\'t need a number of your own. If they call back, the AI tells you.</div>') + '</div></div></div></div>' +
       (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
@@ -636,7 +659,9 @@
       '<div class="card" style="padding:10px">' + limitsRows(c, true) + '</div>' +
       '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
       '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
-      (canCall() && c.scheduled_for ? scheduleBlock(c) : canCall()
+      (canCall() && c.scheduled_for ? scheduleBlock(c) : S.schedFlow === c.id && S.edit !== 'schedule'
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Call later</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
+        : S.schedFlow === c.id ? scheduleBlock(c) : canCall()
         ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine() + '</p>' + scheduleBlock(c)
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
       '</div></div></div>';
@@ -1105,7 +1130,7 @@
     }
     var g = { id: 'g' + Date.now().toString(36), ids: ids, text: text, created_at: new Date().toISOString(), picked: null, released: [] };
     saveGroup(g);
-    S.draftText = ''; S.multi = false;
+    S.draftText = ''; S.multi = false; S.placeCount = 1; S.multiPrefill = null; S.firstNumber = null; S.firstBusiness = null;
     await refreshList();
     go('group/' + g.id);
   }
@@ -1367,6 +1392,29 @@
       var ta = $('textarea[name=text]');
       ta.value = S.draftText; ta.focus();
     },
+    'pick-caller': function (el) { return patch({ caller_id_id: el.dataset.id }); },
+    'add-place': function () {
+      var f = $('form[data-form=draft]');
+      if (f && f.text) S.draftText = f.text.value;
+      var cur;
+      if (!S.multi) { cur = [[f && f.business ? f.business.value : '', f && f.to ? f.to.value : '']]; }
+      else cur = readPlaces();
+      S.placeCount = Math.min(3, (S.placeCount || 1) + 1);
+      S.multi = true;
+      // Demo: adding a place starts the Valentine's Day example with made-up restaurants.
+      if (Api.mode === 'demo' && S.placeCount === 2 && (!S.draftText.trim() || /dentist/i.test(S.draftText))) { S.draftText = EXAMPLES[1]; cur = DEMO_PLACES.slice(0, 2); }
+      else if (Api.mode === 'demo' && !(cur[S.placeCount - 1] || [])[1]) cur[S.placeCount - 1] = DEMO_PLACES[S.placeCount - 1];
+      S.multiPrefill = cur;
+      renderHome();
+    },
+    'remove-place': function (el) {
+      var cur = readPlaces(); cur.splice(+el.dataset.i, 1);
+      S.placeCount = Math.max(1, (S.placeCount || 1) - 1);
+      var f = $('form[data-form=draft]'); if (f && f.text) S.draftText = f.text.value;
+      if (S.placeCount === 1) { S.multi = false; S.firstNumber = (cur[0] || [])[1] || ''; S.firstBusiness = (cur[0] || [])[0] || ''; S.multiPrefill = null; }
+      else S.multiPrefill = cur;
+      renderHome();
+    },
     'toggle-multi': function () {
       S.multi = !S.multi;
       // Demo: "Call up to 3 places at once" opens the Valentine's Day example with three made-up restaurants.
@@ -1502,7 +1550,7 @@
   }
   async function draft(text, to, business, replaces) {
     var d = await Api.draft(text, to, business, replaces, lastCallLang());
-    if (S.scheduleMode && !d.blocked) S.pendingSchedule = d.call.id;
+    if (S.scheduleMode && !d.blocked) { S.pendingSchedule = d.call.id; S.schedFlow = d.call.id; }
     S.scheduleMode = false;
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
     S.draftText = '';
@@ -1568,7 +1616,7 @@
         try {
           var st = await Api.checkVerify(v.id);
           if (st === 'verified') { S.callerId = await Api.getCallerId(); afterVerified(); }
-          else if (st === 'failed') { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); toast('The code was not entered. Try again.'); }
+          else if (st === 'failed') { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); toast('Our phone provider couldn\'t call this number (calls to Lithuania are blocked on its side right now). Calls keep showing the Dialess number.'); }
         } catch (e) { /* keep polling */ }
       }, 2000);
     },
@@ -1580,8 +1628,8 @@
       btn.innerHTML = '<span class="spinner" style="border-color:rgba(128,128,128,.4);border-top-color:currentColor"></span>';
       try {
         await busy(btn, function () {
-          if (!S.multi) return draft(f.text.value.trim(), f.to.value.trim(), f.business.value.trim());
-          var places = [0, 1, 2].map(function (i) { return { to: f['to' + i].value.trim(), business: f['business' + i].value.trim() }; }).filter(function (x) { return x.to; });
+          if (!S.multi) return draft(f.text.value.trim(), f.to.value.trim(), f.business ? f.business.value.trim() : '');
+          var places = [0, 1, 2].filter(function (i) { return f['to' + i]; }).map(function (i) { return { to: f['to' + i].value.trim(), business: f['business' + i] ? f['business' + i].value.trim() : '' }; }).filter(function (x) { return x.to; });
           if (places.length < 2) { if (places[0]) return draft(f.text.value.trim(), places[0].to, places[0].business); return toast('Add at least one number.'); }
           return draftGroup(f.text.value.trim(), places);
         });

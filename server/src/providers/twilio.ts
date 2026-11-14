@@ -55,6 +55,12 @@ export async function findVerifiedCallerId(phoneE164: string): Promise<string | 
   return own.incoming_phone_numbers?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
 }
 
+/** Status of a call Twilio made (e.g. the caller ID validation call): queued, ringing, completed, failed, busy, no-answer… */
+export async function getCallStatus(callSid: string): Promise<string | null> {
+  const r = await twilio<{ status: string }>('GET', `/Calls/${callSid}.json`);
+  return r.status ?? null;
+}
+
 /** The first phone number owned on this Twilio account: the shared "Dialess number". */
 export async function firstOwnedNumber(): Promise<string | null> {
   const r = await twilio<{ incoming_phone_numbers: { phone_number: string }[] }>('GET', '/IncomingPhoneNumbers.json', [['PageSize', '1']]);

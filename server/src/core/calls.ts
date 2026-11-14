@@ -34,14 +34,26 @@ export async function verifiedCallerId(userId: string, preferredId?: string | nu
     const c = await db.one<CallerId>('caller_ids', { id: eq(preferredId), user_id: eq(userId), status: eq('verified') });
     if (c) return c;
   }
-  const own = await db.one<CallerId>('caller_ids', { user_id: eq(userId), status: eq('verified'), order: 'verified_at.desc' });
+  // Your own verified number first; the Dialess number only when you have none.
+  const own = await db.one<CallerId>('caller_ids', {
+    user_id: eq(userId), status: eq('verified'), or: '(twilio_caller_id_sid.is.null,twilio_caller_id_sid.neq.dialess)', order: 'verified_at.desc',
+  });
   return own ?? dialessCallerId(userId);
+}
+
+/** Every number this user can call from: their own verified numbers, then the Dialess number. */
+export async function callerIdChoices(userId: string): Promise<CallerId[]> {
+  const own = await db.select<CallerId>('caller_ids', {
+    user_id: eq(userId), status: eq('verified'), or: '(twilio_caller_id_sid.is.null,twilio_caller_id_sid.neq.dialess)', order: 'verified_at.desc', limit: 5,
+  });
+  const dialess = await dialessCallerId(userId);
+  return dialess ? [...own, dialess] : own;
 }
 
 // No verified number of their own (or abroad, or no phone at all): calls come from the Dialess
 // number, a number owned on the Twilio account, so it needs no validation call.
 let dialessNumber: string | null | undefined;
-async function dialessCallerId(userId: string): Promise<CallerId | null> {
+export async function dialessCallerId(userId: string): Promise<CallerId | null> {
   if (dialessNumber === undefined) {
     dialessNumber = process.env.DIALESS_NUMBER || (await twilio.firstOwnedNumber().catch(() => null)) || null;
   }
