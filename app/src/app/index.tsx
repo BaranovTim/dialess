@@ -80,7 +80,8 @@ export default function Home() {
   };
 
   const sched = calls.filter((c) => c.status === 'draft' && c.scheduled_for);
-  const recent = calls.filter((c) => !(c.status === 'draft' && c.scheduled_for)).slice(0, 3);
+  // Only the latest call that is waiting for you (yellow: needs your OK or a check). Finished ones live in History.
+  const recent = calls.filter((c) => c.status === 'finished' && (c.outcome === 'needs_ok' || c.outcome === 'unsure')).slice(0, 1);
 
   const numField = (value: string, onChange: (v: string) => void, icon: string, placeholder: string, phone?: boolean) => (
     <Row gap={6} style={{ flex: 1, backgroundColor: t.surface2, borderRadius: 999, paddingHorizontal: 12, height: 38 }}>
@@ -115,7 +116,7 @@ export default function Home() {
           ) : null}
           {recent.length ? (
             <>
-              <H3 style={{ marginBottom: 10 }}>Recent</H3>
+              <H3 style={{ marginBottom: 10 }}>Waiting for you</H3>
               <ListGroup>
                 {recent.map((c) => <ListItem key={c.id} left={<Avatar name={c.business_name || c.to_e164} size={32} />} title={c.business_name || pretty(c.to_e164)} sub={c.headline || c.goal || c.request_text}
                   right={<StatusPill call={c} />} onPress={() => router.push(('/call/' + c.id) as any)} />)}
