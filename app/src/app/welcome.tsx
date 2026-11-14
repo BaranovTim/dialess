@@ -100,10 +100,7 @@ export default function Welcome() {
               <Btn title="Use real calls instead" kind="ghost" onPress={() => saveSettings({ mode: 'live', serverUrl: settings.serverUrl || DEFAULT_SERVER })} style={{ marginTop: 10 }} />
             </>
           ) : (
-            <>
-              <Btn title="See a demo call" kind="secondary" icon="play" onPress={startDemo} style={{ marginTop: 14 }} />
-              <Small style={{ textAlign: 'center', marginTop: 8 }}>A scripted call plays on your phone. Nothing is dialled.</Small>
-            </>
+null
           )
         ) : null}
       </Screen>
