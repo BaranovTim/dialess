@@ -101,7 +101,10 @@ export const config = {
   // Prepaid balance. Calls are charged per second from the user's balance; top-ups go through Stripe Checkout.
   billing: {
     enabled: bool('BILLING_ENABLED', true),
-    currency: str('BILLING_CURRENCY', 'eur').toLowerCase(),
+    currency: str('BILLING_CURRENCY', 'usd').toLowerCase(),
+    // Any whole amount from this up can be added (the packs are just quick picks).
+    minTopupCents: num('MIN_TOPUP_CENTS', 500),
+    maxTopupCents: num('MAX_TOPUP_CENTS', 50000),
     pricePerMinuteCents: num('PRICE_PER_MINUTE_CENTS', 50),
     // Free credit every new account gets once, so people can try a call before paying.
     welcomeCreditCents: num('WELCOME_CREDIT_CENTS', 200),

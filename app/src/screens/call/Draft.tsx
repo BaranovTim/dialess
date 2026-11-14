@@ -169,7 +169,7 @@ export function DraftView(props: ViewProps) {
     </>
   ) : qp.schedule === '1' ? (
     <>
-      <Btn title="Call later" icon="clock" onPress={() => setEdit('schedule')} />
+      <Btn title="Schedule a call" icon="clock" onPress={() => setEdit('schedule')} />
       <Row gap={6} style={{ justifyContent: 'center', marginTop: 10 }}>
         <Small>Pick the day and time.</Small>
         <Pressable onPress={confirm} hitSlop={8}><Small style={{ fontFamily: font[700] }} color={t.text}>Call now instead</Small></Pressable>
@@ -178,10 +178,8 @@ export function DraftView(props: ViewProps) {
   ) : (
     <>
       <Btn title="Confirm and call" icon="phone" onPress={confirm} />
-      <Row gap={6} style={{ justifyContent: 'center', marginTop: 10 }}>
-        <Small>Nothing is dialled until you confirm.</Small>
-        <Pressable onPress={() => setEdit('schedule')} hitSlop={8}><Small style={{ fontFamily: font[700] }} color={t.text}>Call later</Small></Pressable>
-      </Row>
+      <Btn title="Schedule a call" icon="clock" kind="secondary" onPress={() => setEdit('schedule')} style={{ marginTop: 10, height: 46 }} />
+      <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.</Small>
     </>
   );
 

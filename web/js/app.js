@@ -29,6 +29,7 @@
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    chevd: '<path d="M6 9l6 6 6-6"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -306,6 +307,7 @@
     stopDictation();
     closeModal();
     S.route = parseRoute();
+    if (S.route.name !== 'welcome' && window.DialessFx) DialessFx.stop();
     S.view = null; S.edit = null; S.pick = null;
     if (!Api.getSession()) {
       if (S.route.name !== 'welcome') return go('welcome');
@@ -373,18 +375,18 @@
         '<button class="btn primary big block" style="margin-top:16px">' + ico('msg') + 'Send me a code</button></form>' +
         '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="login-step" data-step="email">Use email instead</a></p>';
     }
-    var demoLink = '<button class="btn secondary block" style="margin-top:12px" data-act="demo-start">' + ico('phone') + (demo ? 'Watch a demo call first' : 'See a demo call') + '</button>' +
-      '<p class="small center" style="margin-top:8px">A scripted call plays on this page. Nothing is dialled.</p>';
     $('#main').innerHTML = '<div class="welcome"><section class="pitch">' +
       '<div class="wordmark"><span class="mark"></span>Dialess</div>' +
       '<h1>Type what you need.<br>An AI makes the call.</h1>' +
-      '<p>Dialess phones clinics, salons and offices in Lithuania for you, in Lithuanian, and tells you what was agreed.</p>' +
+      '<p>Dialess phones clinics, salons and offices for you, anywhere in the world, in their language, and tells you what was agreed in yours.</p>' +
       '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
       '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
       '<div class="foot">You watch the call live, in your language.</div></section>' +
-      '<section class="auth"><div class="auth-box">' + form + '' + '</div></section></div>' +
+      '<section class="auth"><div class="auth-box">' + form + '</div></section>' +
+      (window.DialessLanding ? '<button class="scroll-down" data-act="scroll-down" aria-label="Scroll down to see how it works">' + ico('chevd') + '</button>' : '') + '</div>' +
       (window.DialessLanding ? DialessLanding.html() : '');
     if (window.DialessLanding) DialessLanding.mount();
+    if (window.DialessFx) DialessFx.start();
   }
 
   function renderSetup() {
@@ -440,17 +442,23 @@
     var side = $('#side');
     if (!side) return;
     var r = S.route;
-    var items = S.calls.slice(0, 14).map(function (c) {
+    var meta = callMeta();
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    var items = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && !(meta[c.id] || {}).archived; })
+      .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); }).slice(0, 14).map(function (c) {
       var k = statusKey(c);
       var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : k === 'scheduled' ? 'info' : '';
       var sub = c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
-      return '<a class="side-item' + (r.name === 'call' && r.id === c.id ? ' on' : '') + '" href="#/call/' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</span>' +
-        '<span class="grow"><b>' + esc(c.business_name || pretty(c.to_e164) || 'New call') + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
+      return '<a class="side-item' + (r.name === 'call' && r.id === c.id ? ' on' : '') + '" href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '" title="Right-click to pin, rename, archive or delete"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
+        '<span class="grow"><b>' + ((meta[c.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
     }).join('');
     var name = (S.profile && S.profile.display_name) || 'You';
     side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/"><span class="mark"></span>Dialess</a>' +
       '<a class="btn primary block new" href="#/">' + ico('plus', 'sm') + 'New call</a></div>' +
-      '<div class="side-scroll">' + (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
+      '<div class="side-scroll">' +
+        '<a class="side-sched' + (r.name === 'scheduled' ? ' on' : '') + '" href="#/scheduled">' + ico('clock', 'sm') + '<span class="grow"><b>Scheduled calls</b><span class="small">' +
+          (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</span></span></a>' +
+        (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
       '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
       '<a class="nav-item' + (r.name === 'balance' ? ' on' : '') + '" href="#/balance">' + ico('euro') + '<span class="grow">Balance</span><span class="small" data-bal-side>' + esc(balText()) + '</span></a>' +
       '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
@@ -613,7 +621,7 @@
       return '<div class="notice info" style="margin-top:16px">' + ico('clock') + '<div><b>Scheduled for ' + esc(schedText(c.scheduled_for)) + '.</b> I\'ll call automatically then, with these limits. You get a notification when it starts.</div></div>' +
         '<div class="btn-row" style="margin-top:12px"><button class="btn primary" data-act="confirm">' + ico('phone', 'sm') + 'Call now instead</button><button class="btn secondary" data-act="unschedule">Cancel schedule</button></div>';
     }
-    if (S.edit !== 'schedule') return '<p class="small center" style="margin-top:8px"><a class="link" href="#" data-act="schedule-open">' + ico('clock', 'sm') + ' Call later instead</a></p>';
+    if (S.edit !== 'schedule') return '<button class="btn secondary block sched-btn" data-act="schedule-open">' + ico('clock', 'sm') + 'Schedule a call</button>';
     var e = S.schedError;
     var def = e ? e.at : localInput(new Date(Date.now() + 3600e3));
     return '<div class="card" style="margin-top:14px;padding:16px"><div class="h3" style="margin-bottom:10px">Call later</div>' +
@@ -661,7 +669,7 @@
       '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
       '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
       (canCall() && c.scheduled_for ? scheduleBlock(c) : S.schedFlow === c.id && S.edit !== 'schedule'
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Call later</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Schedule a call</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
         : S.schedFlow === c.id ? scheduleBlock(c) : canCall()
         ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine() + '</p>' + scheduleBlock(c)
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
@@ -886,7 +894,7 @@
         (r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>They will hold the offer <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>. After that it may be gone.</div></div>' : '') +
         '<div class="h3" style="margin:22px 0 10px 4px">What should I say?</div>' +
         offs.map(function (o) {
-          var tag = o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">' + esc(o.tag || (o.fee_eur ? '+€' + o.fee_eur + ' fee' : 'Outside your limits')) + '</span>';
+          var tag = o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">' + esc(o.tag || (o.fee_eur ? '+$' + o.fee_eur + ' fee' : 'Outside your limits')) + '</span>';
           var parts = String(o.label || '').split(' · ');
           return '<button class="option' + (S.pick === o.offer_id ? ' sel' : '') + '" data-act="pick" data-id="' + esc(o.offer_id) + '"><span class="radio"></span><div class="grow"><b>' + esc(parts[0]) + '</b>' +
             (parts.length > 1 ? '<div class="small">' + esc(parts.slice(1).join(' · ')) + '</div>' : '') + '</div>' + tag + '</button>';
@@ -973,7 +981,7 @@
       '<button class="item" style="color:var(--bad)" data-act="call-delete" data-id="' + esc(id) + '">' + ico('trash') + '<div class="grow">Delete</div></button></div>' +
       '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
   }
-  function redrawDrawer() { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); }
+  function redrawDrawer() { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); renderSide(); }
   function renderScheduled() {
     var list = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; }).sort(function (a, b) { return a.scheduled_for < b.scheduled_for ? -1 : 1; });
     $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Scheduled calls</div></div>' +
@@ -1000,7 +1008,7 @@
   }
 
   // ---------------------------------------------------------------- balance and top-ups
-  function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '€' + (Math.abs(c) / 100).toFixed(2); }
+  function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toFixed(2); }
   function balText() { return S.billing && S.billing.enabled ? money(S.billing.balance_cents) : ''; }
   function costLine() {
     var b = S.billing;
@@ -1048,6 +1056,7 @@
       '<div class="small">' + (b.can_call ? 'About ' + b.minutes_left + ' min of calls' : 'Add money to make your next call') + ' · ' + esc(money(b.price_per_minute_cents)) + ' a minute</div></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Add money</div>' +
       (b.payments ? '<div class="packs">' + packs + '</div>' +
+        '<form class="custom-topup" data-form="topup-custom"><label class="numfield">$<input name="amt" type="number" inputmode="decimal" min="' + ((b.min_topup_cents || 500) / 100) + '" step="1" placeholder="Other amount, from $' + ((b.min_topup_cents || 500) / 100) + '" required></label><button class="btn primary small">Add</button></form>' +
         '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</p>' +
         (b.test_mode ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Test mode: no real money is taken. Pay with card <b>4242 4242 4242 4242</b>, any future date and any CVC.</div></div>' : '') +
         (b.demo ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Demo: top-ups are added at once, with no payment.</div></div>' : '')
@@ -1113,14 +1122,14 @@
 
   function renderBusiness() {
     var who = [['users', 'Relocation agencies', 'Your clients arrive without Lithuanian. Dialess makes their first calls: doctor, landlord, migration office.'],
-      ['brief', 'HR teams with international staff', 'Give every foreign hire calls in Lithuanian from day one, without tying up your office team.'],
+      ['brief', 'HR teams with international staff', 'Give every foreign hire calls in the local language from day one, without tying up your office team.'],
       ['globe', 'Universities and student offices', 'Exchange students book clinics, dorm repairs and appointments themselves.']];
     var what = [['users', 'Team seats', 'One account, a seat per employee or client, usage on one invoice.'],
       ['shield', 'Same safety rules', 'AI disclosure and transcription notice on every call. No card or ID numbers, ever.'],
       ['history', 'Shared results', 'Your coordinators see what was agreed, with the transcript, when the client allows it.'],
       ['sim', 'Local numbers', 'Calls from a Lithuanian number, even for people who just landed.']];
     $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Dialess for business</div></div>' +
-      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Phone calls in Lithuanian,<br>for everyone you look after.</div>' +
+      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Phone calls in any language,<br>for everyone you look after.</div>' +
       '<p class="sub" style="max-width:560px">Your people type what they need in their own language. Dialess makes the call, only agrees inside their limits, and shows them the result.</p></div>' +
       '<div class="h3" style="margin:26px 0 10px 4px">Who it\'s for</div><div class="biz-grid">' + who.map(function (x) {
         return '<div class="card"><div class="badge-ic info sm">' + ico(x[0]) + '</div><b style="display:block;margin-top:10px">' + esc(x[1]) + '</b><p class="small" style="margin-top:6px">' + esc(x[2]) + '</p></div>';
@@ -1332,6 +1341,7 @@
       window.DialessI18n && window.DialessI18n.set(el.dataset.code);
     },
     'drawer-open': function () { openDrawer(); },
+    'scroll-down': function () { var d = document.getElementById('demo'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
     'phone-resend': async function () { await Api.addPhone(S.phoneAdd.sentTo); toast('New code sent'); },
     'phone-change': function () { S.phoneAdd = null; renderPhone(); },
     'drawer-close': function (el, e) { closeDrawer(); },
@@ -1614,6 +1624,18 @@
       store.set('dialess-login-phone', r.phone); S.phoneAdd = null; S.acctPhone = { phone: r.phone, confirmed: true };
       toast('Your phone number is confirmed'); go('settings');
     },
+    'topup-custom': async function (f) {
+      var b = S.billing || {};
+      var min = b.min_topup_cents || 500, max = b.max_topup_cents || 50000;
+      var cents = Math.round(Number(String(f.amt.value).replace(',', '.')) * 100);
+      if (!(cents >= min)) return toast('The smallest top-up is ' + money(min) + '.');
+      if (cents > max) return toast('The largest top-up is ' + money(max) + '.');
+      await busy($('button', f), async function () {
+        var r = await Api.topup(cents);
+        if (r && r.url) { location.href = r.url; return; }
+        await loadBilling(); toast('Added ' + money(cents) + ' to your balance'); renderBalance();
+      });
+    },
     'call-rename': function (f) { setCallMeta(f.dataset.id, { title: f.t.value.trim() || undefined }); closeModal(); redrawDrawer(); },
     'phone-start': async function (f) {
       var r = await busy($('button', f), function () { return Api.sendCode(f.phone.value.trim()); });
@@ -1730,18 +1752,18 @@
 
   var hold = { t: null, fired: false };
   document.addEventListener('pointerdown', function (e) {
-    var it = e.target.closest && e.target.closest('.drawer-item');
+    var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
     if (!it) return;
     hold.fired = false; clearTimeout(hold.t);
     hold.t = setTimeout(function () { hold.fired = true; if (navigator.vibrate) navigator.vibrate(15); callMenu(it.dataset.call); }, 480);
   });
   ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { clearTimeout(hold.t); }, true); });
   document.addEventListener('contextmenu', function (e) {
-    var it = e.target.closest && e.target.closest('.drawer-item');
+    var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
     if (it) { e.preventDefault(); callMenu(it.dataset.call); }
   });
   document.addEventListener('click', function (e) {
-    if (hold.fired && e.target.closest('.drawer-item')) { e.preventDefault(); hold.fired = false; return; }
+    if (hold.fired && e.target.closest('.drawer-item, .side-item[data-call]')) { e.preventDefault(); hold.fired = false; return; }
     if (e.target.closest('.drawer a[href^="#/call/"]')) closeDrawer();
     var el = e.target.closest('[data-act]');
     if (!el) { if (e.target.closest('[data-close]')) closeModal(); return; }

@@ -49,7 +49,7 @@ export function registerElevenLabsRoutes(r: Router) {
       fee_eur: fee,
     };
     const v = checkOffer(offer, call.limits);
-    const label = [offer.start ? fmt(offer.start.replace(' ', 'T')) : null, offer.provider, fee ? `+€${fee} fee` : null].filter(Boolean).join(' · ');
+    const label = [offer.start ? fmt(offer.start.replace(' ', 'T')) : null, offer.provider, fee ? `+$${fee} fee` : null].filter(Boolean).join(' · ');
 
     await db.insert('call_offers', {
       call_id: call.id,

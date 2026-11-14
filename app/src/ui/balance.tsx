@@ -7,7 +7,7 @@ import type { Billing } from '../lib/api';
 import { T, tap } from './kit';
 import { Icon } from './icons';
 
-export const money = (c: number) => (c < 0 ? '−' : '') + '€' + (Math.abs(c) / 100).toFixed(2);
+export const money = (c: number) => (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
 
 /** A small balance pill for headers. Taps open the Balance screen. */
 export function BalancePill() {

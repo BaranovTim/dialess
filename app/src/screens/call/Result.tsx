@@ -131,7 +131,7 @@ export function ResultView({ b }: ViewProps) {
                     {sel ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.text }} /> : null}
                   </View>
                   <View style={{ flex: 1 }}><T w={700}>{parts[0]}</T>{parts.length > 1 ? <Small>{parts.slice(1).join(' · ')}</Small> : null}</View>
-                  {o.within_limits ? <Pill tone="ok" label="Inside your limits" /> : <Pill tone="warn" label={o.tag || (o.fee_eur ? '+€' + o.fee_eur + ' fee' : 'Outside your limits')} />}
+                  {o.within_limits ? <Pill tone="ok" label="Inside your limits" /> : <Pill tone="warn" label={o.tag || (o.fee_eur ? '+$' + o.fee_eur + ' fee' : 'Outside your limits')} />}
                 </Row>
               </Card>
             </Pressable>

@@ -1,13 +1,14 @@
 // Balance: what is left, top-ups through Stripe Checkout, and every charge and top-up.
 import React, { useCallback, useState } from 'react';
-import { AppState, Pressable, View } from 'react-native';
+import { AppState, Pressable, TextInput, View } from 'react-native';
+import { font } from '../ui/theme';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useApp } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { whenText } from '../lib/format';
 import type { Billing } from '../lib/api';
-import { Card, H3, ListGroup, ListItem, Notice, Row, Screen, Small, Spinner, T, TopBar, shadow, tap, Bold } from '../ui/kit';
+import { Btn, Card, H3, ListGroup, ListItem, Notice, Row, Screen, Small, Spinner, T, TopBar, shadow, tap, Bold } from '../ui/kit';
 import { money } from '../ui/balance';
 
 const KIND_ICON: Record<string, string> = { welcome: 'check', topup: 'plus', call: 'phone', refund: 'back', adjust: 'euro' };
@@ -17,6 +18,7 @@ export default function Balance() {
   const { api, t, toast } = useApp();
   const [b, setB] = useState<Billing | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [custom, setCustom] = useState('');
   const [paying, setPaying] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -32,6 +34,7 @@ export default function Balance() {
   }, [load]));
 
   if (s === 'welcome') return <Redirect href="/welcome" />;
+
 
   const topup = async (cents: number) => {
     if (!api || paying) return;
@@ -73,6 +76,20 @@ export default function Balance() {
                     <Small>about {Math.floor(c / b.price_per_minute_cents)} min</Small>
                   </Pressable>
                 ))}
+              </Row>
+              <Row gap={10} style={{ marginTop: 12 }}>
+                <Row gap={4} style={{ flex: 1, backgroundColor: t.surface, borderRadius: 999, paddingHorizontal: 16, height: 46, ...shadow(t) }}>
+                  <T w={700}>$</T>
+                  <TextInput value={custom} onChangeText={(v) => setCustom(v.replace(/[^\d.,]/g, ''))} keyboardType="decimal-pad" placeholder={'Other amount, from $' + ((b.min_topup_cents || 500) / 100)}
+                    placeholderTextColor={t.muted} style={{ flex: 1, fontFamily: font[600], fontSize: 16, color: t.text }} />
+                </Row>
+                <Btn small title="Add" disabled={!custom || !!paying} onPress={() => {
+                  const cents = Math.round(Number(custom.replace(',', '.')) * 100);
+                  const min = b.min_topup_cents || 500, max = b.max_topup_cents || 50000;
+                  if (!(cents >= min)) return toast('The smallest top-up is ' + money(min) + '.');
+                  if (cents > max) return toast('The largest top-up is ' + money(max) + '.');
+                  return topup(cents);
+                }} style={{ alignSelf: 'center' }} />
               </Row>
               <Small style={{ marginTop: 10, marginHorizontal: 4 }}>You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</Small>
               {b.test_mode ? (

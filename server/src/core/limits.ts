@@ -71,9 +71,9 @@ export function checkOffer(offer: OfferInput, limits: Limits): OfferVerdict {
   const maxFee = Number.isFinite(Number(limits.max_extra_fee_eur)) ? Number(limits.max_extra_fee_eur) : 0;
   if (offer.fee_eur !== undefined && offer.fee_eur !== null && Number.isFinite(Number(offer.fee_eur))) {
     const fee = Number(offer.fee_eur);
-    if (fee > maxFee) reasons.push(`The extra fee €${fee} is above the limit of €${maxFee}.`);
+    if (fee > maxFee) reasons.push(`The extra fee $${fee} is above the limit of $${maxFee}.`);
   } else {
-    confirm.push(maxFee === 0 ? 'Confirm there is no extra fee.' : `Confirm any extra fee is at most €${maxFee}.`);
+    confirm.push(maxFee === 0 ? 'Confirm there is no extra fee.' : `Confirm any extra fee is at most $${maxFee}.`);
   }
 
   if (offer.provider && limits.other_provider_ok === false) {
@@ -109,7 +109,7 @@ export function fmtWindow(w: TimeWindow): string {
 export function limitsText(l: Limits): string {
   const parts: string[] = [];
   if (l.time_windows?.length) parts.push(`Allowed times: ${l.time_windows.map(fmtWindow).join('; ')}.`);
-  parts.push(`Maximum extra fee: €${Number(l.max_extra_fee_eur) || 0}.`);
+  parts.push(`Maximum extra fee: $${Number(l.max_extra_fee_eur) || 0}.`);
   parts.push(
     l.other_provider_ok
       ? 'Another doctor or provider is fine.'

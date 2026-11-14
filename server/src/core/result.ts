@@ -149,7 +149,7 @@ export async function writeResult(call: Call, lines: TranscriptLine[]): Promise<
 
   const offerRows = offers.map((o) => ({
     offer_id: o.id,
-    label: o.label || [o.start_at ? fmt(o.start_at) : null, o.provider, o.fee_eur ? `+€${o.fee_eur} fee` : null].filter(Boolean).join(' · '),
+    label: o.label || [o.start_at ? fmt(o.start_at) : null, o.provider, o.fee_eur ? `+$${o.fee_eur} fee` : null].filter(Boolean).join(' · '),
     start: o.start_at,
     provider: o.provider,
     fee_eur: o.fee_eur,

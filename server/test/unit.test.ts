@@ -90,7 +90,7 @@ test('check_offer refuses offers outside the limits', () => {
   assert.equal(checkOffer({ start: '2026-11-20T16:45', end: '2026-11-20T17:15' }, limits).verdict, 'outside_limits');
   const fee = checkOffer({ start: '2026-11-20T14:30', fee_eur: 10 }, limits);
   assert.equal(fee.verdict, 'outside_limits');
-  assert.match(fee.reasons[0]!, /€10/);
+  assert.match(fee.reasons[0]!, /\$10/);
   assert.equal(checkOffer({}, limits).verdict, 'outside_limits'); // no time given
   const onlyPetrauskas = cleanLimits({ ...limits, other_provider_ok: false, current_provider: 'Dr Petrauskas' });
   assert.equal(checkOffer({ start: '2026-11-20T15:15', provider: 'gyd. Petrauską' }, onlyPetrauskas).verdict, 'allowed');

@@ -95,7 +95,7 @@ export interface LedgerEntry { id: string; kind: 'welcome' | 'topup' | 'call' | 
 export interface Billing {
   enabled: boolean; payments: boolean; test_mode: boolean; demo?: boolean; currency: string;
   balance_cents: number; price_per_minute_cents: number; min_start_cents: number; minutes_left: number; can_call: boolean;
-  packs_cents: number[]; ledger: LedgerEntry[];
+  packs_cents: number[]; ledger: LedgerEntry[]; min_topup_cents?: number; max_topup_cents?: number;
 }
 export interface Api {
   mode: 'live' | 'demo';

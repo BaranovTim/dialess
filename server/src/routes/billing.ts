@@ -57,6 +57,8 @@ async function summary(userId: string) {
     minutes_left: Math.floor(secondsFor(balance) / 60),
     can_call: !b.enabled || balance >= minStartCents(),
     packs_cents: b.topupPacksCents,
+    min_topup_cents: b.minTopupCents,
+    max_topup_cents: b.maxTopupCents,
     ledger: ledger.map((l) => ({ id: l.id, kind: l.kind, amount_cents: l.amount_cents, note: l.note, call_id: l.call_id, at: l.created_at })),
   };
 }
@@ -72,7 +74,8 @@ export function registerBillingRoutes(r: Router) {
   r.post('/billing/checkout', async (req) => {
     const user = await requireUser(req);
     const amount = Number(req.body?.amount_cents);
-    if (!config.billing.topupPacksCents.includes(amount)) throw bad(`Pick one of the amounts: ${config.billing.topupPacksCents.map(money).join(', ')}`);
+    const { minTopupCents: min, maxTopupCents: max } = config.billing;
+    if (!Number.isInteger(amount) || amount < min || amount > max) throw bad(`Enter an amount from ${money(min)} to ${money(max)}.`);
     if (!stripeEnabled()) throw new HttpError(503, 'payments_off', 'Top-ups are not switched on yet.');
     const base = config.billing.returnUrl || config.publicUrl;
     const back = typeof req.body?.return_to === 'string' && /^(dialess|exp\+?[\w-]*):\/\//.test(req.body.return_to) ? req.body.return_to : '';

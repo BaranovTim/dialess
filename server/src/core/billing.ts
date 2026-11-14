@@ -62,7 +62,8 @@ export async function recentLedger(userId: string, limit = 30): Promise<LedgerRo
 export function money(cents: number): string {
   const sign = cents < 0 ? '-' : '';
   const v = (Math.abs(cents) / 100).toFixed(2);
-  return B().currency === 'eur' ? `${sign}€${v}` : `${sign}${v} ${B().currency.toUpperCase()}`;
+  const sym: Record<string, string> = { usd: '$', eur: '€', gbp: '£' };
+  return sym[B().currency] ? `${sign}${sym[B().currency]}${v}` : `${sign}${v} ${B().currency.toUpperCase()}`;
 }
 
 /**
