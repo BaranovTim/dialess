@@ -1,4 +1,5 @@
-// Opening page: a thin scroll-progress bar on the right. (The drifting dots were removed.) app.js calls DialessFx.start() when it draws the first page and stop() after.
+// Opening page: faint dots drifting behind the content that join with thin lines when they come
+// close (computers only), and a thin scroll-progress bar on the right. app.js calls DialessFx.start() when it draws the first page and stop() after.
 (function () {
   var canvas = null, ctx = null, dots = [], raf = 0, bar = null, onScroll = null, onResize = null;
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -51,6 +52,17 @@
 
   function start() {
     if (bar) return;
+    // Dots only on computers (wide screens). They sit behind all text, buttons and fields.
+    if (!window.matchMedia || matchMedia('(min-width: 821px)').matches) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'fx-dots'; canvas.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(canvas, document.body.firstChild);
+      ctx = canvas.getContext('2d');
+      size();
+      onResize = function () { size(); if (reduce) frame(); };
+      addEventListener('resize', onResize);
+      frame();
+    }
     bar = document.createElement('div');
     bar.className = 'fx-progress'; bar.setAttribute('aria-hidden', 'true');
     bar.innerHTML = '<i></i>';

@@ -435,9 +435,11 @@ button.option:hover { background: var(--surface-2); }
 .side-sched.on { box-shadow: 0 0 0 2px var(--accent); }
 
 /* Opening page: drifting dots behind everything, scroll arrow, progress bar on the right */
-.fx-dots { position: fixed; inset: 0; z-index: 40; pointer-events: none; mix-blend-mode: difference; }
-.welcome { position: relative; }
-.scroll-down { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+.fx-dots { position: fixed; inset: 0; z-index: 0; pointer-events: none; mix-blend-mode: difference; }
+/* Everything on the opening page except the section backgrounds sits above the dots */
+.welcome > section > *, .lp-demo > *, .lp-why > *, .lp-end > * { position: relative; z-index: 1; }
+@media (max-width: 820px) { .fx-dots { display: none; } }
+.scroll-down { position: absolute; left: 50%; top: calc(100dvh - 62px); transform: translateX(-50%); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
   color: var(--text); background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--line); animation: nudge 2.2s ease-in-out infinite; z-index: 2; }
 .scroll-down svg { width: 22px; height: 22px; }
 @keyframes nudge { 50% { transform: translate(-50%, 6px); } }
