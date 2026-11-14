@@ -105,6 +105,9 @@ export interface Api {
   signIn(email: string, password: string): Promise<void>;
   signUp(name: string, email?: string, password?: string): Promise<void>;
   signOut(): Promise<void>;
+  accountPhone(): Promise<{ phone: string | null; confirmed: boolean }>;
+  addPhone(phone: string): Promise<{ phone: string; demoCode?: string }>;
+  confirmPhone(phone: string, code: string): Promise<{ phone: string }>;
   sendCode(phone: string): Promise<{ phone: string; demoCode?: string }>;
   verifyCode(phone: string, code: string): Promise<{ isNew: boolean }>;
   getProfile(): Promise<Profile | null>;

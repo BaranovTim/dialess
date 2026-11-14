@@ -1,56 +1,47 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../lib/state';
 import { store } from '../lib/store';
-import { Btn, Card, Field, H2, Notice, Pill, Row, Screen, Small, Sub, T, TopBar } from '../ui/kit';
+import { Btn, Field, H2, Screen, Small, Sub, T, TopBar } from '../ui/kit';
 
-// Optional: show your own number when the AI calls. Twilio calls you once and you type a code
-// on the keypad, so it knows the number is yours. Without this, calls show the Dialess number.
+// Add a phone number to an account made with email: we text a 6-digit code, you type it in.
+// (Accounts made with a phone number are already confirmed by the sign-in code.)
 export default function NumberScreen() {
-  const { api, setCallerId, toast, t } = useApp();
-  const [phone, setPhone] = useState<string>(() => store.get<string>('dialess-login-phone') || '');
-  const [code, setCode] = useState<string | null>(null);
-  const [noCall, setNoCall] = useState(false);
-  const poll = useRef<any>(null);
-  useEffect(() => () => clearInterval(poll.current), []);
+  const { api, toast } = useApp();
+  const [phone, setPhone] = useState('');
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const demo = api?.mode === 'demo';
 
-  const done = async () => { clearInterval(poll.current); setCallerId(await api!.getCallerId()); toast('Your number is verified. Calls now show it.'); router.back(); };
-  const start = async () => {
-    const v = await api!.startVerify(phone);
-    if (v.verified) return done();
-    setCode(v.code); setNoCall(false);
-    clearInterval(poll.current);
-    const started = Date.now();
-    poll.current = setInterval(async () => {
-      if (Date.now() - started > 60000) { clearInterval(poll.current); setNoCall(true); return; }
-      try {
-        const st = await api!.checkVerify(v.id);
-        if (st === 'verified') done();
-        else if (st === 'failed') { clearInterval(poll.current); setNoCall(true); }
-      } catch { /* keep polling */ }
-    }, 2000);
+  const send = async () => { const r = await api!.addPhone(phone); setSentTo(r.phone); setCode(''); };
+  const confirm = async () => {
+    const r = await api!.confirmPhone(sentTo!, code);
+    store.set('dialess-login-phone', r.phone);
+    toast('Your phone number is confirmed');
+    router.back();
   };
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen header={<TopBar title="Your phone number" />}>
-        <H2>Show your own number on calls</H2>
-        <Sub style={{ marginTop: 8, marginBottom: 18 }}>Optional. Businesses then see your number and can call you back directly. To check it's yours, we call you once and you type a code on the keypad.</Sub>
-        {code ? (
-          <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
-            <Pill label={noCall ? "Couldn't call you" : 'Calling you now'} live={!noCall} tone={noCall ? 'warn' : 'info'} />
-            <T w={600} style={{ textAlign: 'center', marginVertical: 14 }}>Answer the call and type this code{'\n'}on your phone keypad</T>
-            <Row gap={8}>{code.split('').map((d, i) => (
-              <View key={i} style={{ width: 40, height: 52, borderRadius: 12, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}><T w={800} size={24}>{d}</T></View>
-            ))}</Row>
-            {noCall ? <Notice tone="warn" icon="alert" style={{ marginTop: 16 }}>Our phone provider couldn't call this number. Calls to Lithuanian numbers are blocked on its side right now, and we're getting that fixed. Until then, your calls simply show the Dialess number. Nothing else changes.</Notice> : null}
-            <Pressable onPress={() => { clearInterval(poll.current); setCode(null); setNoCall(false); }} style={{ marginTop: 14 }}><Small>Try again</Small></Pressable>
-          </Card>
+        {sentTo ? (
+          <>
+            <H2>Enter the code</H2>
+            <Sub style={{ marginTop: 8, marginBottom: 18 }}>We sent a 6-digit code by SMS to {sentTo}.{demo ? ' In the demo it is 123456.' : ''}</Sub>
+            <Field label="Code" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 8))} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="sms-otp" placeholder="123456" autoFocus />
+            <Btn title="Confirm" onPress={confirm} disabled={code.length < 6} style={{ marginTop: 14 }} />
+            <Pressable onPress={async () => { try { await api!.addPhone(sentTo); toast('New code sent'); } catch (e: any) { toast(e?.message || 'Could not send a code.'); } }} style={{ alignItems: 'center', marginTop: 14 }}>
+              <Small>Didn't get it? <T size={13} w={700}>Send a new code</T></Small>
+            </Pressable>
+            <Pressable onPress={() => setSentTo(null)} style={{ alignItems: 'center', marginTop: 8 }}><Small>Change number</Small></Pressable>
+          </>
         ) : (
           <>
+            <H2>Add your phone number</H2>
+            <Sub style={{ marginTop: 8, marginBottom: 18 }}>We text you a code to confirm it's yours. No call needed.</Sub>
             <Field label="Your mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" placeholder="+370 612 34 567" />
-            <Btn title="Call me with a code" icon="phone" onPress={start} disabled={phone.replace(/\D/g, '').length < 8} style={{ marginTop: 14 }} />
+            <Btn title="Send me a code" icon="msg" onPress={send} disabled={phone.replace(/\D/g, '').length < 8} style={{ marginTop: 14 }} />
           </>
         )}
       </Screen>

@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native';
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
-import { store } from '../lib/store';
 import { Lang } from '../lib/api';
 import { LANGS, langName, nativeName, pretty } from '../lib/format';
 import { getAvatar, setAvatar } from '../lib/avatar';
@@ -16,7 +15,8 @@ export default function Settings() {
   const s = useSession();
   const { api, profile, setProfile, setCallerId, callerId, settings, saveSettings, setSignedIn, toast, refreshCalls, t } = useApp();
   const { ownNumber } = useCallerInfo();
-  const loginPhone = store.get<string>('dialess-login-phone');
+  const [acct, setAcct] = useState<{ phone: string | null; confirmed: boolean } | null>(null);
+  useFocusEffect(React.useCallback(() => { api?.accountPhone().then(setAcct).catch(() => {}); }, [api]));
   const [name, setName] = useState(profile?.display_name || '');
   const [fee, setFee] = useState(String(Number(profile?.default_max_fee_eur) || 0));
   const [sheet, setSheet] = useState<null | 'read' | 'speak' | 'privacy' | 'avatar'>(null);
@@ -45,10 +45,16 @@ export default function Settings() {
 
         {head('Phone number')}
         <ListGroup>
-          <ListItem icon="phone" title={ownNumber ? pretty(callerId!.phone_e164) : (loginPhone ? pretty(loginPhone) : 'Add your phone number')}
-            sub={ownNumber ? 'Verified. Businesses see this number when the AI calls.' : 'Calls now show the Dialess number. Verify your number to show it instead.'}
-            right={ownNumber ? <Pill tone="ok" label="Verified" icon="check" /> : <Row gap={4}><T w={700} size={13}>{loginPhone ? 'Verify' : 'Add'}</T><Icon name="chev" size={16} color={t.muted} /></Row>}
-            onPress={() => router.push('/number')} />
+          {acct?.confirmed && acct.phone ? (
+            <ListItem icon="phone" title={pretty(acct.phone)} sub="Confirmed by SMS." right={<Pill tone="ok" label="Verified" icon="check" />} />
+          ) : (
+            <ListItem icon="phone" title="Add your phone number" sub="We text you a code to confirm it. No call needed."
+              right={<Row gap={4}><T w={700} size={13}>Add</T><Icon name="chev" size={16} color={t.muted} /></Row>}
+              onPress={() => router.push('/number')} />
+          )}
+          <ListItem icon="users" title="Calls show" sub={ownNumber ? 'Your number ' + pretty(callerId!.phone_e164) + '. You can switch on each call card.' : 'The Dialess number. Optional: show your own number instead.'}
+            right={ownNumber ? <Pill tone="ok" label="Your number" icon="check" /> : <Row gap={4}><T w={700} size={13}>Set up</T><Icon name="chev" size={16} color={t.muted} /></Row>}
+            onPress={ownNumber ? undefined : () => router.push('/callerid')} />
         </ListGroup>
 
         {head('Appearance')}

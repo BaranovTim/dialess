@@ -171,6 +171,29 @@
         var created = j.user && j.user.created_at ? new Date(j.user.created_at).getTime() : 0;
         return { isNew: Date.now() - created < 10 * 60 * 1000 };
       },
+      // The phone number on the account. Signing in by SMS code already confirms it; an email
+      // account confirms one with an SMS code too (no verification call).
+      accountPhone: async function () {
+        var t = await token();
+        var r = await fetch(SUPA + '/auth/v1/user', { headers: { apikey: ANON, authorization: 'Bearer ' + t } });
+        var u = await r.json().catch(function () { return {}; });
+        return { phone: u.phone ? '+' + String(u.phone).replace(/^\+/, '') : null, confirmed: !!u.phone_confirmed_at, newPhone: u.new_phone ? '+' + String(u.new_phone).replace(/^\+/, '') : null };
+      },
+      addPhone: async function (phone) {
+        var who = ident(phone);
+        if (!who.phone) throw ApiError('Enter a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
+        var t = await token();
+        var r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: ANON, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ phone: who.phone }) });
+        var j = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw ApiError(/already|registered|exists/i.test(j.msg || j.message || '') ? 'This number already belongs to another Dialess account.' : (j.msg || j.message || 'Could not send the code.'), 'phone', r.status);
+        return { phone: who.phone };
+      },
+      confirmPhone: async function (phone, code) {
+        var who = ident(phone);
+        try { await auth('verify', { type: 'phone_change', phone: who.phone, token: String(code || '').replace(/\D/g, '') }); }
+        catch (e) { if (e.code === 'network') throw e; throw ApiError('That code is not right, or it expired. Check it, or send a new one.', 'bad_code', 400); }
+        return { phone: who.phone };
+      },
       signOut: async function () {
         var t = session && session.access_token;
         drop();
@@ -726,10 +749,17 @@
       getSession: function () { return session; },
       signIn: async function () { session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session); },
       signUp: async function (name) { if (name) profile.display_name = name; session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session); },
+      accountPhone: function () { return later({ phone: store.get('dialess-demo-phone'), confirmed: !!store.get('dialess-demo-phone') }); },
+      addPhone: function (phone) { var n = e164(phone); if (!n.e164) return Promise.reject(ApiError('Enter your full mobile number, for example +370 612 34 567.', 'bad_login', 400)); return later({ phone: n.e164, demoCode: '123456' }); },
+      confirmPhone: function (phone, code) {
+        if (String(code).replace(/\D/g, '') !== '123456') return Promise.reject(ApiError('That code is not right. In the demo it is 123456.', 'bad_code', 400));
+        store.set('dialess-demo-phone', phone); return later({ phone: phone });
+      },
       sendCode: function (phone) { var n = e164(phone); if (!n.e164) return Promise.reject(ApiError('Enter your full mobile number, for example +370 612 34 567.', 'bad_login', 400)); return later({ phone: n.e164, demoCode: '123456' }); },
       verifyCode: function (phone, code) {
         if (String(code).replace(/\D/g, '') !== '123456') return Promise.reject(ApiError('That code is not right. In the demo it is 123456.', 'bad_code', 400));
         session = { user: { id: 'demo', email: 'amara@example.com' } }; store.set('dialess-demo-session', session);
+        var pn = e164(phone); if (pn.e164) store.set('dialess-demo-phone', pn.e164);
         return later({ isNew: true });
       },
       signOut: async function () { session = null; store.del('dialess-demo-session'); },

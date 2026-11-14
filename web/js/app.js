@@ -271,7 +271,7 @@
     var p = location.hash.replace(/^#\/?/, '').split('/');
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
-    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance') return { name: p[0] };
+    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
     return { name: 'home' };
   }
@@ -321,6 +321,7 @@
     if (S.route.name === 'home') return renderHome();
     if (S.route.name === 'history') return renderHistory();
     if (S.route.name === 'scheduled') return renderScheduled();
+    if (S.route.name === 'phone') return renderPhone();
     if (S.route.name === 'settings') return renderSettings();
     if (S.route.name === 'balance') return renderBalance();
     if (S.route.name === 'business') return renderBusiness();
@@ -1060,7 +1061,30 @@
     loadBilling().then(function (nb) { if (nb && S.route.name === 'balance' && JSON.stringify(nb) !== JSON.stringify(b)) renderBalance(); });
   }
 
+  // Phone number on the account (confirmed by SMS) and, optionally, showing it on calls.
+  function acctPhoneHtml() {
+    var a = S.acctPhone;
+    var first = a && a.confirmed && a.phone
+      ? '<div class="item">' + ico('phone') + '<div class="grow"><b>' + esc(pretty(a.phone)) + '</b><div class="small">Confirmed by SMS.</div></div><span class="pill ok">' + ico('check', 'sm') + 'Verified</span></div>'
+      : '<a class="item" href="#/phone">' + ico('phone') + '<div class="grow"><b>Add your phone number</b><div class="small">We text you a code to confirm it. No call needed.</div></div><span class="small" style="font-weight:700;color:var(--text)">Add</span>' + ico('chev', 'sm chev') + '</a>';
+    var second = ownNumber()
+      ? '<div class="item">' + ico('users') + '<div class="grow"><b>Calls show your number</b><div class="small">' + esc(pretty(S.callerId.phone_e164)) + '. You can switch on each call card.</div></div></div>'
+      : '<a class="item" href="#/setup/number">' + ico('users') + '<div class="grow"><b>Calls show the Dialess number</b><div class="small">Optional: show your own number instead.</div></div><span class="small" style="font-weight:700;color:var(--text)">Set up</span>' + ico('chev', 'sm chev') + '</a>';
+    return first + second;
+  }
+  function renderPhone() {
+    var P = S.phoneAdd || {};
+    $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/settings" title="Back">' + ico('back') + '</a><div class="h2">Your phone number</div></div>' +
+      (P.sentTo
+        ? '<p class="sub" style="margin:0 0 16px">We sent a 6-digit code by SMS to <b>' + esc(pretty(P.sentTo)) + '</b>.' + (Api.mode === 'demo' ? ' In the demo it is <b>123456</b>.' : '') + '</p>' +
+          '<form data-form="phone-confirm"><label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus></label><button class="btn primary big block" style="margin-top:14px">Confirm</button></form>' +
+          '<p class="small center" style="margin-top:14px"><a class="link" href="#" data-act="phone-resend">Send a new code</a> · <a class="link" href="#" data-act="phone-change">Change number</a></p>'
+        : '<p class="sub" style="margin:0 0 16px">We text you a code to confirm it\'s yours. No call needed.</p>' +
+          '<form data-form="phone-add"><label class="field"><span>Your mobile number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" required autofocus></label><button class="btn primary big block" style="margin-top:14px">' + ico('msg') + 'Send me a code</button></form>') +
+      '</div>';
+  }
   function renderSettings() {
+    if (!S.acctPhoneLoading && Api.accountPhone) { S.acctPhoneLoading = true; Api.accountPhone().then(function (a) { S.acctPhone = a; var el = $('#acct-phone'); if (el) el.innerHTML = acctPhoneHtml(); }).catch(function () {}).then(function () { S.acctPhoneLoading = false; }); }
     var p = S.profile || {};
     var th = currentTheme();
     var seg = [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', '', 'System']].map(function (x) {
@@ -1069,10 +1093,7 @@
     $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
       '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
       '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
-      '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list">' +
-      '<a class="item" href="#/setup/number">' + ico('phone') + '<div class="grow"><b>' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : store.get('dialess-login-phone') ? esc(pretty(store.get('dialess-login-phone'))) : 'Add your phone number') + '</b><div class="small">' +
-        (ownNumber() ? 'Verified. Businesses see this number when the AI calls.' : 'Calls now show the Dialess number. Verify your number to show it instead.') + '</div></div>' +
-        (ownNumber() ? '<span class="pill ok">' + ico('check', 'sm') + 'Verified</span>' : '<span class="small" style="font-weight:700;color:var(--text)">Verify</span>' + ico('chev', 'sm chev')) + '</a></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list" id="acct-phone">' + acctPhoneHtml() + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
       '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
@@ -1311,6 +1332,8 @@
       window.DialessI18n && window.DialessI18n.set(el.dataset.code);
     },
     'drawer-open': function () { openDrawer(); },
+    'phone-resend': async function () { await Api.addPhone(S.phoneAdd.sentTo); toast('New code sent'); },
+    'phone-change': function () { S.phoneAdd = null; renderPhone(); },
     'drawer-close': function (el, e) { closeDrawer(); },
     'drawer-archived': function () { S.drawerArchived = !S.drawerArchived; redrawDrawer(); },
     'schedule-new': function () { S.scheduleMode = true; go(''); },
@@ -1580,6 +1603,17 @@
 
   // ---------------------------------------------------------------- forms (submits)
   var F = {
+    'phone-add': async function (f) {
+      var r = await busy($('button', f), function () { return Api.addPhone(f.phone.value.trim()); });
+      if (!r) return;
+      S.phoneAdd = { sentTo: r.phone }; renderPhone();
+    },
+    'phone-confirm': async function (f) {
+      var r = await busy($('button', f), function () { return Api.confirmPhone(S.phoneAdd.sentTo, f.code.value); });
+      if (!r) return;
+      store.set('dialess-login-phone', r.phone); S.phoneAdd = null; S.acctPhone = { phone: r.phone, confirmed: true };
+      toast('Your phone number is confirmed'); go('settings');
+    },
     'call-rename': function (f) { setCallMeta(f.dataset.id, { title: f.t.value.trim() || undefined }); closeModal(); redrawDrawer(); },
     'phone-start': async function (f) {
       var r = await busy($('button', f), function () { return Api.sendCode(f.phone.value.trim()); });
