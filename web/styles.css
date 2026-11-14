@@ -350,7 +350,7 @@ button.option:hover { background: var(--surface-2); }
 @media (max-width: 820px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { display: none; }
-  .topbar-m { display: flex; align-items: flex-start; gap: 6px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .topbar-m { display: flex; align-items: flex-start; gap: 6px; padding: 12px 16px; background: transparent; border-bottom: 0; }
   /* Phones: the first page is just the headline, the phone number and the demo. */
   .welcome { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .pitch { background: transparent; color: var(--text); padding: 26px 20px 0; }

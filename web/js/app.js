@@ -497,7 +497,7 @@
       (sched.length ? '<div class="h3" style="margin:26px 0 10px 4px;text-align:left">Scheduled</div><div class="list" style="text-align:left">' + sched.map(function (c) {
         return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
       }).join('') + '</div>' : '') +
-      '<div class="promises"><span>' + ico('shield', 'sm') + 'Says it\'s an AI and the call is transcribed</span><span>' + ico('check', 'sm') + 'Only agrees inside your limits</span><span>' + ico('lock', 'sm') + 'Audio is never recorded</span></div></div>';
+      '</div>';
     var ta = $('textarea[name=text]');
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
     ta.addEventListener('input', function () { S.draftText = ta.value; });
