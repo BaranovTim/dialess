@@ -33,7 +33,12 @@ export function LiveView({ b, reload }: ViewProps) {
 
   useEffect(() => { if (q) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); }, [q?.id]);
 
-  const answer = async (text: string) => { await api!.answer(c.id, text); await reload(); };
+  const [sentAnswer, setSentAnswer] = useState<string | null>(null);
+  const answer = async (text: string) => {
+    if (sentAnswer) return; // one tap = one answer
+    setSentAnswer(text);
+    try { await api!.answer(c.id, text); await reload(); } catch (e: any) { toast(e?.message || 'Could not send it.'); } finally { setSentAnswer(null); }
+  };
   const left = q ? Math.max(0, (Number(q.meta.timeout_s) || 30) - (now - new Date(q.meta.asked_at || q.at).getTime()) / 1000) : 0;
 
   const goalLine = c.goal;
@@ -73,6 +78,8 @@ export function LiveView({ b, reload }: ViewProps) {
               <Chip label="Hand back to the AI" icon="spark" selected onPress={() => api!.handback(c.id).then(reload)} />
             </Row>
           </View>
+        ) : q && sentAnswer ? (
+          <Row style={{ justifyContent: 'center', paddingVertical: 14 }}><Spinner /><T w={600} style={{ flexShrink: 1 }}>Passing on your answer: “{sentAnswer}”</T></Row>
         ) : q ? (
           <View style={{ backgroundColor: t.surface, borderRadius: 22, padding: 16, ...shadow(t), borderWidth: 1, borderColor: t.warn }}>
             <Row>

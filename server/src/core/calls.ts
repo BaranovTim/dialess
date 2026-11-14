@@ -140,6 +140,30 @@ export async function confirmCall(call: Call, userId: string): Promise<Call> {
   }
 }
 
+// When the call from the user's own number is rejected before it rings (some carriers block calls
+// from abroad that show a local mobile number), try once more from the Dialess number.
+export async function retryFromDialess(call: Call): Promise<boolean> {
+  if (call.started_at || (call.agent_notes as any)?.retried_from_dialess) return false;
+  const used = call.caller_id_id ? await db.one<CallerId>('caller_ids', { id: eq(call.caller_id_id) }) : null;
+  if (!used || used.twilio_caller_id_sid === 'dialess') return false;
+  const dialess = await dialessCallerId(call.user_id);
+  if (!dialess) return false;
+  const allowance = await callAllowance(call.user_id);
+  const notes = { ...(call.agent_notes || {}), retried_from_dialess: true };
+  await db.update('calls', { id: eq(call.id) }, { caller_id_id: dialess.id, agent_notes: notes });
+  await addEvent(call, { kind: 'system', text_user_lang: `Your number couldn't get through, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
+  const tw = await twilio.createCall({
+    to: call.to_e164,
+    from: dialess.phone_e164,
+    url: `${config.publicUrl}/twilio/voice/${call.id}`,
+    statusCallback: `${config.publicUrl}/twilio/status/${call.id}`,
+    timeLimitS: allowance.maxSeconds,
+  });
+  await db.update('calls', { id: eq(call.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
+  log.info('retried a failed call from the Dialess number');
+  return true;
+}
+
 // ---------- endings ----------
 
 const TWILIO_FAIL: Record<string, string> = { busy: 'busy', 'no-answer': 'no_answer', failed: 'failed', canceled: 'canceled' };

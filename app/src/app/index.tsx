@@ -7,7 +7,7 @@ import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { pretty, schedText } from '../lib/format';
 import { DEMO_PLACES, VALENTINE, draftGroup } from '../lib/groups';
-import { AppHeader, Avatar, H1, H3, ListGroup, ListItem, MicBtn, Orb, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
+import { AppHeader, Avatar, Bubble, H1, H3, ListGroup, ListItem, MicBtn, Orb, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
@@ -29,6 +29,7 @@ export default function Home() {
   const [more, setMore] = useState<{ to: string; business: string }[]>([]);
   const multi = more.length > 0;
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState('');
 
   useFocusEffect(React.useCallback(() => { refreshCalls(); }, [refreshCalls]));
   useEffect(() => { if (demo) { setTo('+370 5 212 3456'); setBiz('Baltic Smile Dental'); } }, [demo]);
@@ -54,7 +55,7 @@ export default function Home() {
     const req = text.trim();
     if (!req || busy || !api) return;
     stopDictation();
-    setBusy(true);
+    setBusy(true); setPending(req);
     try {
       if (multi) {
         const list = [{ to, business: biz }, ...more].filter((p) => p.to.trim());
@@ -93,7 +94,13 @@ export default function Home() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen scroll={false} header={<AppHeader onMenu={() => setMenu(true)} right={<Row gap={8}>{demo ? <View style={{ marginTop: 8 }}><Pill label="Demo" icon="play" /></View> : null}<BalancePill /></Row>} />}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280 }}>
+          {busy && pending ? (
+            <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingVertical: 28 }}>
+              <Bubble who="You" text={pending} mine />
+              <Row gap={10} style={{ marginLeft: 4 }}><Spinner /><T w={600} color={t.text2}>Writing the call card…</T></Row>
+            </View>
+          ) : null}
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280, display: busy && pending ? 'none' : 'flex' }}>
             <Orb size={112} />
             <H1 style={{ textAlign: 'center' }}>{scheduleMode ? 'Schedule a call.\nWho should I call?' : 'Hi ' + firstName + '.\nWho should I call?'}</H1>
             {scheduleMode ? <Small style={{ textAlign: 'center' }}>Write the request as usual. You pick the day and time on the call card.</Small> : null}

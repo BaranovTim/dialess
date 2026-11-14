@@ -126,7 +126,10 @@ export function DraftView(props: ViewProps) {
 
   const patch = async (body: any) => { const nc = await api!.patchCall(c.id, body); setB({ ...b, call: nc }); setEdit(null); };
   const confirm = async () => {
+    // Show "Calling…" right away; the server confirms in the background.
+    setB({ ...b, call: { ...c, status: 'confirmed' } });
     try { await api!.confirm(c.id); } catch (e: any) {
+      setB(b);
       // Empty balance: say why and open the Balance screen to top up.
       if (e?.code === 'insufficient_balance') { toast(e.message); router.push('/balance'); return; }
       throw e;

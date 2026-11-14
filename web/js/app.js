@@ -1149,7 +1149,10 @@
   function groups() { return store.get('dialess-groups') || {}; }
   function saveGroup(g) { var all = groups(); all[g.id] = g; store.set('dialess-groups', all); }
   async function draftGroup(text, places, replaces) {
-    var first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang());
+    showDrafting(text, places.length);
+    var first;
+    try { first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang()); }
+    catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
     var cq = (first.call.agent_notes && first.call.agent_notes.clarify) || first.clarify || [];
     if (first.blocked) { S.extra[first.call.id] = { alternatives: first.alternatives || [] }; await refreshList(); return go('call/' + first.call.id); }
     if (cq.length) { S.pendingGroup = { firstId: first.call.id, places: places }; await refreshList(); return go('call/' + first.call.id); }
@@ -1478,8 +1481,15 @@
     'limit-anytime': function () { return patch({ limits: { time_windows: [] } }); },
     confirm: function (el) {
       askNotifyPermission();
+      // Show "Calling…" at once; the server confirms in the background.
+      var b = cur(), v = S.view;
+      if (b && v && b.call.status === 'draft') {
+        var opt = Object.assign({}, b, { call: Object.assign({}, b.call, { status: 'confirmed' }) });
+        v.bundle = opt; v.mounted = 'calling'; mountCall(opt, 'calling');
+      }
       return busy(el, async function () {
-        await Api.confirm(S.view.id);
+        try { await Api.confirm(S.view.id); }
+        catch (e) { if (v && b) { v.bundle = b; v.mounted = 'draft'; mountCall(b, 'draft'); } throw e; }
         await refreshCall();
       });
     },
@@ -1581,8 +1591,18 @@
       }
     });
   }
+  function showDrafting(text, n) {
+    var m = $('#main');
+    if (!m) return;
+    m.innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call' + (n > 1 ? ' ' + n + ' places' : '') + '</div></div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(text) + '</div></div></div>' +
+      '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble"><span class="spinner" style="vertical-align:-3px;margin-right:8px"></span>Writing the call card…</div></div></div></div>';
+  }
   async function draft(text, to, business, replaces) {
-    var d = await Api.draft(text, to, business, replaces, lastCallLang());
+    if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1);
+    var d;
+    try { d = await Api.draft(text, to, business, replaces, lastCallLang()); }
+    catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
     if (S.scheduleMode && !d.blocked) { S.pendingSchedule = d.call.id; S.schedFlow = d.call.id; }
     S.scheduleMode = false;
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
@@ -1605,8 +1625,11 @@
   }
   async function sendAnswer(text) {
     text = String(text || '').trim();
-    if (!text) return;
-    await Api.answer(S.view.id, text);
+    if (!text || (S.view && S.view.answering)) return;
+    if (S.view) S.view.answering = true;
+    var foot = $('#foot');
+    if (foot) foot.innerHTML = '<div class="row" style="justify-content:center;padding:12px 0;font-weight:600"><span class="spinner"></span>Passing on your answer: “' + esc(text) + '”</div>';
+    try { await Api.answer(S.view.id, text); } finally { if (S.view) { S.view.answering = false; S.view.footKey = null; } }
     clearTimeout(timers.poll);
     await refreshCall();
   }
@@ -1770,14 +1793,26 @@
     var fn = A[el.dataset.act];
     if (!fn) return;
     if (el.tagName === 'A' || el.tagName === 'BUTTON') e.preventDefault();
-    Promise.resolve().then(function () { return fn(el, e); }).catch(fail);
+    // One tap = one request: a second click on the same button while it works is ignored.
+    if (el.dataset.working) return;
+    el.dataset.working = '1';
+    var slow = setTimeout(function () { el.classList.add('is-working'); }, 250);
+    Promise.resolve().then(function () { return fn(el, e); }).catch(fail).then(function () {
+      clearTimeout(slow); delete el.dataset.working; el.classList.remove('is-working');
+    });
   });
   document.addEventListener('submit', function (e) {
     var f = e.target.closest('form[data-form]');
     if (!f) return;
     e.preventDefault();
     var fn = F[f.dataset.form];
-    if (fn) Promise.resolve().then(function () { return fn(f); }).catch(fail);
+    if (!fn || f.dataset.working) return;
+    f.dataset.working = '1';
+    var btn = f.querySelector('button:not([type=button])');
+    var slow = setTimeout(function () { if (btn) btn.classList.add('is-working'); }, 250);
+    Promise.resolve().then(function () { return fn(f); }).catch(fail).then(function () {
+      clearTimeout(slow); delete f.dataset.working; if (btn) btn.classList.remove('is-working');
+    });
   });
   document.addEventListener('change', function (e) {
     if (e.target.matches('[data-change=call-lang]')) {

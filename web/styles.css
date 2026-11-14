@@ -447,3 +447,9 @@ button.option:hover { background: var(--surface-2); }
 .fx-progress i { position: absolute; inset: 0; background: var(--text); transform-origin: top; transform: scaleY(0); transition: transform .12s linear; }
 @media (max-width: 820px) { .fx-progress { right: 5px; height: 26vh; } }
 @media (prefers-reduced-motion: reduce) { .scroll-down { animation: none; } }
+
+/* A button that is working: one click only, a quiet spinner instead of waiting with no sign */
+.is-working { position: relative; pointer-events: none; opacity: .75; }
+.is-working::after { content: ''; position: absolute; right: 14px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

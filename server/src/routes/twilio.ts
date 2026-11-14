@@ -7,7 +7,7 @@ import { registerCall } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId } from '../types.ts';
 import { dynamicVariables } from '../core/agent.ts';
-import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, scheduleResult } from '../core/calls.ts';
+import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, retryFromDialess, scheduleResult } from '../core/calls.ts';
 import { addEvent, addTurn, listEvents } from '../core/events.ts';
 import { isLive, moveTo } from '../core/status.ts';
 
@@ -82,6 +82,8 @@ export function registerTwilioRoutes(r: Router) {
     const call = await loadCall(req.params.callId!);
     if (!call) return xml('<Response/>');
     const status = req.form.CallStatus || '';
+    // After a retry from the Dialess number, late updates about the first attempt are ignored.
+    if ((call.agent_notes as any)?.retried_from_dialess && call.twilio_call_sid && req.form.CallSid && req.form.CallSid !== call.twilio_call_sid) return xml('<Response/>');
     await db.update('calls', { id: eq(call.id) }, { twilio_status: status, twilio_call_sid: call.twilio_call_sid || req.form.CallSid || null });
 
     if (status === 'ringing') {
@@ -101,6 +103,9 @@ export function registerTwilioRoutes(r: Router) {
       }
     } else {
       const reason = failureReasonForTwilio(status);
+      if (reason === 'failed' && (await retryFromDialess(call).catch((e) => { log.warn('retry from the Dialess number failed', e?.message); return false; }))) {
+        return xml('<Response/>');
+      }
       if (reason) {
         const detail =
           reason === 'busy' ? 'The line was busy. Nothing changed.' : reason === 'no_answer' ? 'Nobody answered. Nothing changed.' : 'The call could not be connected. Nothing changed.';
