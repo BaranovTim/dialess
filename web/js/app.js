@@ -509,10 +509,9 @@
       : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + esc(S.firstNumber != null ? S.firstNumber : (demo ? '+370 5 212 3456' : '')) + '" required></label>' +
         '<input type="hidden" name="business" value="' + esc(S.firstBusiness != null ? S.firstBusiness : (demo ? 'Baltic Smile Dental' : '')) + '">';
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
-    $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
-      '<div class="h1">' + (S.scheduleMode ? 'Schedule a call.' : 'Hi ' + esc(firstName()) + '.') + '<br>Who should I call?</div>' +
+    $('#main').innerHTML = '<div class="home">' +
       (S.scheduleMode ? '<p class="sub" style="margin-top:8px">Write the request as usual. You pick the day and time on the call card.</p>' : '') +
-      '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
+      '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="Request the call" required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
       '<div class="multi-toggle">' + (n < 3 ? '<button type="button" class="link small" data-act="add-place">' + ico('plus', 'sm') + ' Add another place</button>' : '') +

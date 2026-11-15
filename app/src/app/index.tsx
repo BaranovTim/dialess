@@ -3,11 +3,11 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View 
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { HistoryDrawer } from '../ui/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApp, useCallerInfo } from '../lib/state';
+import { useApp } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { pretty, schedText } from '../lib/format';
 import { DEMO_PLACES, VALENTINE, draftGroup } from '../lib/groups';
-import { AppHeader, Avatar, Bubble, H1, H3, ListGroup, ListItem, MicBtn, Orb, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
+import { AppHeader, Avatar, Bubble, H3, ListGroup, ListItem, MicBtn, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
@@ -16,7 +16,6 @@ import { BalancePill } from '../ui/balance';
 export default function Home() {
   const s = useSession();
   const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
-  const { firstName } = useCallerInfo();
   const ins = useSafeAreaInsets();
   const params = useLocalSearchParams<{ schedule?: string }>();
   const scheduleMode = params.schedule === '1';
@@ -102,8 +101,6 @@ export default function Home() {
             </View>
           ) : null}
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280, display: busy && pending ? 'none' : 'flex' }}>
-            <Orb size={112} />
-            <H1 style={{ textAlign: 'center' }}>{scheduleMode ? 'Schedule a call.\nWho should I call?' : 'Hi ' + firstName + '.\nWho should I call?'}</H1>
             {scheduleMode ? <Small style={{ textAlign: 'center' }}>Write the request as usual. You pick the day and time on the call card.</Small> : null}
           </View>
           {sched.length ? (
@@ -127,7 +124,7 @@ export default function Home() {
 
         <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(ins.bottom, 10) }}>
           <View style={{ backgroundColor: t.surface, borderRadius: 26, borderWidth: 1, borderColor: t.line, padding: 14, paddingLeft: 18, paddingBottom: 10, ...shadow(t) }}>
-            <TextInput value={text} onChangeText={setText} multiline placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." placeholderTextColor={t.muted}
+            <TextInput value={text} onChangeText={setText} multiline placeholder="Request the call" placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 48, maxHeight: 130 }} />
             <View style={{ gap: 6, marginTop: 8 }}>
               <Row gap={6}>{numField(to, setTo, 'phone', 'Number', true)}</Row>
