@@ -1,0 +1,16 @@
+# Keep only scripts, notes and small text files from the video project.
+# Media (raw clips, renders, audio, frames, the zip, the pitch PDF) stays local.
+*
+!*/
+!.gitignore
+!*.py
+!*.js
+!*.json
+!*.swift
+!*.md
+!*.txt
+!*.html
+!*.css
+!*.svg
+!*.webmanifest
+node_modules/

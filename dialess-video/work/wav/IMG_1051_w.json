@@ -1,0 +1,296 @@
+{
+	"systeminfo": "WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | ACCELERATE = 1 | OPENMP = 1 | REPACK = 1 | ",
+	"model": {
+		"type": "small",
+		"multilingual": false,
+		"vocab": 51864,
+		"audio": {
+			"ctx": 1500,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"text": {
+			"ctx": 448,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"mels": 80,
+		"ftype": 1
+	},
+	"params": {
+		"model": "/Users/timothee8baranov/whisper-models/ggml-small.en.bin",
+		"language": "en",
+		"translate": false
+	},
+	"result": {
+		"language": "en"
+	},
+	"transcription": [
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:00,010"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 10
+			},
+			"text": ""
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,010",
+				"to": "00:00:00,350"
+			},
+			"offsets": {
+				"from": 10,
+				"to": 350
+			},
+			"text": " Booking"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,350",
+				"to": "00:00:00,500"
+			},
+			"offsets": {
+				"from": 350,
+				"to": 500
+			},
+			"text": " the"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,500",
+				"to": "00:00:00,950"
+			},
+			"offsets": {
+				"from": 500,
+				"to": 950
+			},
+			"text": " dentist,"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,950",
+				"to": "00:00:01,400"
+			},
+			"offsets": {
+				"from": 950,
+				"to": 1400
+			},
+			"text": " calling"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,400",
+				"to": "00:00:01,450"
+			},
+			"offsets": {
+				"from": 1400,
+				"to": 1450
+			},
+			"text": " the"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,450",
+				"to": "00:00:02,000"
+			},
+			"offsets": {
+				"from": 1450,
+				"to": 2000
+			},
+			"text": " landlord,"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,000",
+				"to": "00:00:02,370"
+			},
+			"offsets": {
+				"from": 2000,
+				"to": 2370
+			},
+			"text": " or"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,370",
+				"to": "00:00:02,660"
+			},
+			"offsets": {
+				"from": 2370,
+				"to": 2660
+			},
+			"text": " moving"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,660",
+				"to": "00:00:02,970"
+			},
+			"offsets": {
+				"from": 2660,
+				"to": 2970
+			},
+			"text": " your"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,970",
+				"to": "00:00:03,840"
+			},
+			"offsets": {
+				"from": 2970,
+				"to": 3840
+			},
+			"text": " haircut,"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:03,840",
+				"to": "00:00:03,870"
+			},
+			"offsets": {
+				"from": 3840,
+				"to": 3870
+			},
+			"text": " you"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:03,870",
+				"to": "00:00:04,050"
+			},
+			"offsets": {
+				"from": 3870,
+				"to": 4050
+			},
+			"text": " type"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:04,050",
+				"to": "00:00:04,240"
+			},
+			"offsets": {
+				"from": 4050,
+				"to": 4240
+			},
+			"text": " what"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:04,240",
+				"to": "00:00:04,400"
+			},
+			"offsets": {
+				"from": 4240,
+				"to": 4400
+			},
+			"text": " you"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:04,400",
+				"to": "00:00:04,880"
+			},
+			"offsets": {
+				"from": 4400,
+				"to": 4880
+			},
+			"text": " want"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:04,880",
+				"to": "00:00:05,050"
+			},
+			"offsets": {
+				"from": 4880,
+				"to": 5050
+			},
+			"text": " in"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:05,050",
+				"to": "00:00:05,300"
+			},
+			"offsets": {
+				"from": 5050,
+				"to": 5300
+			},
+			"text": " your"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:05,300",
+				"to": "00:00:06,130"
+			},
+			"offsets": {
+				"from": 5300,
+				"to": 6130
+			},
+			"text": " language"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,130",
+				"to": "00:00:06,210"
+			},
+			"offsets": {
+				"from": 6130,
+				"to": 6210
+			},
+			"text": " and"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,210",
+				"to": "00:00:06,630"
+			},
+			"offsets": {
+				"from": 6210,
+				"to": 6630
+			},
+			"text": " Dallas"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,630",
+				"to": "00:00:06,980"
+			},
+			"offsets": {
+				"from": 6630,
+				"to": 6980
+			},
+			"text": " makes"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,980",
+				"to": "00:00:07,190"
+			},
+			"offsets": {
+				"from": 6980,
+				"to": 7190
+			},
+			"text": " the"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:07,190",
+				"to": "00:00:07,700"
+			},
+			"offsets": {
+				"from": 7190,
+				"to": 7700
+			},
+			"text": " call."
+		}
+	]
+}

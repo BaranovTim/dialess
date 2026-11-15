@@ -1,0 +1,1873 @@
+// Dialess website: views and behaviour. Data comes from window.Api (see api.js).
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- helpers
+  var P = {
+    phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+    'phone-off': '<path d="M10.7 13.3a16 16 0 0 1-2.7-3.4L9.3 8.6a2 2 0 0 0 .5-2.1c-.3-.9-.6-1.8-.7-2.8A2 2 0 0 0 7.1 2h-3a2 2 0 0 0-2 2.2 19.8 19.8 0 0 0 3.1 8.6M22 2 2 22M18.6 13.3c.5.2 1 .3 1.5.4a2 2 0 0 1 1.7 2v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
+    'mic-off': '<path d="M2 2l20 20M9 9v2a3 3 0 0 0 5 2.2M15 9.3V5a3 3 0 0 0-5.7-1.3M19 10v1a7 7 0 0 1-.6 2.9M5 10v1a7 7 0 0 0 11 5.7M12 18v4"/>',
+    send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    chev: '<path d="M9 18l6-6-6-6"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    cal: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    euro: '<path d="M18 7a6 6 0 1 0 0 10M4 10h10M4 14h10"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    chevd: '<path d="M6 9l6 6 6-6"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+    hand: '<path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/>',
+    msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+    brief: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 13h20"/>',
+    plane: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+    sim: '<path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><rect x="8" y="11" width="8" height="7" rx="1"/>'
+  };
+  function ico(n, cls) { return '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (P[n] || '') + '</svg>'; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function $(sel, el) { return (el || document).querySelector(sel); }
+
+  var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtLocal(local) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(local || '');
+    if (!m) return local || '';
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return DAYS[d.getUTCDay()] + ' ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ', ' + m[4];
+  }
+  function fmtWindow(w) {
+    if (!w || !w.from || !w.to) return '';
+    if (w.from === w.to) return fmtLocal(w.from).replace(/, (\d\d:\d\d)$/, ', <b>$1</b>');
+    if (w.from.slice(0, 10) === w.to.slice(0, 10)) return fmtLocal(w.from).replace(/, (\d\d:\d\d)$/, ', <b>$1 – ' + esc(w.to.slice(11, 16)) + '</b>');
+    return fmtLocal(w.from) + ' – ' + fmtLocal(w.to);
+  }
+  function pretty(e164) {
+    var s = String(e164 || '');
+    if (s.indexOf('+370') !== 0 || s.length !== 12) return s;
+    var r = s.slice(4);
+    if (r[0] === '6') return '+370 ' + r.slice(0, 3) + ' ' + r.slice(3, 5) + ' ' + r.slice(5);
+    if (r[0] === '5') return '+370 5 ' + r.slice(1, 4) + ' ' + r.slice(4);
+    return '+370 ' + r.slice(0, 2) + ' ' + r.slice(2, 5) + ' ' + r.slice(5);
+  }
+  function initials(name) {
+    var w = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
+  }
+  function mmss(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function durText(s) { s = Math.round(s || 0); return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s'; }
+  function whenText(isoStr) {
+    if (!isoStr) return '';
+    var d = new Date(isoStr), now = new Date();
+    var t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    if (d.toDateString() === now.toDateString()) return 'today ' + t;
+    return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + t;
+  }
+  function localInput(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function schedText(isoStr) { return fmtLocal(localInput(new Date(isoStr))); }
+  function isToday(isoStr) { return new Date(isoStr).toDateString() === new Date().toDateString(); }
+
+  var LANGS = [['en', 'English', 'English'], ['lt', 'Lietuvių', 'Lithuanian'], ['uk', 'Українська', 'Ukrainian'], ['ru', 'Русский', 'Russian'], ['pl', 'Polski', 'Polish'],
+    ['be', 'Беларуская', 'Belarusian'], ['de', 'Deutsch', 'German'], ['fr', 'Français', 'French'], ['es', 'Español', 'Spanish'], ['it', 'Italiano', 'Italian'],
+    ['pt', 'Português', 'Portuguese'], ['tr', 'Türkçe', 'Turkish'], ['ar', 'العربية', 'Arabic'], ['hi', 'हिन्दी', 'Hindi'], ['ur', 'اردو', 'Urdu'], ['bn', 'বাংলা', 'Bengali'],
+    ['zh', '中文', 'Chinese'], ['ja', '日本語', 'Japanese'], ['ko', '한국어', 'Korean'], ['vi', 'Tiếng Việt', 'Vietnamese'], ['fil', 'Filipino', 'Filipino'], ['uz', 'Oʻzbekcha', 'Uzbek'],
+    ['kk', 'Қазақша', 'Kazakh'], ['ka', 'ქართული', 'Georgian'], ['az', 'Azərbaycanca', 'Azerbaijani'], ['lv', 'Latviešu', 'Latvian'], ['et', 'Eesti', 'Estonian'],
+    ['yo', 'Yorùbá', 'Yoruba'], ['ig', 'Igbo', 'Igbo'], ['ha', 'Hausa', 'Hausa']];
+  var Lang = window.DialessApi.Lang;
+  function nativeName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[1] : code; }
+  function callLang(c) { return (c && c.call_language) || 'lt'; }
+  function callLangOptions(cur, withAuto) {
+    return (withAuto ? '<option value="auto"' + (cur === 'auto' ? ' selected' : '') + '>Automatic</option>' : '') +
+      Lang.CALL_LANGS.map(function (code) { return '<option value="' + code + '"' + (code === cur ? ' selected' : '') + '>' + esc(nativeName(code)) + ' · ' + esc(langName(code)) + '</option>'; }).join('');
+  }
+  function langName(code) { var l = LANGS.filter(function (x) { return x[0] === code; })[0]; return l ? l[2] : 'English'; }
+
+  var STATUS = {
+    done: ['ok', 'Done'], needs_ok: ['warn', 'Needs OK'], unsure: ['warn', 'Unsure'], failed: ['bad', 'Failed'], blocked: ['bad', 'Blocked'],
+    draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad live', 'Live'], writing: ['info', 'Finishing']
+  };
+  function phaseOf(c) {
+    if (c.status === 'draft') return 'draft';
+    if (c.status === 'blocked') return 'blocked';
+    if (c.status === 'confirmed' || c.status === 'ringing') return 'calling';
+    if (c.status === 'in_call' || c.status === 'waiting_for_user') return 'live';
+    if (c.status === 'ended') return 'writing';
+    return 'result';
+  }
+  function statusKey(c) { var p = phaseOf(c); if (p === 'draft' && c.scheduled_for) return 'scheduled'; return p === 'result' ? (c.outcome || 'failed') : (p === 'calling' || p === 'live') ? 'live' : p; }
+  function pill(c) { var s = STATUS[statusKey(c)] || STATUS.draft; return '<span class="pill ' + s[0] + '">' + s[1] + '</span>'; }
+
+  // ---------------------------------------------------------------- state
+  var S = { profile: null, callerId: null, calls: [], route: { name: 'home' }, view: null, edit: null, pick: null, extra: {}, afterVerify: null, layout: null, draftText: '' };
+  var Api = null;
+  var store = window.DialessApi.store;
+  var timers = { poll: null, tick: null, verify: null, toast: null };
+  var Voice = { device: null, call: null, muted: false };
+
+  function firstName() { return ((S.profile && S.profile.display_name) || '').trim().split(/\s+/)[0] || 'there'; }
+  function showOriginal() { return !S.profile || S.profile.show_original !== false; }
+  // Calls always can start: without a verified number of your own they come from the Dialess number.
+  function localMode() { return false; }
+  function canCall() { return true; }
+  function presets() { return []; }
+  function ownNumber() { return !!(S.callerId && S.callerId.twilio_caller_id_sid !== 'dialess'); }
+  function fromText() { return ownNumber() ? 'your number ' + pretty(S.callerId.phone_e164) : 'the Dialess number'; }
+  // New calls start in the language of your previous call; it can be changed on the call card.
+  function lastCallLang() { var c = (S.calls || []).filter(function (x) { return x.call_language; })[0]; return c ? c.call_language : undefined; }
+  // The picture people pick after creating an account (kept in this browser).
+  var AVATARS = ['user', 'spark', 'sun', 'moon', 'globe', 'msg', 'phone', 'shield', 'bell', 'pin', 'cal', 'brief'];
+  function avatarKey() { return 'dialess-avatar:' + ((S.profile && S.profile.id) || 'me'); }
+  function userAvatar(cls) {
+    var a = store.get(avatarKey());
+    return a ? '<span class="avatar round pic ' + (cls || '') + '">' + ico(a) + '</span>' : '<span class="avatar round ' + (cls || '') + '">' + esc(initials((S.profile && S.profile.display_name) || 'You')) + '</span>';
+  }
+  function avatarGrid() {
+    var cur = store.get(avatarKey());
+    return '<div class="avatars">' + AVATARS.map(function (a) { return '<button class="avatar-opt' + (a === cur ? ' sel' : '') + '" data-act="pick-avatar" data-a="' + a + '" aria-label="' + a + '">' + ico(a) + '</button>'; }).join('') + '</div>';
+  }
+
+  // ---------------------------------------------------------------- dictation (speech to text, browser Web Speech API)
+  var SPEECH_LANG = { en: 'en-GB', lt: 'lt-LT', uk: 'uk-UA', ru: 'ru-RU', pl: 'pl-PL', be: 'be-BY', de: 'de-DE', fr: 'fr-FR', es: 'es-ES', it: 'it-IT', pt: 'pt-PT', tr: 'tr-TR',
+    ar: 'ar-SA', hi: 'hi-IN', ur: 'ur-PK', bn: 'bn-IN', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', vi: 'vi-VN', fil: 'fil-PH', uz: 'uz-UZ', kk: 'kk-KZ', ka: 'ka-GE', az: 'az-AZ',
+    lv: 'lv-LV', et: 'et-EE', yo: 'yo-NG', ig: 'ig-NG', ha: 'ha-NG' };
+  var Dict = { rec: null, btn: null, field: null };
+  function micBtn(target, cls) {
+    return '<button type="button" class="mic-btn ' + (cls || '') + '" data-act="mic" data-target="' + target + '" title="Speak instead of typing" aria-label="Speak instead of typing">' + ico('mic', 'sm') + '</button>';
+  }
+  function stopDictation() {
+    if (Dict.rec) { try { Dict.rec.stop(); } catch (e) { /* already stopped */ } }
+    if (Dict.btn) Dict.btn.classList.remove('rec');
+    document.querySelectorAll('.talk.rec').forEach(function (x) { x.classList.remove('rec'); });
+    Dict.rec = null; Dict.btn = null; Dict.field = null;
+    document.querySelectorAll('.talk .talk-label').forEach(function (x) { x.textContent = 'Tap and say what you need'; });
+  }
+  function startDictation(btn) {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('Speaking needs Chrome, Edge or Safari. You can type instead.');
+    if (Dict.btn === btn) return stopDictation();
+    stopDictation();
+    var form = btn.closest('form');
+    var field = (form && form.querySelector(btn.dataset.target)) || document.querySelector(btn.dataset.target);
+    if (!field) return;
+    var rec = new SR();
+    rec.lang = SPEECH_LANG[(S.profile && S.profile.app_language) || 'en'] || 'en-GB';
+    rec.interimResults = true; rec.continuous = true;
+    var base = field.value ? field.value.replace(/\s+$/, '') + ' ' : '';
+    rec.onresult = function (e) {
+      var text = '';
+      for (var i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+      field.value = base + text.replace(/^\s+/, '');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    rec.onerror = function (e) {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Allow the microphone to speak your request.');
+      else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('Could not hear that. Try again or type.');
+      stopDictation();
+    };
+    rec.onend = function () { if (Dict.rec === rec) stopDictation(); };
+    Dict.rec = rec; Dict.btn = btn; Dict.field = field;
+    btn.classList.add('rec');
+    if (btn.classList.contains('talk')) { var lab = $('.talk-label', btn); if (lab) lab.textContent = 'Listening… tap to stop'; }
+    field.focus();
+    try { rec.start(); } catch (e) { stopDictation(); }
+  }
+
+  // ---------------------------------------------------------------- notifications (the clinic asked something while you were away)
+  var notified = {};
+  function notify(callId, title, body) {
+    if (notified[callId]) return;
+    notified[callId] = true;
+    try {
+      if (window.Notification && Notification.permission === 'granted') {
+        var n = new Notification(title, { body: body, icon: 'logo.svg', tag: 'dialess-' + callId });
+        n.onclick = function () { window.focus(); go('call/' + callId); n.close(); };
+      }
+    } catch (e) { /* some browsers only allow notifications from a service worker */ }
+    var old = $('.notif'); if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'notif'; el.setAttribute('role', 'alert');
+    el.innerHTML = '<div class="badge-ic warn sm">' + ico('bell') + '</div><div class="grow"><b>' + esc(title) + '</b><div class="small">' + esc(body) + '</div></div>' +
+      '<button class="btn primary small" data-act="notif-open" data-id="' + esc(callId) + '">Answer</button><button class="icon-btn ghost" data-act="notif-close" aria-label="Dismiss">' + ico('x', 'sm') + '</button>';
+    document.body.appendChild(el);
+  }
+  // Push notifications: "They asked you a question" and "Done: …" arrive even when Dialess is closed.
+  // Asked once, on a tap (Confirm), then the browser's subscription is sent to the server on every visit.
+  function askNotifyPermission() {
+    try {
+      if (window.Notification && Notification.permission === 'default') Notification.requestPermission().then(function (p) { if (p === 'granted') setupPush(); });
+    } catch (e) { /* not supported */ }
+  }
+  function b64ToBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); var r = atob(s + '==='.slice((s.length + 3) % 4)); var a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
+  async function setupPush() {
+    try {
+      if (Api.mode !== 'live' || !Api.pushKey || !('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification || Notification.permission !== 'granted') return;
+      var reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(await Api.pushKey()) });
+      await Api.pushSubscribe(JSON.parse(JSON.stringify(sub)));
+    } catch (e) { console.warn('push setup failed', e); }
+  }
+  // The question the business asked that you did not answer during the call, if any.
+  function pendingQuestion(b) {
+    if (!b || !b.result || b.result.outcome !== 'needs_ok') return null;
+    return b.events.filter(function (e) {
+      return e.kind === 'question' && e.meta && (e.meta.status === 'expired' || /don.?t know|call (them )?back|not now/i.test(e.meta.answer || ''));
+    }).pop() || null;
+  }
+
+  // ---------------------------------------------------------------- theme
+  function resolveTheme(t) { return t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
+  function currentTheme() { return store.get('dialess-theme') || 'light'; }
+  function applyTheme() { document.documentElement.setAttribute('data-theme', resolveTheme(currentTheme())); }
+  function setTheme(t, quiet) {
+    store.set('dialess-theme', t);
+    applyTheme();
+    if (!quiet && Api && Api.getSession()) Api.updateProfile({ theme: t }).catch(function () {});
+  }
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+  // ---------------------------------------------------------------- toast, modal, busy
+  function toast(msg) {
+    var old = $('.toast'); if (old) old.remove();
+    var t = document.createElement('div');
+    t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    document.body.appendChild(t);
+    clearTimeout(timers.toast);
+    timers.toast = setTimeout(function () { t.remove(); }, 4200);
+  }
+  function modal(html) {
+    closeModal();
+    var m = document.createElement('div');
+    m.className = 'modal-back'; m.setAttribute('data-act', 'modal-close');
+    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(m);
+  }
+  function closeModal() { var m = $('.modal-back'); if (m) m.remove(); }
+  function fail(e) {
+    console.error(e);
+    if (e && e.code === 'unauthorized') { toast(e.message); go('welcome'); return; }
+    if (e && e.code === 'insufficient_balance') { loadBilling(); return lowBalanceModal(e.message); }
+    toast((e && e.message) || 'Something went wrong.');
+  }
+  async function busy(el, fn) {
+    if (!el || el.disabled) return;
+    el.disabled = true;
+    try { return await fn(); } finally { el.disabled = false; }
+  }
+  function copyText(text, okMsg) {
+    var done = function () { toast(okMsg || 'Copied'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { toast(text); });
+    else toast(text);
+  }
+
+  // ---------------------------------------------------------------- routing
+  function parseRoute() {
+    var p = location.hash.replace(/^#\/?/, '').split('/');
+    if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
+    if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
+    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
+    if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
+    return { name: 'home' };
+  }
+  function go(path) {
+    var h = '#/' + path;
+    if (location.hash === h || (path === '' && (location.hash === '' || location.hash === '#/'))) onRoute();
+    else location.hash = h;
+  }
+  function stopTimers() {
+    clearTimeout(timers.poll); clearInterval(timers.tick); clearInterval(timers.verify);
+    timers.poll = timers.tick = timers.verify = null;
+  }
+
+  function layout(kind) {
+    if (S.layout === kind) return;
+    S.layout = kind;
+    var app = $('#app');
+    if (kind === 'bare') { app.innerHTML = '<div id="main"></div>'; return; }
+    var note = Api.mode === 'demo' ? 'Demo mode: this plays a scripted dentist call in your browser. Nothing is dialled.'
+      : Api.simulate ? 'Simulation: calls are scripted by the server. Nothing is dialled.' : '';
+    app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="maincol">' +
+      (note ? '<div class="banner">' + ico('alert', 'sm') + esc(note) + '</div>' : '') +
+      '<div class="topbar-m"><div class="grow"><a class="wordmark" href="#/" title="New call"><span class="mark"></span>Dialess</a>' +
+      '<button class="menu-link" data-act="drawer-open" aria-label="Scheduled calls and history">' + ico('menu') + '</button></div>' +
+      '<a class="bal-chip" href="#/balance" title="Balance" data-bal-chip><span>' + esc(balText()) + '</span></a>' +
+      '<a href="#/settings" title="Settings" id="topavatar">' + userAvatar('sm') + '</a></div>' +
+      '<main class="main" id="main"></main></div></div>';
+  }
+
+  async function onRoute() {
+    stopTimers();
+    stopDictation();
+    closeModal();
+    S.route = parseRoute();
+    if (S.route.name !== 'welcome' && window.DialessFx) DialessFx.stop();
+    S.view = null; S.edit = null; S.pick = null;
+    if (!Api.getSession()) {
+      if (S.route.name !== 'welcome') return go('welcome');
+      layout('bare');
+      return renderWelcome('signup');
+    }
+    if (S.route.name === 'welcome') return go('');
+    if (!S.profile) await loadMe();
+    else if (S.route.name !== 'balance') loadBilling();
+    if (S.route.name === 'setup') { layout('bare'); return renderSetup(); }
+    layout('shell');
+    renderSide();
+    if (S.route.name === 'home') return renderHome();
+    if (S.route.name === 'history') return renderHistory();
+    if (S.route.name === 'scheduled') return renderScheduled();
+    if (S.route.name === 'phone') return renderPhone();
+    if (S.route.name === 'settings') return renderSettings();
+    if (S.route.name === 'balance') return renderBalance();
+    if (S.route.name === 'business') return renderBusiness();
+    if (S.route.name === 'call') { if (S.pendingSchedule === S.route.id) { S.edit = 'schedule'; S.pendingSchedule = null; } return openCall(S.route.id); }
+    if (S.route.name === 'group') return openGroup(S.route.id);
+  }
+
+  async function loadMe() {
+    var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls()]);
+    S.profile = got[0] || {};
+    if (S.profile.app_language) window.DialessI18n && window.DialessI18n.set(S.profile.app_language);
+    S.callerId = got[1];
+    S.calls = got[2];
+    loadBilling();
+    if (S.profile.theme && !store.get('dialess-theme')) setTheme(S.profile.theme, true);
+    setupPush();
+  }
+  async function refreshList() {
+    try { S.calls = await Api.listCalls(); renderSide(); } catch (e) { /* the list is not critical */ }
+  }
+
+  // ---------------------------------------------------------------- welcome and setup
+  // First page. Phone first: number → Next → SMS code → you're in. Email + password stays as a fallback.
+  function renderWelcome(mode) {
+    var demo = Api.mode === 'demo';
+    var L = S.login || (S.login = { step: 'phone', phone: '' });
+    var form;
+    if (L.step === 'code') {
+      form = '<div class="h2">Enter the code</div>' +
+        '<p class="sub" style="margin:8px 0 20px">We sent a 6-digit code by SMS to <b data-no-i18n>' + esc(pretty(L.phone)) + '</b>.' + (demo ? ' In the demo it is <b>123456</b>.' : '') + '</p>' +
+        '<form data-form="phone-code"><label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" required autofocus></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">Continue</button></form>' +
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="code-resend">Send a new code</a> · <a class="link" href="#" data-act="login-step" data-step="phone">Change number</a></p>';
+    } else if (L.step === 'email') {
+      var up = L.emailMode !== 'signin';
+      form = '<div class="h2">' + (up ? 'Create your account' : 'Welcome back') + '</div>' +
+        '<form data-form="' + (up ? 'signup' : 'signin') + '" style="margin-top:18px">' +
+        (up ? '<label class="field"><span>Your name</span><input name="name" autocomplete="name" placeholder="Timothee" required></label>' : '') +
+        '<label class="field"><span>Email</span><input name="email" type="email" autocomplete="username" placeholder="you@example.com" required></label>' +
+        '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" minlength="6" placeholder="At least 6 characters" required></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">' + (up ? 'Create account' : 'Sign in') + '</button></form>' +
+        '<p class="small center" style="margin-top:16px">' + (up
+          ? 'Already have an account? <a class="link" href="#" data-act="auth-mode" data-mode="signin">Sign in</a>'
+          : 'New here? <a class="link" href="#" data-act="auth-mode" data-mode="signup">Create an account</a>') +
+        '<br><a class="link" href="#" data-act="login-step" data-step="phone">Use my phone number instead</a></p>';
+    } else {
+      form = '<div class="h2">Get started</div>' +
+        '<p class="sub" style="margin:8px 0 20px">Enter your phone number. We text you a code, and you\'re in.</p>' +
+        '<form data-form="phone-start"><label class="field"><span>Your phone number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(L.phone || '') + '" required autofocus></label>' +
+        '<button class="btn primary big block" style="margin-top:16px">' + ico('msg') + 'Send me a code</button></form>' +
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="login-step" data-step="email">Use email instead</a></p>';
+    }
+    $('#main').innerHTML = '<div class="welcome"><section class="pitch">' +
+      '<div class="wordmark"><span class="mark"></span>Dialess</div>' +
+      '<h1>Type what you need.<br>An AI makes the call.</h1>' +
+      '<p>Dialess phones clinics, salons and offices for you, anywhere in the world, in their language, and tells you what was agreed in yours.</p>' +
+      '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
+      '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
+      '<div class="foot">You watch the call live, in your language.</div></section>' +
+      '<section class="auth"><div class="auth-box">' + form + '</div></section>' +
+      (window.DialessLanding ? '<button class="scroll-down" data-act="scroll-down" aria-label="Scroll down to see how it works">' + ico('chevd') + '</button>' : '') + '</div>' +
+      (window.DialessLanding ? DialessLanding.html() : '');
+    if (window.DialessLanding) DialessLanding.mount();
+    if (window.DialessFx) DialessFx.start();
+  }
+
+  function renderSetup() {
+    var step = S.route.step;
+    var html;
+    if (step === 'language') {
+      var cur = (S.profile && S.profile.app_language) || 'en';
+      var needName = !(S.profile && S.profile.display_name);
+      html = '<div class="small" style="font-weight:700">Step 1 of 2</div>' +
+        (needName ? '<div class="h2" style="margin-top:6px">What\'s your name?</div><p class="sub" style="margin:8px 0 12px">The AI says it calls on your behalf.</p>' +
+          '<label class="field"><span>Your name</span><input id="setup-name" autocomplete="name" placeholder="Timothee"></label><div style="height:22px"></div>' : '') +
+        '<div class="h2" style="margin-top:6px">Which language do you read?</div>' +
+        '<p class="sub" style="margin:8px 0 18px">You type and read in this language. On the call, the AI speaks the business\'s language, and you can choose it on each call.</p>' +
+        '<div class="langs">' + LANGS.map(function (l) {
+          return '<button class="lang' + (l[0] === cur ? ' sel' : '') + '" data-act="pick-lang" data-code="' + l[0] + '"><b data-no-i18n>' + esc(l[1]) + '</b><span>' + esc(l[2]) + '</span></button>';
+        }).join('') + '</div>' +
+        '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
+        '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
+    } else if (step === 'avatar') {
+      html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
+        '<p class="sub" style="margin:8px 0 18px">It shows at the top. Click it any time to open your settings.</p>' +
+        '<div id="avatar-grid">' + avatarGrid() + '</div>' +
+        '<button class="btn primary big block" style="margin-top:22px" data-act="setup-done">Continue</button>';
+    } else {
+      html = '<div class="h2" style="margin-top:6px">Show your own number on calls</div>' +
+        '<p class="sub" style="margin:8px 0 18px">Optional. Businesses then see your number and can call you back directly. To check it\'s yours, we call you once and you type a code on the keypad. Until then, calls show the Dialess number.</p>' +
+        '<div id="verify">' + verifyForm() + '</div>' +
+        '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>Your number is only used as caller ID for calls you confirm. Nothing is ever dialled without your click on <b>Confirm</b>.</div></div>' +
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="verify-skip">I\'ll do this later</a></p>';
+    }
+    $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + html + '</div></div>';
+  }
+  function verifyForm() {
+    return '<form data-form="verify"><label class="field"><span>Your mobile number</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(store.get('dialess-login-phone') || '') + '" required></label>' +
+      '<button class="btn primary big block" style="margin-top:14px">' + ico('phone') + 'Call me with a code</button></form>';
+  }
+  function verifyWaiting(code) {
+    var digits = String(code || '').split('').map(function (d) { return '<span>' + esc(d) + '</span>'; }).join('');
+    return '<div class="card center" style="padding:24px 16px"><span class="pill live info">Calling you now</span>' +
+      '<p style="margin:14px 0;font-weight:600">Answer the call and type this code<br>on your phone keypad</p><div class="code">' + digits + '</div>' +
+      '<p class="small" style="margin-top:14px">Didn\'t get a call? <a class="link" href="#" data-act="verify-again">Try again</a></p></div>';
+  }
+  function afterVerified() {
+    S.callerChoices = null; S.callerChoicesLoading = false;
+    clearInterval(timers.verify);
+    var next = S.afterVerify; S.afterVerify = null;
+    toast('Your number is verified');
+    if (next) location.hash = next; else go('');
+  }
+
+  // ---------------------------------------------------------------- sidebar
+  function renderSide() {
+    var side = $('#side');
+    if (!side) return;
+    var r = S.route;
+    var meta = callMeta();
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    var items = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && !(meta[c.id] || {}).archived; })
+      .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); }).slice(0, 14).map(function (c) {
+      var k = statusKey(c);
+      var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : k === 'scheduled' ? 'info' : '';
+      var sub = c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
+      return '<a class="side-item' + (r.name === 'call' && r.id === c.id ? ' on' : '') + '" href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '" title="Right-click to pin, rename, archive or delete"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
+        '<span class="grow"><b>' + ((meta[c.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
+    }).join('');
+    var name = (S.profile && S.profile.display_name) || 'You';
+    side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/"><span class="mark"></span>Dialess</a>' +
+      '<a class="btn primary block new" href="#/">' + ico('plus', 'sm') + 'New call</a></div>' +
+      '<div class="side-scroll">' +
+        '<a class="side-sched' + (r.name === 'scheduled' ? ' on' : '') + '" href="#/scheduled">' + ico('clock', 'sm') + '<span class="grow"><b>Scheduled calls</b><span class="small">' +
+          (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</span></span></a>' +
+        (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
+      '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
+      '<a class="nav-item' + (r.name === 'balance' ? ' on' : '') + '" href="#/balance">' + ico('euro') + '<span class="grow">Balance</span><span class="small" data-bal-side>' + esc(balText()) + '</span></a>' +
+      '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
+      '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>' +
+      '<a class="side-item" href="#/settings" style="margin-top:4px">' + userAvatar('sm') + '<span class="grow"><b>' + esc(name) + '</b>' +
+      '<span class="small">' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : 'Calls from the Dialess number') + '</span></span></a></div>';
+  }
+
+  // ---------------------------------------------------------------- home
+  var EXAMPLES = ['Move my dentist visit on Wednesday to Friday afternoon. Any dentist is fine, but no extra fees.',
+    'Book a table for two for Valentine’s Day dinner.',
+    'Ask if they are open on Saturday and how much a brake repair costs.', 'Cancel my haircut tomorrow and ask for the next free morning.'];
+  // The Valentine's example calls three restaurants at once (made-up places for the demo).
+  var DEMO_PLACES = [['Restoranas Ąžuolas', '+370 5 210 1401'], ['Bistro Linas', '+370 5 210 1402'], ['Vyno namai Rūta', '+370 5 210 1403']];
+  function placeRow(i, name, num) {
+    return '<div class="place-row"><label class="numfield">' + ico('phone', 'sm') + '<input name="to' + i + '" inputmode="tel" placeholder="' + (i ? 'Another number' : 'Number') + '" value="' + esc(num || '') + '"' + (i === 0 ? ' required' : '') + '></label>' +
+      (i ? '<button type="button" class="icon-btn ghost" data-act="remove-place" data-i="' + i + '" aria-label="Remove this place">' + ico('x', 'sm') + '</button>' : '') +
+      '<input type="hidden" name="business' + i + '" value="' + esc(name || '') + '"></div>';
+  }
+  // Keep what was typed in the number fields when the request box is drawn again.
+  function readPlaces() {
+    var f = $('form[data-form=draft]');
+    if (!f) return S.multiPrefill || [];
+    return [0, 1, 2].map(function (i) { var t = f['to' + i], b = f['business' + i]; return t ? [b ? b.value : '', t.value] : (S.multiPrefill || [])[i] || []; });
+  }
+  function renderHome() {
+    var demo = Api.mode === 'demo';
+    var multi = S.multi;
+    var n = S.placeCount || 1;
+    var places = multi
+      ? '<div class="places">' + [0, 1, 2].slice(0, n).map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
+      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + esc(S.firstNumber != null ? S.firstNumber : (demo ? '+370 5 212 3456' : '')) + '" required></label>' +
+        '<input type="hidden" name="business" value="' + esc(S.firstBusiness != null ? S.firstBusiness : (demo ? 'Picerija Bella' : '')) + '">';
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    $('#main').innerHTML = '<div class="home"><div class="mark-lg"></div>' +
+      '<div class="h1">' + (S.scheduleMode ? 'Schedule a call.' : 'Hi ' + esc(firstName()) + '.') + '<br>Who should I call?</div>' +
+      (S.scheduleMode ? '<p class="sub" style="margin-top:8px">Write the request as usual. You pick the day and time on the call card.</p>' : '') +
+      '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="e.g. Move my dentist visit to Friday afternoon. No extra fees." required>' + esc(S.draftText) + '</textarea>' +
+      '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
+      '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
+      '<div class="multi-toggle">' + (n < 3 ? '<button type="button" class="link small" data-act="add-place">' + ico('plus', 'sm') + ' Add another place</button>' : '') +
+      (multi ? '<span class="small">Each place gets its own AI call at the same time. Questions come to you one at a time, and you pick the best answer.</span>' : '') + '</div></form>' +
+      (S.billing && S.billing.enabled && !S.billing.can_call ? '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('euro') + '<div>Your balance is ' + esc(money(S.billing.balance_cents)) + '. <a class="link" href="#/balance">Add money</a> to make a call.</div></div>' : '') +
+      (canCall() ? '' : '<div class="notice warn" style="margin-top:22px;text-align:left">' + ico('alert') + '<div>Calls show your own number. <a class="link" href="#/setup/number">Verify your number</a> before your first call.</div></div>') +
+      (sched.length ? '<div class="h3" style="margin:26px 0 10px 4px;text-align:left">Scheduled</div><div class="list" style="text-align:left">' + sched.map(function (c) {
+        return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
+      }).join('') + '</div>' : '') +
+      '</div>';
+    var ta = $('textarea[name=text]');
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
+    ta.addEventListener('input', function () { S.draftText = ta.value; });
+    ta.focus();
+  }
+
+  // ---------------------------------------------------------------- call: load and poll
+  async function openCall(id) {
+    S.view = { id: id, phase: null, bundle: null, rendered: {}, footKey: null, sideKey: null };
+    $('#main').innerHTML = '<div class="calling"><span class="spinner"></span></div>';
+    await refreshCall();
+  }
+  async function refreshCall() {
+    var v = S.view;
+    if (!v) return;
+    var b;
+    try { b = await Api.load(v.id); }
+    catch (e) {
+      if (S.view !== v) return;
+      if (e.code === 'not_found') { toast('That call is not here any more.'); return go(''); }
+      if (e.code === 'unauthorized') return fail(e);
+      timers.poll = setTimeout(refreshCall, 2500); // a network blip: keep trying
+      return;
+    }
+    if (S.view !== v) return;
+    v.bundle = b;
+    var phase = phaseOf(b.call);
+    // "Writing the result" keeps the live screen on, so it is not a remount.
+    var mountKey = phase === 'writing' && v.phase === 'live' ? 'live' : phase;
+    if (mountKey !== v.mounted) {
+      var first = v.mounted == null;
+      v.mounted = mountKey; v.rendered = {}; v.footKey = null; v.sideKey = null;
+      mountCall(b, mountKey);
+      if (!first) refreshList(); else renderSide();
+    }
+    if (phase === 'result' && v.phase && v.phase !== 'result') {
+      var pq = pendingQuestion(b);
+      if (pq) notify(b.call.id, (b.call.business_name || 'The business') + ' asked you a question', '“' + pq.text_user_lang + '” Answer it and I\'ll call them back.');
+    }
+    v.phase = phase;
+    if (mountKey === 'live' || mountKey === 'writing') updateLive(b);
+    if (phase !== 'live' && Voice.call) hangUpVoice();
+    if (phase === 'calling' || phase === 'live' || phase === 'writing') {
+      timers.poll = setTimeout(refreshCall, phase === 'live' ? 700 : 1000);
+    } else if (phase === 'draft' && b.call.scheduled_for) {
+      timers.poll = setTimeout(refreshCall, 3000);
+    }
+  }
+  function mountCall(b, phase) {
+    clearInterval(timers.tick);
+    var m = $('#main');
+    if (phase === 'draft') m.innerHTML = viewDraft(b);
+    else if (phase === 'blocked') m.innerHTML = viewBlocked(b);
+    else if (phase === 'calling') m.innerHTML = viewCalling(b);
+    else if (phase === 'live' || phase === 'writing') { m.innerHTML = viewLive(b); timers.tick = setInterval(tick, 500); }
+    else { m.innerHTML = viewResult(b); m.scrollTop = 0; }
+  }
+
+  // ---------------------------------------------------------------- call card (draft)
+  function limitsRows(c, editable) {
+    var L = c.limits || {};
+    var w = (L.time_windows || []);
+    var rows = '';
+    if (S.edit === 'time' && editable) {
+      var cur = w[0] || { from: '', to: '' };
+      rows += '<div class="limit">' + ico('cal') + '<form class="editor" data-form="limit-time"><input class="inp" type="date" name="d" value="' + esc(cur.from.slice(0, 10)) + '" required>' +
+        '<input class="inp" type="time" name="from" value="' + esc(cur.from.slice(11, 16) || '13:00') + '" required><span>–</span><input class="inp" type="time" name="to" value="' + esc(cur.to.slice(11, 16) || '17:00') + '" required>' +
+        '<button class="btn primary small">Save</button><button type="button" class="btn secondary small" data-act="limit-anytime">Any time</button></form></div>';
+    } else {
+      rows += (w.length ? w : [null]).map(function (x, i) {
+        return '<div class="limit">' + ico('cal') + '<div>' + (x ? fmtWindow(x) : 'Time: <b>any</b>') + '</div>' + (editable && i === 0 ? '<button class="edit" data-act="edit" data-what="time">Edit</button>' : '') + '</div>';
+      }).join('');
+    }
+    var fee = Number(L.max_extra_fee_eur) || 0;
+    if (S.edit === 'fee' && editable) {
+      rows += '<div class="limit">' + ico('euro') + '<form class="editor" data-form="limit-fee"><span>Extra fees (like a booking fee) up to $</span><input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + fee + '" required><button class="btn primary small">Save</button></form></div>';
+    } else {
+      rows += '<div class="limit">' + ico('euro') + '<div>Extra fees: <b>' + (fee ? 'up to $' + fee : 'none') + '</b></div>' + (editable ? '<button class="edit" data-act="edit" data-what="fee">Edit</button>' : '') + '</div>';
+    }
+    rows += '<div class="limit">' + ico('users') + '<div>Another person: <b>' + (L.other_provider_ok === false ? 'no' + (L.current_provider ? ', only ' + esc(L.current_provider) : '') : 'OK') + '</b></div>' +
+      (editable ? '<button class="edit" data-act="toggle-provider">Change</button>' : '') + '</div>';
+    (L.must_keep || []).forEach(function (k) { rows += '<div class="limit">' + ico('lock') + '<div>' + esc(k) + '</div></div>'; });
+    return rows;
+  }
+
+  function viewClarify(b) {
+    var c = b.call, qs = c.agent_notes.clarify;
+    var pg = S.pendingGroup && S.pendingGroup.firstId === c.id ? S.pendingGroup : null;
+    return '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">A few quick questions</div></div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
+      '<div class="msg ai" style="margin-bottom:16px"><div class="avatar ai sm"></div><div><div class="bubble">Before I call' + (pg ? ' ' + pg.places.length + ' places' : '') + ', I need to know this, so I don\'t agree to something you don\'t want.</div></div></div>' +
+      '<form data-form="clarify" class="card" style="padding:20px">' + qs.map(function (q, i) {
+        return '<div class="clarify-q"><div style="font-weight:700;margin-bottom:10px">' + esc(q.question) + '</div>' +
+          (q.options && q.options.length ? '<div class="chips">' + q.options.map(function (o) { return '<button type="button" class="chip" data-act="clarify-pick" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' : '') +
+          '<div class="hintbar" style="margin-top:10px"><input name="q' + i + '" maxlength="200" placeholder="' + (q.options && q.options.length ? 'Or type or say it…' : 'Type or say it…') + '" autocomplete="off">' + micBtn('input[name=q' + i + ']') + '</div></div>';
+      }).join('') +
+      '<button class="btn primary big block" style="margin-top:18px">' + ico('spark') + 'Update the call card</button></form>' +
+      '<p class="small center" style="margin-top:12px"><a class="link" href="#" data-act="clarify-skip">Skip, show me the card</a> · you can edit everything on the card</p></div>';
+  }
+  // Calls from: your own verified number (default) or the Dialess number, when you have both.
+  function callerChoiceHtml(c) {
+    var list = S.callerChoices || [];
+    var cur = c.caller_id_id && list.some(function (x) { return x.id === c.caller_id_id; }) ? c.caller_id_id : list[0].id;
+    return '<div class="caller-choices">' + list.map(function (x) {
+      var dialess = x.twilio_caller_id_sid === 'dialess';
+      return '<button class="option' + (x.id === cur ? ' sel' : '') + '" data-act="pick-caller" data-id="' + esc(x.id) + '"><span class="radio"></span><div class="grow"><b>' +
+        (dialess ? 'The Dialess number' : 'Your number ' + esc(pretty(x.phone_e164))) + '</b><div class="small">' + (dialess ? 'If they call back, the AI tells you' : 'They can call you back directly') + '</div></div></button>';
+    }).join('') + '</div>';
+  }
+  function scheduleBlock(c) {
+    if (c.scheduled_for) {
+      return '<div class="notice info" style="margin-top:16px">' + ico('clock') + '<div><b>Scheduled for ' + esc(schedText(c.scheduled_for)) + '.</b> I\'ll call automatically then, with these limits. You get a notification when it starts.</div></div>' +
+        '<div class="btn-row" style="margin-top:12px"><button class="btn primary" data-act="confirm">' + ico('phone', 'sm') + 'Call now instead</button><button class="btn secondary" data-act="unschedule">Cancel schedule</button></div>';
+    }
+    if (S.edit !== 'schedule') return '<button class="btn secondary block sched-btn" data-act="schedule-open">' + ico('clock', 'sm') + 'Schedule a call</button>';
+    var e = S.schedError;
+    var def = e ? e.at : localInput(new Date(Date.now() + 3600e3));
+    return '<div class="card" style="margin-top:14px;padding:16px"><div class="h3" style="margin-bottom:10px">Call later</div>' +
+      '<form class="editor" data-form="schedule"><input class="inp" type="date" name="d" value="' + esc(def.slice(0, 10)) + '" required><input class="inp" type="time" name="t" value="' + esc(def.slice(11, 16)) + '" required>' +
+      '<button class="btn primary small">Schedule</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></form>' +
+      (e ? '<div class="notice warn" style="margin-top:10px">' + ico('alert') + '<div>' + esc(e.message) + (e.suggestion ? ' <button class="link" data-act="schedule-at" data-at="' + esc(e.suggestion) + '">Schedule for ' + esc(fmtLocal(e.suggestion)) + ' instead</button>' : '') + '</div></div>' : '') +
+      '<p class="small" style="margin-top:10px">' + ico('clock', 'sm') + ' I only call in business hours: Mon–Fri 8:00–18:00, Sat 10:00–14:00.</p></div>';
+  }
+
+  function viewDraft(b) {
+    if (!S.callerChoices && !S.callerChoicesLoading && Api.callerIds) {
+      S.callerChoicesLoading = true;
+      Api.callerIds().then(function (x) { S.callerChoices = x; if (x.length > 1 && S.view && S.view.bundle && S.view.bundle.call.status === 'draft') remount(); }).catch(function () {});
+    }
+    var c = b.call;
+    var cq = (c.agent_notes && c.agent_notes.clarify) || [];
+    if (cq.length && !(S.extra[c.id] && S.extra[c.id].skipClarify)) return viewClarify(b);
+    var share = (c.share_fields || []).map(function (f) { return esc(f.value); }).join(' · ') || 'Only your name';
+    var missing = (c.agent_notes && c.agent_notes.missing_info) || [];
+    var who = S.edit === 'who'
+      ? '<form data-form="who" class="stack" style="margin-bottom:16px"><label class="field"><span>Who is it?</span><input name="business" maxlength="120" value="' + esc(c.business_name) + '"></label>' +
+        '<label class="field"><span>Number to call</span><input name="to" inputmode="tel" value="' + esc(pretty(c.to_e164)) + '" required></label><div class="btn-row"><button class="btn primary small">Save</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></div></form>'
+      : '<div class="row" style="margin-bottom:18px"><div class="avatar">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b style="font-size:17px">' + esc(c.business_name || 'Unknown business') + '</b>' +
+        '<div class="small">' + esc(pretty(c.to_e164)) + '</div></div><button class="chip soft" data-act="edit" data-what="who" title="Edit who to call">' + ico('edit', 'sm') + '</button></div>';
+    var goal = S.edit === 'goal'
+      ? '<form data-form="goal"><textarea class="inp" name="goal" rows="3" maxlength="500" style="width:100%;font-weight:500" required>' + esc(c.goal) + '</textarea><div class="btn-row" style="margin-top:8px"><button class="btn primary small">Save</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></div></form>'
+      : '<div class="v">' + esc(c.goal) + ' <button class="link small" data-act="edit" data-what="goal">Edit</button></div>';
+    return '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call</div></div>' +
+      '<div class="cols"><div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
+      '<div class="card" style="padding:22px">' + who +
+      '<div class="kv">' + ico('spark') + '<div><div class="k">Goal</div>' + goal + '</div></div>' +
+      '<div class="kv">' + ico('user') + '<div><div class="k">I can share</div><div class="v">' + share + '</div></div></div>' +
+      '<div class="kv">' + ico('globe') + '<div class="grow"><div class="k">Call language · the AI speaks</div><div class="v"><select class="inp" data-change="call-lang" aria-label="Call language">' + callLangOptions(callLang(c), false) + '</select>' +
+        ' <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span>' +
+        (Lang.forNumber(c.to_e164) && Lang.forNumber(c.to_e164) !== callLang(c) ? '<div class="small" style="margin-top:4px">' + ico('alert', 'sm') + ' This number is in a ' + esc(langName(Lang.forNumber(c.to_e164))) + '-speaking country.</div>' : '') + '</div></div></div>' +
+      (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
+      '<div class="kv">' + ico('phone') + '<div class="grow"><div class="k">Calls from</div><div class="v">' + ((S.callerChoices || []).length > 1 ? callerChoiceHtml(c) : ownNumber()
+        ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
+        : 'The Dialess number<div class="small">You don\'t need a number of your own. If they call back, the AI tells you.</div>') + '</div></div></div></div>' +
+      (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
+      '</div><div>' +
+      '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
+      '<div class="card" style="padding:10px">' + limitsRows(c, true) + '</div>' +
+      '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
+      '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
+      (canCall() && c.scheduled_for ? scheduleBlock(c) : S.schedFlow === c.id && S.edit !== 'schedule'
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Schedule a call</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
+        : S.schedFlow === c.id ? scheduleBlock(c) : canCall()
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine() + '</p>' + scheduleBlock(c)
+        : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
+      '</div></div></div>';
+  }
+
+  function viewBlocked(b) {
+    var c = b.call, x = S.extra[c.id] || {};
+    var alts = x.alternatives || (c.agent_notes && c.agent_notes.alternatives) || [];
+    return '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">New call</div></div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
+      '<div class="card"><div class="row" style="margin-bottom:10px"><div class="badge-ic bad" style="width:40px;height:40px">' + ico('ban') + '</div><b style="font-size:17px">I can\'t make this call</b></div>' +
+      '<p class="sub">' + esc(c.blocked_reason || 'Dialess cannot make this call.') + '</p><div class="divider"></div><div class="h3" style="margin-bottom:10px">I never</div>' +
+      ['Make payments or read out card numbers', 'Share personal code, passport or ID numbers', 'Answer bank security questions', 'Call emergency numbers. For 112, call yourself'].map(function (t) {
+        return '<div class="check no">' + ico('x') + '<div>' + t + '</div></div>';
+      }).join('') + '</div>' +
+      (alts.length ? '<div class="h3" style="margin:22px 0 10px 4px">I can do this instead</div>' + alts.map(function (a, i) {
+        return '<button class="option" data-act="alt" data-i="' + i + '"><div class="badge-ic info sm">' + ico('help') + '</div><div class="grow"><b>' + esc(a) + '</b></div>' + ico('chev', 'chev') + '</button>';
+      }).join('') : '') +
+      '<a class="btn secondary block" style="margin-top:22px" href="#/">Ask for something else</a></div>';
+  }
+
+  function viewCalling(b) {
+    var c = b.call;
+    var name = (S.profile && S.profile.display_name) || 'you';
+    var gen = (c.agent_notes && c.agent_notes.user_name_genitive_lt) || name;
+    return '<div class="calling"><div class="ring"><span></span><span></span><div class="ring-av">' + esc(initials(c.business_name || c.to_e164)) + '</div></div>' +
+      '<div class="small" style="margin-top:30px;font-weight:700">' + (c.status === 'ringing' ? 'Ringing…' : 'Calling…') + '</div>' +
+      '<div class="h1" style="margin-top:6px;font-size:32px">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="sub" style="margin-top:6px">' + esc(pretty(c.to_e164)) + '</div>' +
+      (canCall() ? '<div class="chip soft" style="margin-top:14px;font-size:13px">' + ico(localMode() ? 'sim' : 'phone', 'sm') + 'From ' + esc(fromText()) + '</div>' : '') +
+      '<div class="card" style="margin-top:30px;text-align:left;width:100%;max-width:460px"><div class="h3" style="margin-bottom:8px">My first sentence</div>' +
+      '<p style="font-weight:600">"' + esc(Lang.disclosure('en', name)) + '"</p>' +
+      (callLang(c) !== 'en' ? '<p class="small" style="font-style:italic;margin-top:6px">' + esc(Lang.disclosure(callLang(c), callLang(c) === 'lt' ? gen : name)) + '</p>' : '') +
+      '<div class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' AI disclosure and GDPR notice, every call</div></div>' +
+      '<button class="btn danger" style="margin-top:28px" data-act="end">' + ico('phone-off') + 'Cancel</button></div>';
+  }
+
+  // ---------------------------------------------------------------- live call
+  function evHtml(e, c) {
+    var t = e.t_offset_s != null ? '<time>' + mmss(e.t_offset_s) + '</time>' : '';
+    var text = e.text_user_lang, orig = e.text_original;
+    if (e.kind === 'turn') {
+      var body = text != null ? esc(text) : esc(orig || '');
+      var o = showOriginal() && orig && text != null && orig !== text ? '<span class="orig">' + esc(orig) + '</span>' : (text == null && orig ? '<span class="orig">Translating…</span>' : '');
+      if (e.speaker === 'user') return '<div class="msg you"><div><div class="who">You ' + t + '</div><div class="bubble">' + body + o + '</div></div></div>';
+      if (e.speaker === 'ai') return '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="who">Dialess ' + t + '</div><div class="bubble">' + body + o + '</div></div></div>';
+      return '<div class="msg them"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div><div class="who">' + esc(c.business_name || 'Business') + ' ' + t + '</div><div class="bubble">' + body + o + '</div></div></div>';
+    }
+    if (e.kind === 'shield') return '<div class="sysline shield">' + ico('shield', 'sm') + esc(text) + '</div>';
+    if (e.kind === 'question') return '<div class="sysline">' + ico('help', 'sm') + 'Dialess asked you: ' + esc(text) + '</div>';
+    if (e.kind === 'answer') return '<div class="msg you"><div><div class="who">Your answer ' + t + '</div><div class="bubble">' + esc(text) + '</div></div></div>';
+    if (e.kind === 'hint') return '<div class="msg you hint"><div><div class="who">Your hint ' + t + '</div><div class="bubble">' + esc(text) + '</div></div></div>';
+    if (e.kind === 'takeover') return '<div class="sysline">' + ico('hand', 'sm') + esc(text) + '</div>';
+    var m = e.meta || {};
+    if (m.type === 'preset') return '<div class="sysline shield">' + ico('msg', 'sm') + esc(text) + '</div>';
+    if (m.type === 'offline') return '<div class="sysline warn">' + ico('bell', 'sm') + esc(text) + '</div>';
+    if (m.type === 'limit_check') return '<div class="sysline' + (m.verdict === 'allowed' ? '' : ' warn') + '">' + ico(m.verdict === 'allowed' ? 'check' : 'alert', 'sm') + esc(text) + '</div>';
+    return '<div class="sysline">' + ico(m.type === 'ended' || m.type === 'user_end' ? 'phone-off' : 'lock', 'sm') + esc(text) + '</div>';
+  }
+  function syncTranscript(box, b, v) {
+    var near = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+    var added = false;
+    b.events.forEach(function (e) {
+      var sig = (e.text_user_lang || '') + '|' + (e.text_original || '') + '|' + ((e.meta && e.meta.status) || '');
+      var known = v.rendered[e.id];
+      if (known === sig) return;
+      var wrap = document.createElement('div');
+      wrap.innerHTML = evHtml(e, b.call);
+      var node = wrap.firstChild;
+      node.setAttribute('data-ev', e.id);
+      var old = known !== undefined && box.querySelector('[data-ev="' + e.id + '"]');
+      if (old) { node.style.animation = 'none'; box.replaceChild(node, old); } else { box.appendChild(node); added = true; }
+      v.rendered[e.id] = sig;
+    });
+    if (added && near) box.scrollTop = box.scrollHeight;
+  }
+
+  function viewLive(b) {
+    var c = b.call;
+    return '<div class="livecall"><div class="live-main"><div class="callhead"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div>' +
+      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · ' + esc(nativeName(callLang(c))) + ' → ' + esc(langName(c.user_language)) + '</div></div>' +
+      '<span class="pill live bad" id="livepill">LIVE</span></div>' +
+      '<div class="transcript" id="tr" aria-live="polite"></div><div class="live-foot" id="foot"></div></div>' +
+      '<aside class="live-side" id="lside"></aside></div>';
+  }
+  function updateLive(b) {
+    var v = S.view, c = b.call;
+    var box = $('#tr');
+    if (!box) return;
+    syncTranscript(box, b, v);
+
+    var ended = c.status === 'ended';
+    var q = c.status === 'waiting_for_user' ? b.events.filter(function (e) { return e.kind === 'question' && e.meta && e.meta.status === 'waiting'; }).pop() : null;
+    var mode = ended ? 'writing' : c.speaking === 'user' ? 'speaking' : q ? 'ask:' + q.id : 'hint';
+    if (mode !== v.footKey) {
+      v.footKey = mode;
+      var foot = $('#foot');
+      stopDictation();
+      if (ended) {
+        foot.innerHTML = '<div class="row" style="justify-content:center;padding:10px 0;font-weight:600"><span class="spinner"></span>The call has ended. Writing the result…</div>';
+      } else if (c.speaking === 'user') {
+        foot.innerHTML = '<div class="speaking"><div class="seg"><button disabled title="Coming soon">AI interprets for me · soon</button><button class="on">I speak ' + esc(langName(callLang(c))) + '</button></div>' +
+          '<div class="wave">' + new Array(13).join('<i></i>') + '</div><div style="font-weight:700">' + (Voice.call ? 'You\'re speaking' : (Api.simulate ? 'You\'re speaking (simulated, no audio)' : 'Connecting your microphone…')) + '</div>' +
+          '<div class="btn-row" style="justify-content:center"><button class="btn secondary small" data-act="mute">' + ico('mic', 'sm') + '<span id="mutelabel">Mute</span></button>' +
+          '<button class="btn primary small" data-act="handback">' + ico('spark', 'sm') + 'Hand back to the AI</button></div></div>';
+      } else if (q) {
+        var opts = (q.meta.options || []).map(function (o) { return '<button class="chip" data-act="answer" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('');
+        foot.innerHTML = '<div class="ask"><div class="row"><span class="pill info">' + ico('help', 'sm') + 'I need your answer</span><span class="grow"></span>' +
+          '<span class="small">' + ico('clock', 'sm') + ' <span id="waiting" data-at="' + esc(q.meta.asked_at || q.at) + '" data-limit="' + esc(q.meta.timeout_s || 30) + '">0:30</span> left</span></div>' +
+          '<div class="q">' + esc(q.text_user_lang) + '</div><div class="chips">' + opts + '</div>' +
+          '<form class="hintbar" data-form="answer"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form>' +
+          '<div class="row small" style="margin-top:10px;gap:8px">' + ico('bell', 'sm') + '<span class="grow">Busy? If you don\'t answer, I tell them I\'ll call back, and you answer later.</span>' +
+          '<button class="link small" data-act="answer" data-a="Not now, call them back later">Not now, call back later</button></div></div>';
+        var inp = $('input[name=a]', foot); if (inp) inp.focus();
+      } else {
+        foot.innerHTML = '<form class="hintbar" data-form="hint"><input name="h" maxlength="300" placeholder="Type or say a hint for the AI, e.g. ‘ask for Dr Petrauskas’" autocomplete="off">' + micBtn('input[name=h]') + '<button class="send sm" aria-label="Send hint">' + ico('send', 'sm') + '</button></form>';
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    var sideKey = (ended ? 'e' : 'l') + c.speaking;
+    if (sideKey !== v.sideKey) {
+      v.sideKey = sideKey;
+      var pillEl = $('#livepill');
+      if (pillEl && ended) { pillEl.className = 'pill info'; pillEl.textContent = 'Ended'; }
+      $('#lside').innerHTML = '<div class="side-info"><div class="h3" style="margin-bottom:8px">Goal</div><div style="font-weight:600">' + esc(c.goal) + '</div></div>' +
+        '<div class="side-info"><div class="h3" style="margin-bottom:8px">Your limits</div>' + limitsRows(c, false) + '</div>' +
+        (presets().length ? '<div class="side-info"><div class="h3" style="margin-bottom:8px">Ready answers</div>' + presets().map(function (a) { return '<div class="limit">' + ico('msg') + '<div>' + esc(a) + '</div></div>'; }).join('') + '</div>' : '') +
+        '<div class="side-info notice info">' + ico('lock') + '<div>Audio is not recorded. Only this text is kept, and the business was told so.</div></div>' +
+        (ended ? '' : '<div class="live-ctl">' + (c.speaking === 'user' ? '' : '<button class="btn secondary block" data-act="takeover">' + ico('mic') + 'Take over by voice</button>') +
+          '<button class="btn danger block" data-act="end">' + ico('phone-off') + 'End call</button></div>');
+    }
+    tick();
+  }
+  function tick() {
+    var v = S.view;
+    if (!v || !v.bundle) return;
+    var c = v.bundle.call, t = $('#timer');
+    if (t && c.started_at) {
+      var end = c.ended_at ? new Date(c.ended_at).getTime() : Date.now();
+      t.textContent = mmss((end - new Date(c.started_at).getTime()) / 1000);
+    }
+    var w = $('#waiting');
+    if (w) w.textContent = mmss(Math.max(0, (+w.getAttribute('data-limit') || 30) - (Date.now() - new Date(w.getAttribute('data-at')).getTime()) / 1000));
+  }
+
+  // ---------------------------------------------------------------- take over by voice (Twilio Voice SDK)
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      if (window.Twilio && window.Twilio.Device) return res();
+      var s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = function () { rej(new Error('Could not load the voice library.')); };
+      document.head.appendChild(s);
+    });
+  }
+  async function startVoice(t) {
+    await loadScript('https://unpkg.com/@twilio/voice-sdk@2/dist/twilio.min.js');
+    Voice.device = new window.Twilio.Device(t.token, { closeProtection: true });
+    Voice.call = await Voice.device.connect({ params: t.connect_params || {} });
+    Voice.muted = false;
+    Voice.call.on('disconnect', function () { Voice.call = null; });
+    if (S.view) { S.view.footKey = null; updateLive(S.view.bundle); }
+  }
+  function hangUpVoice() {
+    try { if (Voice.call) Voice.call.disconnect(); if (Voice.device) Voice.device.destroy(); } catch (e) { /* already gone */ }
+    Voice.call = null; Voice.device = null; Voice.muted = false;
+  }
+
+  // ---------------------------------------------------------------- results
+  function transcriptCard(b) {
+    var c = b.call;
+    var lines = b.events.map(function (e) { return evHtml(e, c); }).join('');
+    return '<div class="card"><div class="row"><div class="grow"><div class="h3">Call</div><div style="font-weight:600;margin-top:4px">' +
+      (c.duration_s != null ? durText(c.duration_s) + ' · ' : '') + esc(whenText(c.started_at || c.created_at)) + '</div></div></div>' +
+      (lines ? '<div class="divider"></div><div class="transcript inset">' + lines + '</div>' : '') +
+      '<div class="divider"></div><div class="small">' + ico('lock', 'sm') + ' Only the text is kept. No audio was recorded.</div></div>';
+  }
+  function checksHtml(list) {
+    return (list || []).map(function (l) { return '<div class="check' + (l.ok ? '' : ' warn') + '">' + ico(l.ok ? 'check' : 'alert') + '<div>' + esc(l.label) + '</div></div>'; }).join('');
+  }
+  function bigHeadline(h) {
+    h = String(h || '');
+    var m = /^(.{3,26}), (\d{1,2}:\d{2}.{0,12})$/.exec(h);
+    return m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(h);
+  }
+
+  function viewResult(b) {
+    var c = b.call, r = b.result;
+    if (!r) return '<div class="page"><div class="hero"><div class="badge-ic info">' + ico('help') + '</div><div class="h2">No result was saved for this call</div></div>' + transcriptCard(b) + '</div>';
+    var d = r.details || {};
+    var left = '';
+    var head = '<div class="pagehead"><a class="icon-btn" href="#/" title="Close">' + ico('x') + '</a><div class="grow"></div>' + (c.parent_call_id ? '<a class="chip soft" href="#/call/' + esc(c.parent_call_id) + '">Earlier call ' + ico('chev', 'sm') + '</a>' : '') + '</div>';
+
+    if (r.outcome === 'done') {
+      var sub = [d.provider, d.business || c.business_name].filter(Boolean).map(esc).join(' · ') + (d.note ? '<br>' + esc(d.note) : '');
+      left = '<div class="hero"><div class="badge-ic ok">' + ico('check') + '</div><span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' +
+        '<div class="bigresult">' + bigHeadline(r.headline) + '</div><div class="sub">' + sub + '</div></div>' +
+        '<div class="btn-row" style="justify-content:center">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
+        '<a class="btn secondary small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((d.business || c.business_name || '') + ' Lithuania') + '">' + ico('pin', 'sm') + 'Directions</a>' +
+        '<button class="btn secondary small" data-act="copy-result">' + ico('copy', 'sm') + 'Copy</button></div>' +
+        (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
+        ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
+        '<a class="btn primary big block" style="margin-top:18px" href="#/">Done</a>';
+    } else if (r.outcome === 'needs_ok' && pendingQuestion(b)) {
+      var pq = pendingQuestion(b);
+      var held = (r.offers || []).filter(function (o) { return o.within_limits; })[0];
+      left = '<div class="hero"><div class="badge-ic warn">' + ico('bell') + '</div><span class="pill warn">Waiting for your answer</span>' +
+        '<div class="h2">' + esc(r.headline || 'They asked something only you can answer') + '</div><div class="sub">You were away, so I said "I\'ll check and call you back". Nothing is lost.</div></div>' +
+        (held || r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>' + (held ? '<b>' + esc(String(held.label || '').split(' · ').slice(0, 2).join(' · ')) + '</b> is held for you' : 'They hold the offer') +
+          (r.hold_until ? ' <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>' : '') + '.</div></div>' : '') +
+        '<div class="card" style="margin-top:16px"><div class="h3" style="margin-bottom:8px">' + esc(c.business_name || 'They') + ' asked</div>' +
+        '<div class="q" style="font-size:19px;font-weight:700">' + esc(pq.text_user_lang) + '</div>' + (showOriginal() && pq.text_original ? '<div class="small" style="font-style:italic;margin-top:4px">' + esc(pq.text_original) + '</div>' : '') +
+        '<div class="chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' + (pq.meta.options || []).filter(function (o) { return !/don.?t know/i.test(o); }).map(function (o) {
+          return '<button class="chip" style="box-shadow:0 0 0 1px var(--line);font-weight:600" data-act="pq-answer" data-a="' + esc(o) + '">' + esc(o) + '</button>';
+        }).join('') + '</div>' +
+        '<form data-form="pq-answer" class="hintbar" style="margin-top:14px"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Answer and call back">' + ico('send', 'sm') + '</button></form></div>' +
+        '<p class="small center" style="margin-top:12px">' + ico('phone', 'sm') + ' When you answer, I call them back right away with your answer and finish the booking.</p>';
+    } else if (r.outcome === 'needs_ok') {
+      var offs = r.offers || [];
+      left = '<div class="hero"><div class="badge-ic warn">' + ico('clock') + '</div><span class="pill warn">' + esc(r.status_line || 'Needs your OK') + '</span>' +
+        '<div class="h2">' + esc(r.headline) + '</div><div class="sub">' + esc(d.summary || 'I said "I\'ll check and call back". Nothing is booked yet.') + '</div></div>' +
+        (r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>They will hold the offer <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>. After that it may be gone.</div></div>' : '') +
+        '<div class="h3" style="margin:22px 0 10px 4px">What should I say?</div>' +
+        offs.map(function (o) {
+          var tag = o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">' + esc(o.tag || (o.fee_eur ? '+$' + o.fee_eur + ' fee' : 'Outside your limits')) + '</span>';
+          var parts = String(o.label || '').split(' · ');
+          return '<button class="option' + (S.pick === o.offer_id ? ' sel' : '') + '" data-act="pick" data-id="' + esc(o.offer_id) + '"><span class="radio"></span><div class="grow"><b>' + esc(parts[0]) + '</b>' +
+            (parts.length > 1 ? '<div class="small">' + esc(parts.slice(1).join(' · ')) + '</div>' : '') + '</div>' + tag + '</button>';
+        }).join('') +
+        '<form data-form="callback-text" class="hintbar" style="margin-top:14px"><input name="choice" maxlength="300" placeholder="Something else? e.g. ‘any day next week after 15:00’" autocomplete="off">' + micBtn('input[name=choice]') + '<button class="send sm" aria-label="Call back with this">' + ico('send', 'sm') + '</button></form>' +
+        '<button class="btn primary big block" style="margin-top:18px" data-act="callback-pick"' + (S.pick ? '' : ' disabled') + '>' + ico('phone') + 'Call back and book it</button>' +
+        '<p class="small center" style="margin-top:10px">Same number, same limits, plus your choice. Or <a class="link" href="#/">leave things as they are</a>.</p>';
+    } else if (r.outcome === 'unsure') {
+      var uf = r.unsure_fields || [];
+      left = '<div class="hero"><div class="badge-ic warn">' + ico('help') + '</div><span class="pill warn">' + esc(r.status_line || 'Unsure · please check') + '</span>' +
+        '<div class="bigresult" style="font-size:34px">' + bigHeadline(r.headline) + '</div><div class="sub">' + esc(d.summary || 'I could not confirm everything. I won\'t guess.') + '</div></div>' +
+        (uf.some(function (f) { return f.evidence_original || f.evidence_user_lang; }) ? '<div class="card"><div class="h3" style="margin-bottom:10px">Where it was unclear</div>' + uf.map(function (f) {
+          return f.evidence_original || f.evidence_user_lang ? '<div class="quote">' + (f.evidence_original ? '<span class="orig">"' + esc(f.evidence_original) + '"</span>' : '') + (f.evidence_user_lang ? esc(f.evidence_user_lang) : '') + '</div>' : '';
+        }).join('') + '</div>' : '') +
+        '<div class="card">' + checksHtml(r.limit_checks) + uf.map(function (f) {
+          return '<div class="check warn">' + ico('alert') + '<div>' + esc(f.field) + (f.options && f.options.length ? ': ' + f.options.map(esc).join(' or ') : ': not confirmed') + '</div></div>';
+        }).join('') + '</div>' +
+        '<button class="btn primary big block" style="margin-top:18px" data-act="callback-confirm">' + ico('phone') + 'Call again to confirm</button>' +
+        '<a class="btn secondary block" style="margin-top:10px" href="#/">I\'ll check it myself</a>';
+    } else {
+      var f = r.failure || {};
+      left = '<div class="hero"><div class="badge-ic bad">' + ico('phone-off') + '</div><span class="pill bad">' + esc(r.status_line || 'Not done · nothing changed') + '</span>' +
+        '<div class="h2">' + esc(r.headline || 'The call didn\'t work') + '</div><div class="sub">' + esc(f.detail || d.summary || 'Nothing changed.') + '</div></div>' +
+        '<div class="h3" style="margin:6px 0 10px 4px">What now?</div>' +
+        '<button class="option" data-act="retry"><div class="badge-ic info sm">' + ico('refresh') + '</div><div class="grow"><b>Try again</b><div class="small">Another person may answer</div></div>' + ico('chev', 'chev') + '</button>' +
+        '<button class="option" data-act="phrase"><div class="badge-ic info sm">' + ico('msg') + '</div><div class="grow"><b>Get a phrase card to call yourself</b><div class="small">What to say in Lithuanian</div></div>' + ico('chev', 'chev') + '</button>' +
+        '<button class="option" data-act="copy-number"><div class="badge-ic info sm">' + ico('copy') + '</div><div class="grow"><b>Copy their number</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div>' + ico('chev', 'chev') + '</button>';
+    }
+    return '<div class="page wide">' + head + '<div class="cols"><div>' + left + '</div><div>' + transcriptCard(b) + '</div></div></div>';
+  }
+
+  // ---------------------------------------------------------------- history and settings
+  // ---------------------------------------------------------------- side panel (phones): scheduled calls, then history
+  // Pin, rename and archive are kept in this browser. Hold a call (or right-click it) for the menu.
+  function callMeta() { return store.get('dialess-call-meta') || {}; }
+  function setCallMeta(id, patch) { var m = callMeta(); m[id] = Object.assign({}, m[id], patch); store.set('dialess-call-meta', m); }
+  function callTitle(c) { var m = callMeta()[c.id] || {}; return m.title || c.business_name || pretty(c.to_e164) || 'New call'; }
+  function drawerHtml() {
+    var meta = callMeta(), showArch = !!S.drawerArchived;
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
+    var list = rest.filter(function (c) { return !!(meta[c.id] || {}).archived === showArch; })
+      .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); });
+    var archN = rest.filter(function (c) { return (meta[c.id] || {}).archived; }).length;
+    return '<div class="drawer-top"><a class="wordmark" href="#/" data-act="drawer-close"><span class="mark"></span>Dialess</a></div>' +
+      '<a class="drawer-sched" href="#/scheduled" data-act="drawer-close">' + ico('clock') + '<div class="grow"><b>Scheduled calls</b><div class="small">' +
+        (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
+      '<a class="drawer-sched" style="margin-top:10px" href="#/balance" data-act="drawer-close">' + ico('euro') + '<div class="grow"><b>Balance</b><div class="small">' +
+        (S.billing && S.billing.enabled ? esc(money(S.billing.balance_cents)) + (S.billing.can_call ? ' · about ' + S.billing.minutes_left + ' min of calls' : ' · add money to call') : 'Add money for calls') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
+      '<div class="h3" style="margin:22px 0 6px 10px">' + (showArch ? 'Archived' : 'History') + '</div>' +
+      (list.length ? list.map(function (c) {
+        var m = meta[c.id] || {};
+        return '<a class="drawer-item" href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
+          '<span class="grow"><b>' + (m.pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</span></span>' + pill(c) + '</a>';
+      }).join('') : '<p class="small" style="margin:6px 10px">' + (showArch ? 'Nothing archived.' : 'Your calls will show up here.') + '</p>') +
+      (archN || showArch ? '<button class="link small" style="margin:14px 10px 0" data-act="drawer-archived">' + (showArch ? '← Back to history' : 'Archived (' + archN + ')') + '</button>' : '') +
+      '<p class="small" style="margin:18px 10px 0">Hold a call to pin, rename, archive or delete it.</p>';
+  }
+  function openDrawer() {
+    closeDrawer(true);
+    var back = document.createElement('div');
+    back.className = 'drawer-back'; back.setAttribute('data-act', 'drawer-close');
+    var d = document.createElement('aside');
+    d.className = 'drawer'; d.id = 'drawer'; d.innerHTML = drawerHtml();
+    document.body.appendChild(back); document.body.appendChild(d);
+    requestAnimationFrame(function () { back.classList.add('on'); d.classList.add('on'); });
+    refreshList().then(function () { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); });
+  }
+  function closeDrawer(now) {
+    var d = $('#drawer'), b = $('.drawer-back');
+    if (!d && !b) return;
+    if (now) { if (d) d.remove(); if (b) b.remove(); return; }
+    if (d) d.classList.remove('on'); if (b) b.classList.remove('on');
+    setTimeout(function () { if (d) d.remove(); if (b) b.remove(); }, 220);
+  }
+  function callMenu(id) {
+    var c = S.calls.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    var m = callMeta()[id] || {};
+    modal('<div class="h2">' + esc(callTitle(c)) + '</div><div class="list" style="margin-top:16px">' +
+      '<button class="item" data-act="call-pin" data-id="' + esc(id) + '">' + ico('pin') + '<div class="grow">' + (m.pinned ? 'Unpin' : 'Pin to top') + '</div></button>' +
+      '<button class="item" data-act="call-rename" data-id="' + esc(id) + '">' + ico('edit') + '<div class="grow">Rename</div></button>' +
+      '<button class="item" data-act="call-archive" data-id="' + esc(id) + '">' + ico('brief') + '<div class="grow">' + (m.archived ? 'Move back to history' : 'Archive') + '</div></button>' +
+      '<button class="item" style="color:var(--bad)" data-act="call-delete" data-id="' + esc(id) + '">' + ico('trash') + '<div class="grow">Delete</div></button></div>' +
+      '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
+  }
+  function redrawDrawer() { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); renderSide(); }
+  function renderScheduled() {
+    var list = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; }).sort(function (a, b) { return a.scheduled_for < b.scheduled_for ? -1 : 1; });
+    $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Scheduled calls</div></div>' +
+      (list.length ? '<div class="list">' + list.map(function (c) {
+        return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
+      }).join('') + '</div>' : '<div class="card center" style="padding:28px"><p class="sub">No calls planned yet.</p><p class="small" style="margin-top:6px">Plan a call and I make it at that time, inside your limits. Only in business hours.</p></div>') +
+      '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-new">' + ico('clock') + 'Schedule a call</button></div>';
+  }
+
+  function renderHistory() {
+    var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
+    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
+    var groups = [['Scheduled', sched], ['Today', rest.filter(function (c) { return isToday(c.created_at); })], ['Earlier', rest.filter(function (c) { return !isToday(c.created_at); })]];
+    var body = groups.map(function (g) {
+      if (!g[1].length) return '';
+      return '<div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
+        return '<a class="item" href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b>' +
+          '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
+      }).join('') + '</div>';
+    }).join('');
+    $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' +
+      (body || '<div class="card center" style="margin-top:22px;padding:36px"><p class="sub">No calls yet.</p><a class="btn primary" style="margin-top:14px" href="#/">Make your first call</a></div>') +
+      '<p class="small center" style="margin-top:20px">' + ico('lock', 'sm') + ' Text only. Audio is never stored.</p></div>';
+  }
+
+  // ---------------------------------------------------------------- balance and top-ups
+  function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toFixed(2); }
+  function balText() { return S.billing && S.billing.enabled ? money(S.billing.balance_cents) : ''; }
+  function costLine() {
+    var b = S.billing;
+    if (!b || !b.enabled) return '';
+    return '<br>' + money(b.price_per_minute_cents) + ' a minute, only while connected · balance ' + money(b.balance_cents);
+  }
+  function paintBalance() {
+    var t = balText();
+    document.querySelectorAll('[data-bal-chip] span,[data-bal-side]').forEach(function (x) { x.textContent = t; });
+    var chip = $('[data-bal-chip]');
+    if (chip) { chip.style.display = t ? '' : 'none'; chip.classList.toggle('low', !!(S.billing && S.billing.enabled && !S.billing.can_call)); }
+  }
+  async function loadBilling() {
+    if (!Api.billing) return null;
+    try { S.billing = await Api.billing(); } catch (e) { return null; }
+    paintBalance();
+    return S.billing;
+  }
+  function lowBalanceModal(msg) {
+    modal('<div class="h2">Add money to call</div><p class="sub" style="margin:8px 0 16px">' + esc(msg || 'Your balance is too low for a call.') + '</p>' +
+      '<div class="btn-row"><a class="btn primary" href="#/balance">' + ico('euro', 'sm') + 'Add money</a><button class="btn secondary" data-close>Not now</button></div>');
+  }
+  // Stripe sends the user back to /?topup=<session id>#/balance. Count the payment right away, then tidy the address.
+  async function handleTopupReturn() {
+    var m = /[?&]topup=([^&#]+)/.exec(location.search);
+    if (!m) return;
+    var id = decodeURIComponent(m[1]);
+    try { history.replaceState(null, '', location.pathname + (location.hash || '#/balance')); } catch (e) {}
+    if (id === 'cancelled') { toast('Top-up cancelled. Nothing was charged.'); return; }
+    try {
+      var r = await Api.syncTopup(id);
+      S.billing = r.billing; paintBalance();
+      toast(r.paid ? 'Payment received. Your balance is ' + money(r.billing.balance_cents) + '.' : 'The payment is not finished yet. It will show up here once it is.');
+    } catch (e) { fail(e); }
+  }
+  async function renderBalance() {
+    var b = S.billing || await loadBilling();
+    if (!b) { $('#main').innerHTML = '<div class="page"><div class="h2">Balance</div><p class="sub" style="margin-top:8px">The balance could not be loaded. Try again.</p></div>'; return; }
+    var kindIco = { welcome: 'check', topup: 'plus', call: 'phone', refund: 'back', adjust: 'euro' };
+    var packs = (b.packs_cents || []).map(function (c, i) {
+      return '<button class="pack' + (i === 1 ? ' sel' : '') + '" data-act="topup" data-c="' + c + '"><b>' + esc(money(c)) + '</b><span>about ' + Math.floor(c / b.price_per_minute_cents) + ' min</span></button>';
+    }).join('');
+    $('#main').innerHTML = '<div class="page"><div class="h2">Balance</div>' +
+      '<div class="card bal-card" style="margin-top:22px"><div class="small">Your balance</div><div class="bal-big' + (b.can_call ? '' : ' low') + '">' + esc(money(b.balance_cents)) + '</div>' +
+      '<div class="small">' + (b.can_call ? 'About ' + b.minutes_left + ' min of calls' : 'Add money to make your next call') + ' · ' + esc(money(b.price_per_minute_cents)) + ' a minute</div></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Add money</div>' +
+      (b.payments ? '<div class="packs">' + packs + '</div>' +
+        '<form class="custom-topup" data-form="topup-custom"><label class="numfield">$<input name="amt" type="number" inputmode="decimal" min="' + ((b.min_topup_cents || 500) / 100) + '" step="1" placeholder="Other amount, from $' + ((b.min_topup_cents || 500) / 100) + '" required></label><button class="btn primary small">Add</button></form>' +
+        '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</p>' +
+        (b.test_mode ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Test mode: no real money is taken. Pay with card <b>4242 4242 4242 4242</b>, any future date and any CVC.</div></div>' : '') +
+        (b.demo ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Demo: top-ups are added at once, with no payment.</div></div>' : '')
+        : '<div class="notice">' + ico('alert') + '<div>Top-ups are not switched on yet.</div></div>') +
+      '<div class="h3" style="margin:24px 0 10px 4px">History</div><div class="list">' +
+      ((b.ledger || []).length ? b.ledger.map(function (l) {
+        var inner = ico(kindIco[l.kind] || 'euro') + '<div class="grow"><b>' + esc(l.note || l.kind) + '</b><div class="small">' + esc(whenText(l.at)) + '</div></div>' +
+          '<span class="amt' + (l.amount_cents < 0 ? '' : ' plus') + '">' + (l.amount_cents < 0 ? '' : '+') + esc(money(l.amount_cents)) + '</span>';
+        return l.call_id ? '<a class="item" href="#/call/' + esc(l.call_id) + '">' + inner + '</a>' : '<div class="item">' + inner + '</div>';
+      }).join('') : '<div class="item"><div class="grow small">Nothing yet.</div></div>') + '</div></div>';
+    loadBilling().then(function (nb) { if (nb && S.route.name === 'balance' && JSON.stringify(nb) !== JSON.stringify(b)) renderBalance(); });
+  }
+
+  // Phone number on the account (confirmed by SMS) and, optionally, showing it on calls.
+  function acctPhoneHtml() {
+    var a = S.acctPhone;
+    var first = a && a.confirmed && a.phone
+      ? '<div class="item">' + ico('phone') + '<div class="grow"><b>' + esc(pretty(a.phone)) + '</b><div class="small">Confirmed by SMS.</div></div><span class="pill ok">' + ico('check', 'sm') + 'Verified</span></div>'
+      : '<a class="item" href="#/phone">' + ico('phone') + '<div class="grow"><b>Add your phone number</b><div class="small">We text you a code to confirm it. No call needed.</div></div><span class="small" style="font-weight:700;color:var(--text)">Add</span>' + ico('chev', 'sm chev') + '</a>';
+    var second = ownNumber()
+      ? '<div class="item">' + ico('users') + '<div class="grow"><b>Calls show your number</b><div class="small">' + esc(pretty(S.callerId.phone_e164)) + '. You can switch on each call card.</div></div></div>'
+      : '<a class="item" href="#/setup/number">' + ico('users') + '<div class="grow"><b>Calls show the Dialess number</b><div class="small">Optional: show your own number instead.</div></div><span class="small" style="font-weight:700;color:var(--text)">Set up</span>' + ico('chev', 'sm chev') + '</a>';
+    return first + second;
+  }
+  function renderPhone() {
+    var P = S.phoneAdd || {};
+    $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/settings" title="Back">' + ico('back') + '</a><div class="h2">Your phone number</div></div>' +
+      (P.sentTo
+        ? '<p class="sub" style="margin:0 0 16px">We sent a 6-digit code by SMS to <b>' + esc(pretty(P.sentTo)) + '</b>.' + (Api.mode === 'demo' ? ' In the demo it is <b>123456</b>.' : '') + '</p>' +
+          '<form data-form="phone-confirm"><label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus></label><button class="btn primary big block" style="margin-top:14px">Confirm</button></form>' +
+          '<p class="small center" style="margin-top:14px"><a class="link" href="#" data-act="phone-resend">Send a new code</a> · <a class="link" href="#" data-act="phone-change">Change number</a></p>'
+        : '<p class="sub" style="margin:0 0 16px">We text you a code to confirm it\'s yours. No call needed.</p>' +
+          '<form data-form="phone-add"><label class="field"><span>Your mobile number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" required autofocus></label><button class="btn primary big block" style="margin-top:14px">' + ico('msg') + 'Send me a code</button></form>') +
+      '</div>';
+  }
+  function renderSettings() {
+    if (!S.acctPhoneLoading && Api.accountPhone) { S.acctPhoneLoading = true; Api.accountPhone().then(function (a) { S.acctPhone = a; var el = $('#acct-phone'); if (el) el.innerHTML = acctPhoneHtml(); }).catch(function () {}).then(function () { S.acctPhoneLoading = false; }); }
+    var p = S.profile || {};
+    var th = currentTheme();
+    var seg = [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', '', 'System']].map(function (x) {
+      return '<button class="' + (th === x[0] ? 'on' : '') + '" data-act="theme" data-t="' + x[0] + '">' + (x[1] ? ico(x[1], 'sm') : '') + x[2] + '</button>';
+    }).join('');
+    $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
+      '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
+      '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list" id="acct-phone">' + acctPhoneHtml() + '</div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Notifications</div><div class="list"><button class="item" data-act="notif-on">' + ico('bell') + '<div class="grow">Notify me<div class="small">When a business asks you something, and when a call is done. Even when Dialess is closed.</div></div>' +
+        '<span class="small" style="font-weight:700;color:var(--text)">' + (!window.Notification ? 'Not supported here' : Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in the browser' : 'Turn on') + '</span></button></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Appearance</div><div class="seg" style="max-width:360px">' + seg + '</div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Language</div><div class="list">' +
+      '<label class="item">' + ico('globe') + '<div class="grow">You read in</div><select class="inp" data-change="lang" aria-label="Language you read in">' + LANGS.map(function (l) {
+        return '<option data-no-i18n value="' + l[0] + '"' + (l[0] === (p.app_language || 'en') ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label class="item">' + ico('phone') + '<div class="grow">The AI speaks<div class="small">New calls use your last call\'s language. Change it on each call card.</div></div><select class="inp" data-change="default-call-lang" aria-label="Default call language">' + callLangOptions(p.call_language || 'auto', true) + '</select></label>' +
+      '<button class="item" data-act="toggle-original">' + ico('msg') + '<div class="grow">Show original words<div class="small">The business\'s own words, in their language, under each translation</div></div><span class="switch' + (p.show_original !== false ? ' on' : '') + '"></span></button></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Extra fees</div><div class="list"><form class="item" data-form="default-fee">' + ico('euro') + '<div class="grow">Most I\'ll accept on top of the price<div class="small">For example a booking or late-change fee. The AI never agrees to more. 0 = no extra fees.</div></div><span>$</span>' +
+      '<input class="inp" style="width:90px" type="number" name="fee" min="0" max="10000" step="1" value="' + (Number(p.default_max_fee_eur) || 0) + '" aria-label="Most extra fee in dollars"><button class="btn secondary small">Save</button></form></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Privacy and safety</div><div class="list">' +
+      '<button class="item" data-act="privacy">' + ico('shield') + '<div class="grow">Privacy and safety<div class="small">What the AI says, what is kept, your history</div></div>' + ico('chev', 'sm chev') + '</button></div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Other ways to ask</div><div class="list">' +
+      '<button class="item" data-act="telegram">' + ico('plane') + '<div class="grow">Telegram<div class="small">Send your request to the Dialess bot and confirm with one tap</div></div><span class="pill info">Soon</span></button>' +
+      '<a class="item" href="#/business">' + ico('brief') + '<div class="grow">Dialess for business<div class="small">For relocation agencies, HR teams and universities</div></div>' + ico('chev', 'sm chev') + '</a></div>' +
+      '<button class="btn secondary" style="margin-top:24px" data-act="signout">' + ico('out', 'sm') + 'Sign out</button></div>';
+  }
+
+  function renderBusiness() {
+    var who = [['users', 'Relocation agencies', 'Your clients arrive without Lithuanian. Dialess makes their first calls: doctor, landlord, migration office.'],
+      ['brief', 'HR teams with international staff', 'Give every foreign hire calls in the local language from day one, without tying up your office team.'],
+      ['globe', 'Universities and student offices', 'Exchange students book clinics, dorm repairs and appointments themselves.']];
+    var what = [['users', 'Team seats', 'One account, a seat per employee or client, usage on one invoice.'],
+      ['shield', 'Same safety rules', 'AI disclosure and transcription notice on every call. No card or ID numbers, ever.'],
+      ['history', 'Shared results', 'Your coordinators see what was agreed, with the transcript, when the client allows it.'],
+      ['sim', 'Local numbers', 'Calls from a Lithuanian number, even for people who just landed.']];
+    $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Dialess for business</div></div>' +
+      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Phone calls in any language,<br>for everyone you look after.</div>' +
+      '<p class="sub" style="max-width:560px">Your people type what they need in their own language. Dialess makes the call, only agrees inside their limits, and shows them the result.</p></div>' +
+      '<div class="h3" style="margin:26px 0 10px 4px">Who it\'s for</div><div class="biz-grid">' + who.map(function (x) {
+        return '<div class="card"><div class="badge-ic info sm">' + ico(x[0]) + '</div><b style="display:block;margin-top:10px">' + esc(x[1]) + '</b><p class="small" style="margin-top:6px">' + esc(x[2]) + '</p></div>';
+      }).join('') + '</div>' +
+      '<div class="h3" style="margin:26px 0 10px 4px">What you get</div><div class="list">' + what.map(function (x) {
+        return '<div class="item">' + ico(x[0]) + '<div class="grow"><b>' + esc(x[1]) + '</b><div class="small">' + esc(x[2]) + '</div></div></div>';
+      }).join('') + '</div>' +
+      '<div class="card" style="margin-top:22px"><div class="h3" style="margin-bottom:10px">Talk to us</div><form data-form="biz" class="stack">' +
+      '<label class="field"><span>Company</span><input name="company" maxlength="120" placeholder="Your company" required></label>' +
+      '<label class="field"><span>How many people would use it?</span><input name="size" maxlength="40" placeholder="e.g. 40 new hires a year"></label>' +
+      '<button class="btn primary">Request a pilot</button></form></div></div>';
+  }
+
+  // ---------------------------------------------------------------- parallel calls (up to 3 places at once)
+  // A group is a few calls with the same request, kept in this browser.
+  var G = { group: null, bundles: {}, qKey: null, resKey: null };
+  function groups() { return store.get('dialess-groups') || {}; }
+  function saveGroup(g) { var all = groups(); all[g.id] = g; store.set('dialess-groups', all); }
+  async function draftGroup(text, places, replaces) {
+    showDrafting(text, places.length);
+    var first;
+    try { first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang()); }
+    catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
+    var cq = (first.call.agent_notes && first.call.agent_notes.clarify) || first.clarify || [];
+    if (first.blocked) { S.extra[first.call.id] = { alternatives: first.alternatives || [] }; await refreshList(); return go('call/' + first.call.id); }
+    if (cq.length) { S.pendingGroup = { firstId: first.call.id, places: places }; await refreshList(); return go('call/' + first.call.id); }
+    var ids = [first.call.id];
+    for (var i = 1; i < places.length; i++) {
+      var d = await Api.draft(text, places[i].to, places[i].business, undefined, lastCallLang());
+      if (!d.blocked) ids.push(d.call.id);
+    }
+    var g = { id: 'g' + Date.now().toString(36), ids: ids, text: text, created_at: new Date().toISOString(), picked: null, released: [] };
+    saveGroup(g);
+    S.draftText = ''; S.multi = false; S.placeCount = 1; S.multiPrefill = null; S.firstNumber = null; S.firstBusiness = null;
+    await refreshList();
+    go('group/' + g.id);
+  }
+  async function openGroup(gid) {
+    var g = groups()[gid];
+    if (!g) { toast('That group is not here any more.'); return go(''); }
+    G = { group: g, bundles: {}, qKey: null, resKey: null, mounted: null };
+    $('#main').innerHTML = '<div class="calling"><span class="spinner"></span></div>';
+    await refreshGroup();
+  }
+  async function refreshGroup() {
+    var g = G.group;
+    if (!g || S.route.name !== 'group' || S.route.id !== g.id) return;
+    var follow = g.picked ? [g.picked.call].concat(g.released || []) : [];
+    var ids = g.ids.concat(follow);
+    try {
+      var list = await Promise.all(ids.map(function (id) { return Api.load(id).catch(function () { return null; }); }));
+      list.forEach(function (b, i) { if (b) G.bundles[ids[i]] = b; });
+    } catch (e) { /* keep trying */ }
+    if (S.route.name !== 'group' || G.group !== g) return;
+    if (!g.ids.some(function (id) { return G.bundles[id]; })) { toast('Those calls are not here any more.'); return go(''); }
+    renderGroup();
+    var bs = g.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    var allDone = bs.length && bs.every(function (b) { var p = phaseOf(b.call); return p === 'result' || p === 'blocked'; });
+    var followOpen = follow.some(function (id) { var b = G.bundles[id]; return !b || phaseOf(b.call) !== 'result'; });
+    if (!allDone || followOpen || bs.some(function (b) { return b.call.status === 'draft'; })) timers.poll = setTimeout(refreshGroup, 800);
+  }
+  function groupPhase() {
+    var bs = G.group.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    if (bs.every(function (b) { return b.call.status === 'draft'; })) return 'draft';
+    if (bs.every(function (b) { var p = phaseOf(b.call); return p === 'result' || p === 'blocked'; })) return 'result';
+    return 'live';
+  }
+  function renderGroup() {
+    var g = G.group, phase = groupPhase();
+    var bs = g.ids.map(function (id) { return G.bundles[id]; }).filter(Boolean);
+    var first = bs[0] && bs[0].call;
+    if (!first) return;
+    if (G.mounted !== phase) {
+      G.mounted = phase; G.qKey = null; G.resKey = null;
+      $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="grow"><div class="h2">' +
+        (phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places at once' : 'Pick the best one') + '</div><div class="small">' + esc(first.goal) + '</div></div>' +
+        (phase === 'live' ? '<button class="btn danger small" data-act="group-end">' + ico('phone-off', 'sm') + 'End all</button>' : '') + '</div>' +
+        '<div id="gq"></div><div class="gpanels" id="gp"></div><div id="gres"></div></div>';
+    }
+    if (phase === 'draft') {
+      if (G.resKey === 'draft') return;
+      G.resKey = 'draft';
+      $('#gp').innerHTML = bs.map(function (b) {
+        var c = b.call;
+        return '<div class="gpanel"><div class="row"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div><span class="pill info">Ready</span></div></div>';
+      }).join('');
+      $('#gres').innerHTML = '<div class="cols" style="margin-top:18px"><div><div class="h3" style="margin:4px 0 10px 4px">Same limits for every place</div><div class="card" style="padding:10px">' + limitsRows(first, false) + '</div></div>' +
+        '<div><div class="notice info">' + ico('shield') + '<div>Each AI says it\'s an AI and that the call is transcribed. They <b>ask to hold</b> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.</div></div>' +
+        (canCall() ? '<button class="btn primary big block" style="margin-top:18px" data-act="group-confirm">' + ico('phone') + 'Confirm and call all ' + bs.length + '</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>'
+          : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button>') + '</div></div>';
+      return;
+    }
+    // mini transcripts
+    $('#gp').innerHTML = bs.map(function (b) {
+      var c = b.call, k = statusKey(c), s = STATUS[k] || STATUS.draft;
+      if (b.result && (b.result.offers || []).some(function (o) { return o.within_limits; })) s = ['ok', 'Held'];
+      var waiting = c.status === 'waiting_for_user';
+      var lines = b.events.filter(function (e) { return e.kind === 'turn' || e.kind === 'shield' || (e.meta && e.meta.type === 'limit_check'); }).slice(-3).map(function (e) {
+        if (e.kind !== 'turn') return '<div class="gline sys">' + esc(e.text_user_lang) + '</div>';
+        return '<div class="gline ' + (e.speaker === 'ai' ? 'ai' : 'them') + '"><b>' + (e.speaker === 'ai' ? 'Dialess' : esc(c.business_name || 'Them')) + ':</b> ' + esc(e.text_user_lang || e.text_original || '') + '</div>';
+      }).join('');
+      var head = b.result ? esc(b.result.headline) : waiting ? 'Waiting for your answer' : phaseOf(c) === 'calling' ? (c.status === 'ringing' ? 'Ringing…' : 'Calling…') : '';
+      return '<a class="gpanel' + (waiting ? ' ask-on' : '') + '" href="#/call/' + esc(c.id) + '"><div class="row"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b>' +
+        '<div class="small">' + head + '</div></div><span class="pill ' + (waiting ? 'warn' : s[0]) + '">' + (waiting ? 'Question' : s[1]) + '</span></div><div class="glines">' + (lines || '<div class="gline sys">…</div>') + '</div></a>';
+    }).join('');
+    // question queue: one at a time
+    var qs = [];
+    bs.forEach(function (b) {
+      if (b.call.status !== 'waiting_for_user') return;
+      var q = b.events.filter(function (e) { return e.kind === 'question' && e.meta && e.meta.status === 'waiting'; }).pop();
+      if (q) qs.push({ call: b.call, q: q });
+    });
+    qs.sort(function (a, b2) { return (a.q.meta.asked_at || a.q.at) < (b2.q.meta.asked_at || b2.q.at) ? -1 : 1; });
+    var qKey = qs.map(function (x) { return x.q.id; }).join(',');
+    if (qKey !== G.qKey) {
+      G.qKey = qKey;
+      var head = qs[0];
+      $('#gq').innerHTML = head ? '<div class="ask" style="margin-bottom:16px"><div class="row"><span class="pill info">' + ico('help', 'sm') + 'Question ' + 1 + ' of ' + qs.length + '</span><span class="small grow">from <b>' + esc(head.call.business_name) + '</b></span>' +
+        (qs.length > 1 ? '<span class="small">' + (qs.length - 1) + ' more waiting, one at a time</span>' : '') + '</div>' +
+        '<div class="q">' + esc(head.q.text_user_lang) + '</div><div class="chips">' + (head.q.meta.options || []).map(function (o) {
+          return '<button class="chip" data-act="group-answer" data-call="' + esc(head.call.id) + '" data-a="' + esc(o) + '">' + esc(o) + '</button>';
+        }).join('') + '</div>' +
+        '<form class="hintbar" data-form="group-answer" data-call="' + esc(head.call.id) + '"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form></div>' : '';
+    }
+    // results: pick the best hold
+    if (phase !== 'result') { if (G.resKey !== 'live') { G.resKey = 'live'; $('#gres').innerHTML = ''; } return; }
+    var fkeys = g.picked ? [g.picked.call].concat(g.released || []).map(function (id) { var b = G.bundles[id]; return b ? statusKey(b.call) : '?'; }).join(',') : '';
+    var resKey = 'res' + (g.picked ? g.picked.call : '') + fkeys;
+    if (resKey === G.resKey) return;
+    G.resKey = resKey;
+    var opts = [];
+    bs.forEach(function (b) {
+      (b.result && b.result.offers || []).forEach(function (o) { opts.push({ b: b, o: o }); });
+      if (b.result && !(b.result.offers || []).length) opts.push({ b: b, o: null });
+    });
+    opts.sort(function (a, b2) { return (b2.o && b2.o.within_limits ? 1 : 0) - (a.o && a.o.within_limits ? 1 : 0); });
+    var picked = g.picked ? G.bundles[g.picked.from] : null;
+    var followHtml = g.picked ? [g.picked.call].concat(g.released || []).map(function (id, i) {
+      var b = G.bundles[id]; if (!b) return '';
+      var c = b.call;
+      var line = b.result ? b.result.headline : phaseOf(c) === 'result' ? '' : 'On the call now…';
+      return '<a class="option" href="#/call/' + esc(id) + '"><div class="badge-ic ' + (i === 0 ? 'ok' : 'info') + ' sm">' + ico(i === 0 ? 'check' : 'phone') + '</div><div class="grow"><b>' + (i === 0 ? 'Booking ' : 'Releasing ') + esc(c.business_name) + '</b><div class="small">' + esc(line || '') + '</div></div>' + pill(c) + '</a>';
+    }).join('') : '';
+    $('#gres').innerHTML = (picked ? '<div class="h3" style="margin:22px 0 10px 4px">You picked ' + esc(picked.call.business_name) + '</div>' + followHtml : '') +
+      '<div class="h3" style="margin:22px 0 10px 4px">' + (picked ? 'All answers' : 'What they offered') + '</div>' + opts.map(function (x) {
+        var c = x.b.call, o = x.o, r = x.b.result;
+        var tag = !o ? '<span class="pill bad">' + esc((r && r.status_line) || 'No offer') + '</span>' : o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">Outside your limits</span>';
+        var sub = o ? esc(o.label || '') + (r && r.details && r.details.note ? ' · ' + esc(r.details.note) : '') : esc((r && (r.details && r.details.summary)) || '');
+        return '<div class="option"><div class="avatar sm">' + esc(initials(c.business_name)) + '</div><div class="grow"><b>' + esc(c.business_name) + '</b><div class="small">' + sub + '</div></div>' + tag +
+          (o && o.within_limits && !g.picked ? '<button class="btn primary small" data-act="group-pick" data-call="' + esc(c.id) + '" data-offer="' + esc(o.offer_id) + '">Book this</button>' : '') + '</div>';
+      }).join('') +
+      (picked ? '' : '<p class="small center" style="margin-top:12px">Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</p>');
+  }
+  async function groupConfirm() {
+    var g = G.group;
+    for (var i = 0; i < g.ids.length; i++) await Api.confirm(g.ids[i]);
+    G.mounted = null;
+    clearTimeout(timers.poll);
+    await refreshGroup();
+    refreshList();
+  }
+  async function groupAnswer(callId, text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    await Api.answer(callId, text);
+    G.qKey = null;
+    clearTimeout(timers.poll);
+    await refreshGroup();
+  }
+  async function groupPick(callId, offerId) {
+    var g = G.group;
+    var booked = await Api.callback(callId, { offer_id: offerId });
+    g.picked = { from: callId, call: booked.id };
+    for (var i = 0; i < g.ids.length; i++) {
+      var b = G.bundles[g.ids[i]];
+      if (g.ids[i] === callId || !b || !b.result) continue;
+      if ((b.result.offers || []).some(function (o) { return o.within_limits; })) {
+        var rel = await Api.callback(g.ids[i], { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.' }).catch(function () { return null; });
+        if (rel) g.released.push(rel.id);
+      }
+    }
+    saveGroup(g);
+    toast('Booking ' + (b0(callId) || 'it') + ' and releasing the other tables');
+    await refreshList();
+    go('call/' + booked.id);
+    function b0(id) { return G.bundles[id] && G.bundles[id].call.business_name; }
+  }
+
+  // ---------------------------------------------------------------- actions (clicks)
+  function cur() { return S.view && S.view.bundle; }
+  function remount() { var b = cur(); if (b) mountCall(b, S.view.mounted); }
+
+  var A = {
+    topup: async function (el) {
+      var cents = Number(el.dataset.c);
+      await busy(el, async function () {
+        var r = await Api.topup(cents);
+        if (r && r.url) { location.href = r.url; return; }
+        await loadBilling();
+        toast('Added ' + money(cents) + ' to your balance');
+        renderBalance();
+      });
+    },
+    'modal-close': function (el, e) { if (e.target === el || e.target.closest('[data-close]')) closeModal(); },
+    'auth-mode': function (el) { S.login = Object.assign(S.login || {}, { step: 'email', emailMode: el.dataset.mode }); renderWelcome(el.dataset.mode); },
+    'login-step': function (el) { S.login = Object.assign(S.login || {}, { step: el.dataset.step }); renderWelcome(); },
+    'code-resend': async function (el) { await Api.sendCode(S.login.phone); toast('New code sent'); },
+    'demo-start': async function () { await Api.signUp('Timothee'); S.profile = null; go('setup/language'); },
+    'pick-lang': function (el) {
+      document.querySelectorAll('.lang.sel').forEach(function (x) { x.classList.remove('sel'); });
+      el.classList.add('sel');
+      window.DialessI18n && window.DialessI18n.set(el.dataset.code);
+    },
+    'drawer-open': function () { openDrawer(); },
+    'notif-on': async function () {
+      if (!window.Notification) return toast('This browser can\'t show notifications. On iPhone, add Dialess to your Home Screen first (Share → Add to Home Screen).');
+      if (Notification.permission === 'denied') return toast('Notifications are blocked for this site. Allow them in your browser\'s site settings.');
+      var p = await Notification.requestPermission();
+      if (p === 'granted') { await setupPush(); toast('Notifications are on'); }
+      renderSettings();
+    },
+    'scroll-down': function () { var d = document.getElementById('demo'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+    'phone-resend': async function () { await Api.addPhone(S.phoneAdd.sentTo); toast('New code sent'); },
+    'phone-change': function () { S.phoneAdd = null; renderPhone(); },
+    'drawer-close': function (el, e) { closeDrawer(); },
+    'drawer-archived': function () { S.drawerArchived = !S.drawerArchived; redrawDrawer(); },
+    'schedule-new': function () { S.scheduleMode = true; go(''); },
+    'call-pin': function (el) { var m = callMeta()[el.dataset.id] || {}; setCallMeta(el.dataset.id, { pinned: !m.pinned }); closeModal(); redrawDrawer(); },
+    'call-archive': function (el) { var m = callMeta()[el.dataset.id] || {}; setCallMeta(el.dataset.id, { archived: !m.archived }); closeModal(); redrawDrawer(); },
+    'call-rename': function (el) {
+      var c = S.calls.filter(function (x) { return x.id === el.dataset.id; })[0];
+      modal('<div class="h2">Rename</div><form data-form="call-rename" data-id="' + esc(el.dataset.id) + '" style="margin-top:14px"><label class="field"><span>Name</span><input name="t" maxlength="60" value="' + esc(c ? callTitle(c) : '') + '" autofocus></label>' +
+        '<button class="btn primary block" style="margin-top:14px">Save</button></form>');
+    },
+    'call-delete': function (el) {
+      var id = el.dataset.id;
+      modal('<div class="h2">Delete this call?</div><p class="sub" style="margin:8px 0 18px">Its transcript and result are deleted too. This cannot be undone.</p>' +
+        '<div class="btn-row"><button class="btn danger" data-act="call-delete-yes" data-id="' + esc(id) + '">Delete</button><button class="btn secondary" data-close>Keep it</button></div>');
+    },
+    'call-delete-yes': function (el) {
+      return busy(el, async function () { await Api.deleteCall(el.dataset.id); closeModal(); await refreshList(); redrawDrawer(); toast('Call deleted'); if (S.route.name === 'call' && S.route.id === el.dataset.id) go(''); });
+    },
+    'pick-avatar': function (el) {
+      store.set(avatarKey(), el.dataset.a);
+      document.querySelectorAll('.avatar-opt.sel').forEach(function (x) { x.classList.remove('sel'); });
+      el.classList.add('sel');
+      var top = $('#topavatar'); if (top) top.innerHTML = userAvatar('sm');
+      if (S.route.name === 'settings') { closeModal(); renderSettings(); renderSide(); }
+    },
+    'setup-done': function () { go(''); },
+    'change-avatar': function () { modal('<div class="h2">Your picture</div><p class="sub" style="margin:8px 0 18px">It shows at the top. Click it to open settings.</p>' + avatarGrid() + '<button class="btn secondary block" style="margin-top:18px" data-close>Close</button>'); },
+    privacy: function () {
+      modal('<div class="h2">Privacy and safety</div><div class="list" style="margin-top:16px">' +
+        '<div class="item">' + ico('shield') + '<div class="grow">The AI says it\'s an AI first<div class="small">Always on.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('msg') + '<div class="grow">It tells the business the call is transcribed<div class="small">Always on. Required by GDPR, since you get a written transcript.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('lock') + '<div class="grow">Call audio<div class="small">Never recorded. Only the text is kept.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<div class="item">' + ico('ban') + '<div class="grow">Never shared<div class="small">Card numbers, ID numbers and bank answers. The AI never pays.</div></div>' + ico('lock', 'sm chev') + '</div>' +
+        '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button></div>' +
+        '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
+    },
+    'lang-next': async function (el) {
+      var sel = $('.lang.sel');
+      var nm = $('#setup-name');
+      if (nm && !nm.value.trim()) { nm.focus(); return toast('Add your name first.'); }
+      var patch = { app_language: sel ? sel.dataset.code : 'en' };
+      if (nm) patch.display_name = nm.value.trim();
+      await busy(el, async function () { S.profile = (await Api.updateProfile(patch)) || S.profile; });
+      go('setup/avatar');
+    },
+    mic: function (el) { startDictation(el); },
+    'notif-open': function (el) { var n = $('.notif'); if (n) n.remove(); go('call/' + el.dataset.id); },
+    'notif-close': function () { var n = $('.notif'); if (n) n.remove(); },
+    'pq-answer': function (el) { return answerLater(el, el.dataset.a); },
+    'use-local': async function (el) {
+      await busy(el, async function () { S.profile = (await Api.updateProfile({ caller_id_mode: 'local' })) || S.profile; });
+      toast('Calls will come from a local Lithuanian number');
+      var next = S.afterVerify; S.afterVerify = null;
+      if (next) location.hash = next; else go('');
+    },
+    'caller-mode': async function (el) {
+      S.profile = (await Api.updateProfile({ caller_id_mode: el.dataset.m })) || S.profile;
+      renderSettings(); renderSide();
+    },
+    'preset-del': async function (el) {
+      var list = presets().slice(); list.splice(+el.dataset.i, 1);
+      S.profile = (await Api.updateProfile({ fallback_answers: list })) || S.profile;
+      renderSettings();
+    },
+    telegram: function () {
+      modal('<div class="h2">Dialess on Telegram</div><p class="sub" style="margin:8px 0 16px">Coming soon. Send the bot what you need, in any language, and confirm the call card with one tap.</p>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><div class="msg you" style="margin:0 0 10px auto"><div><div class="bubble">Move my dentist visit to Friday afternoon, no extra fees</div></div></div>' +
+        '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble">Picerija Bella · Friday 13:00–17:00 · no fees. Call now?<div class="btn-row" style="margin-top:8px"><span class="chip soft">Confirm and call</span><span class="chip soft">Edit</span></div></div></div></div></div>' +
+        '<button class="btn primary block" style="margin-top:16px" data-close>OK</button>');
+    },
+    'verify-skip': function () { var next = S.afterVerify; S.afterVerify = null; if (next) location.hash = next; else go(''); },
+    'verify-again': function () { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); },
+    'verify-first': function () { S.afterVerify = location.hash; go('setup/number'); },
+    example: function (el) {
+      var i = +el.dataset.i;
+      S.draftText = EXAMPLES[i];
+      var wantMulti = /valentin/i.test(EXAMPLES[i]);
+      if (wantMulti !== !!S.multi) { S.multi = wantMulti; S.multiPrefill = wantMulti && Api.mode === 'demo' ? DEMO_PLACES : null; renderHome(); return; }
+      var ta = $('textarea[name=text]');
+      ta.value = S.draftText; ta.focus();
+    },
+    'pick-caller': function (el) { return patch({ caller_id_id: el.dataset.id }); },
+    'add-place': function () {
+      var f = $('form[data-form=draft]');
+      if (f && f.text) S.draftText = f.text.value;
+      var cur;
+      if (!S.multi) { cur = [[f && f.business ? f.business.value : '', f && f.to ? f.to.value : '']]; }
+      else cur = readPlaces();
+      S.placeCount = Math.min(3, (S.placeCount || 1) + 1);
+      S.multi = true;
+      // Demo: adding a place starts the Valentine's Day example with made-up restaurants.
+      if (Api.mode === 'demo' && S.placeCount === 2 && (!S.draftText.trim() || /dentist/i.test(S.draftText))) { S.draftText = EXAMPLES[1]; cur = DEMO_PLACES.slice(0, 2); }
+      else if (Api.mode === 'demo' && !(cur[S.placeCount - 1] || [])[1]) cur[S.placeCount - 1] = DEMO_PLACES[S.placeCount - 1];
+      S.multiPrefill = cur;
+      renderHome();
+    },
+    'remove-place': function (el) {
+      var cur = readPlaces(); cur.splice(+el.dataset.i, 1);
+      S.placeCount = Math.max(1, (S.placeCount || 1) - 1);
+      var f = $('form[data-form=draft]'); if (f && f.text) S.draftText = f.text.value;
+      if (S.placeCount === 1) { S.multi = false; S.firstNumber = (cur[0] || [])[1] || ''; S.firstBusiness = (cur[0] || [])[0] || ''; S.multiPrefill = null; }
+      else S.multiPrefill = cur;
+      renderHome();
+    },
+    'toggle-multi': function () {
+      S.multi = !S.multi;
+      // Demo: "Call up to 3 places at once" opens the Valentine's Day example with three made-up restaurants.
+      var demo3 = S.multi && Api.mode === 'demo';
+      S.multiPrefill = demo3 ? DEMO_PLACES : null;
+      if (demo3 && (!S.draftText.trim() || /dentist/i.test(S.draftText))) S.draftText = EXAMPLES[1];
+      renderHome();
+    },
+    'clarify-pick': function (el) {
+      var box = el.closest('.clarify-q');
+      box.querySelectorAll('.chip.sel').forEach(function (x) { if (x !== el) x.classList.remove('sel'); });
+      el.classList.toggle('sel');
+      var inp = $('input', box); if (inp && el.classList.contains('sel')) inp.value = '';
+    },
+    'clarify-skip': function () { S.extra[S.view.id] = Object.assign({}, S.extra[S.view.id], { skipClarify: true }); remount(); },
+    'schedule-open': function () { S.edit = 'schedule'; remount(); },
+    'schedule-at': function (el) { return doSchedule(el, el.dataset.at); },
+    'unschedule': async function () { var c = await Api.unschedule(S.view.id); S.view.bundle.call = c; S.edit = null; remount(); refreshList(); toast('Schedule cancelled. It is a draft again.'); },
+    'group-confirm': function (el) { askNotifyPermission(); return busy(el, groupConfirm); },
+    'group-end': function (el) { return busy(el, async function () { var g = G.group; for (var i = 0; i < g.ids.length; i++) await Api.end(g.ids[i]).catch(function () {}); }); },
+    'group-answer': function (el) { return groupAnswer(el.dataset.call, el.dataset.a); },
+    'group-pick': function (el) { return busy(el, function () { return groupPick(el.dataset.call, el.dataset.offer); }); },
+    edit: function (el) { S.edit = el.dataset.what || null; S.schedError = null; remount(); },
+    'toggle-provider': async function () {
+      var c = cur().call;
+      await patch({ limits: { other_provider_ok: c.limits.other_provider_ok === false } });
+    },
+    'limit-anytime': function () { return patch({ limits: { time_windows: [] } }); },
+    confirm: function (el) {
+      askNotifyPermission();
+      // Show "Calling…" at once; the server confirms in the background.
+      var b = cur(), v = S.view;
+      if (b && v && b.call.status === 'draft') {
+        var opt = Object.assign({}, b, { call: Object.assign({}, b.call, { status: 'confirmed' }) });
+        v.bundle = opt; v.mounted = 'calling'; mountCall(opt, 'calling');
+      }
+      return busy(el, async function () {
+        try { await Api.confirm(S.view.id); }
+        catch (e) { if (v && b) { v.bundle = b; v.mounted = 'draft'; mountCall(b, 'draft'); } throw e; }
+        await refreshCall();
+      });
+    },
+    alt: async function (el) {
+      var c = cur().call, x = S.extra[c.id] || {};
+      var alts = x.alternatives || (c.agent_notes && c.agent_notes.alternatives) || [];
+      await draft(alts[+el.dataset.i], c.to_e164, c.business_name);
+    },
+    end: function (el) {
+      return busy(el, async function () { hangUpVoice(); await Api.end(S.view.id); });
+    },
+    answer: function (el) { return sendAnswer(el.dataset.a); },
+    takeover: function (el) {
+      return busy(el, async function () {
+        var t = await Api.takeover(S.view.id);
+        if (t.token) startVoice(t).catch(function (e) { fail(e); Api.handback(S.view.id).catch(function () {}); });
+      });
+    },
+    handback: function (el) {
+      return busy(el, async function () { hangUpVoice(); await Api.handback(S.view.id); });
+    },
+    mute: function () {
+      Voice.muted = !Voice.muted;
+      if (Voice.call) Voice.call.mute(Voice.muted);
+      var l = $('#mutelabel'); if (l) l.textContent = Voice.muted ? 'Unmute' : 'Mute';
+    },
+    pick: function (el) { S.pick = el.dataset.id; var m = $('#main'), y = m.scrollTop; remount(); m.scrollTop = y; },
+    'callback-pick': function (el) {
+      if (!S.pick) return;
+      return busy(el, async function () { var c = await Api.callback(S.view.id, { offer_id: S.pick }); await refreshList(); go('call/' + c.id); });
+    },
+    'callback-confirm': function (el) {
+      var r = cur().result;
+      var what = (r.unsure_fields || []).map(function (f) { return f.field + (f.options && f.options.length ? ' (' + f.options.join(' or ') + ')' : ''); }).join(', ');
+      return busy(el, async function () {
+        var c = await Api.callback(S.view.id, { choice: 'Please confirm the booking details' + (what ? ': ' + what : '') });
+        await refreshList(); go('call/' + c.id);
+      });
+    },
+    retry: function (el) { var c = cur().call; return busy(el, function () { return draft(c.request_text, c.to_e164, c.business_name); }); },
+    phrase: function () {
+      var c = cur().call;
+      modal('<div class="h2">What to say</div><p class="sub" style="margin:8px 0 16px">Call ' + esc(pretty(c.to_e164)) + ' and read this out.</p>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:700;font-size:17px">Laba diena! ' + esc(c.goal_lt || '') + '</p><p class="small" style="margin-top:8px">Good afternoon! ' + esc(c.goal || '') + '</p></div>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:600">Ar galite pakartoti lėčiau?</p><p class="small">Can you repeat that more slowly?</p>' +
+        '<p style="font-weight:600;margin-top:10px">Ačiū, viso gero!</p><p class="small">Thank you, goodbye!</p></div>' +
+        '<button class="btn primary block" style="margin-top:16px" data-close>Close</button>');
+    },
+    'copy-number': function () { copyText(cur().call.to_e164, 'Number copied'); },
+    'copy-result': function () {
+      var b = cur(), d = b.result.details || {};
+      copyText([b.result.headline, [d.provider, d.business || b.call.business_name].filter(Boolean).join(' · '), d.note].filter(Boolean).join('\n'), 'Result copied');
+    },
+    ics: function () {
+      var b = cur(), d = b.result.details || {};
+      var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(d.start_local || '');
+      if (!m) return;
+      var start = m[1] + m[2] + m[3] + 'T' + m[4] + m[5] + '00';
+      var endD = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + 30));
+      var p2 = function (x) { return String(x).padStart(2, '0'); };
+      var end = endD.getUTCFullYear() + p2(endD.getUTCMonth() + 1) + p2(endD.getUTCDate()) + 'T' + p2(endD.getUTCHours()) + p2(endD.getUTCMinutes()) + '00';
+      var clean = function (s) { return String(s || '').replace(/[\n,;\\]/g, ' '); };
+      var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dialess//EN', 'BEGIN:VEVENT', 'UID:' + b.call.id + '@dialess', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+        'DTSTART;TZID=Europe/Vilnius:' + start, 'DTEND;TZID=Europe/Vilnius:' + end, 'SUMMARY:' + clean(d.business || b.call.business_name), 'DESCRIPTION:' + clean([d.provider, d.note].filter(Boolean).join(' - ')), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+      a.download = 'dialess-appointment.ics';
+      document.body.appendChild(a); a.click(); a.remove();
+    },
+    theme: function (el) { setTheme(el.dataset.t); renderSettings(); },
+    'toggle-original': async function () {
+      S.profile = (await Api.updateProfile({ show_original: S.profile.show_original === false })) || S.profile;
+      renderSettings();
+    },
+    'delete-history': function () {
+      modal('<div class="h2">Delete all call history?</div><p class="sub" style="margin:8px 0 18px">This removes every call, transcript and result. It cannot be undone.</p>' +
+        '<div class="btn-row"><button class="btn danger" data-act="delete-history-yes">Delete everything</button><button class="btn secondary" data-close>Keep it</button></div>');
+    },
+    'delete-history-yes': function (el) {
+      return busy(el, async function () { await Api.deleteHistory(); closeModal(); S.calls = []; renderSide(); toast('Call history deleted'); });
+    },
+    signout: async function () { hangUpVoice(); await Api.signOut(); S.profile = null; S.callerId = null; S.calls = []; go('welcome'); }
+  };
+
+  async function patch(body) {
+    var c = await Api.patchCall(S.view.id, body);
+    S.view.bundle.call = c; S.edit = null; remount();
+  }
+  async function doSchedule(el, at) {
+    return busy(el, async function () {
+      try {
+        var c = await Api.schedule(S.view.id, at);
+        S.view.bundle.call = c; S.edit = null; S.schedError = null;
+        remount(); refreshList();
+        toast('Scheduled. I\'ll call ' + (c.business_name || 'them') + ' ' + schedText(c.scheduled_for) + '.');
+      } catch (e) {
+        if (e.code === 'closed' || e.code === 'in_past' || e.code === 'bad_time' || e.code === 'too_far') { S.schedError = { message: e.message, suggestion: e.suggestion || null, at: at }; remount(); return; }
+        throw e;
+      }
+    });
+  }
+  function showDrafting(text, n) {
+    var m = $('#main');
+    if (!m) return;
+    m.innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call' + (n > 1 ? ' ' + n + ' places' : '') + '</div></div>' +
+      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(text) + '</div></div></div>' +
+      '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble"><span class="spinner" style="vertical-align:-3px;margin-right:8px"></span>Writing the call card…</div></div></div></div>';
+  }
+  async function draft(text, to, business, replaces) {
+    if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1);
+    var d;
+    try { d = await Api.draft(text, to, business, replaces, lastCallLang()); }
+    catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
+    if (S.scheduleMode && !d.blocked) { S.pendingSchedule = d.call.id; S.schedFlow = d.call.id; }
+    S.scheduleMode = false;
+    if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
+    S.draftText = '';
+    await refreshList();
+    go('call/' + d.call.id);
+  }
+  async function answerLater(el, text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    var b = cur(), pq = pendingQuestion(b);
+    var held = (b.result.offers || []).filter(function (o) { return o.within_limits; })[0];
+    var choice = 'They asked: "' + (pq ? pq.text_user_lang : '') + '". My answer: ' + text + '.' + (held ? ' Then book ' + held.label + '.' : '');
+    var n = $('.notif'); if (n) n.remove();
+    return busy(el, async function () {
+      var c = await Api.callback(S.view.id, { choice: choice.slice(0, 300), answer: text });
+      toast('Calling them back with your answer');
+      await refreshList(); go('call/' + c.id);
+    });
+  }
+  async function sendAnswer(text) {
+    text = String(text || '').trim();
+    if (!text || (S.view && S.view.answering)) return;
+    if (S.view) S.view.answering = true;
+    var foot = $('#foot');
+    if (foot) foot.innerHTML = '<div class="row" style="justify-content:center;padding:12px 0;font-weight:600"><span class="spinner"></span>Passing on your answer: “' + esc(text) + '”</div>';
+    try { await Api.answer(S.view.id, text); } finally { if (S.view) { S.view.answering = false; S.view.footKey = null; } }
+    clearTimeout(timers.poll);
+    await refreshCall();
+  }
+
+  // ---------------------------------------------------------------- forms (submits)
+  var F = {
+    'phone-add': async function (f) {
+      var r = await busy($('button', f), function () { return Api.addPhone(f.phone.value.trim()); });
+      if (!r) return;
+      S.phoneAdd = { sentTo: r.phone }; renderPhone();
+    },
+    'phone-confirm': async function (f) {
+      var r = await busy($('button', f), function () { return Api.confirmPhone(S.phoneAdd.sentTo, f.code.value); });
+      if (!r) return;
+      store.set('dialess-login-phone', r.phone); S.phoneAdd = null; S.acctPhone = { phone: r.phone, confirmed: true };
+      toast('Your phone number is confirmed'); go('settings');
+    },
+    'topup-custom': async function (f) {
+      var b = S.billing || {};
+      var min = b.min_topup_cents || 500, max = b.max_topup_cents || 50000;
+      var cents = Math.round(Number(String(f.amt.value).replace(',', '.')) * 100);
+      if (!(cents >= min)) return toast('The smallest top-up is ' + money(min) + '.');
+      if (cents > max) return toast('The largest top-up is ' + money(max) + '.');
+      await busy($('button', f), async function () {
+        var r = await Api.topup(cents);
+        if (r && r.url) { location.href = r.url; return; }
+        await loadBilling(); toast('Added ' + money(cents) + ' to your balance'); renderBalance();
+      });
+    },
+    'call-rename': function (f) { setCallMeta(f.dataset.id, { title: f.t.value.trim() || undefined }); closeModal(); redrawDrawer(); },
+    'phone-start': async function (f) {
+      var r = await busy($('button', f), function () { return Api.sendCode(f.phone.value.trim()); });
+      if (!r) return;
+      S.login = { step: 'code', phone: r.phone };
+      renderWelcome();
+    },
+    'phone-code': async function (f) {
+      var r = await busy($('button', f), function () { return Api.verifyCode(S.login.phone, f.code.value); });
+      if (!r) return;
+      store.set('dialess-login-phone', S.login.phone);
+      S.login = null; S.profile = null;
+      go(r.isNew ? 'setup/language' : '');
+    },
+    signup: async function (f) {
+      try { await busy($('button', f), async function () { await Api.signUp(f.name.value.trim(), f.email.value.trim(), f.password.value); }); }
+      catch (e) {
+        if (/already|registered|exists/i.test(e.message || '')) { S.login = Object.assign(S.login || {}, { step: 'email', emailMode: 'signin' }); renderWelcome(); return toast('You already have an account with this email. Sign in.'); }
+        throw e;
+      }
+      S.profile = null; go('setup/language');
+    },
+    signin: async function (f) {
+      await busy($('button', f), async function () { await Api.signIn(f.email.value.trim(), f.password.value); });
+      S.profile = null; go('');
+    },
+    verify: async function (f) {
+      var v = await busy($('button', f), function () { return Api.startVerify(f.phone.value); });
+      if (!v) return;
+      if (v.verified) { S.callerId = await Api.getCallerId(); return afterVerified(); }
+      $('#verify').innerHTML = verifyWaiting(v.code);
+      clearInterval(timers.verify);
+      timers.verify = setInterval(async function () {
+        try {
+          var st = await Api.checkVerify(v.id);
+          if (st === 'verified') { S.callerId = await Api.getCallerId(); afterVerified(); }
+          else if (st === 'failed') { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); toast('Our phone provider couldn\'t call this number (calls to Lithuania are blocked on its side right now). Calls keep showing the Dialess number.'); }
+        } catch (e) { /* keep polling */ }
+      }, 2000);
+    },
+    draft: async function (f) {
+      stopDictation();
+      var btn = $('.send', f);
+      if (btn.disabled) return;
+      var old = btn.innerHTML;
+      btn.innerHTML = '<span class="spinner" style="border-color:rgba(128,128,128,.4);border-top-color:currentColor"></span>';
+      try {
+        await busy(btn, function () {
+          if (!S.multi) return draft(f.text.value.trim(), f.to.value.trim(), f.business ? f.business.value.trim() : '');
+          var places = [0, 1, 2].filter(function (i) { return f['to' + i]; }).map(function (i) { return { to: f['to' + i].value.trim(), business: f['business' + i] ? f['business' + i].value.trim() : '' }; }).filter(function (x) { return x.to; });
+          if (places.length < 2) { if (places[0]) return draft(f.text.value.trim(), places[0].to, places[0].business); return toast('Add at least one number.'); }
+          return draftGroup(f.text.value.trim(), places);
+        });
+      } finally { btn.innerHTML = old; }
+    },
+    clarify: async function (f) {
+      var b = cur(), c = b.call;
+      var qs = (c.agent_notes && c.agent_notes.clarify) || [];
+      var answers = [];
+      f.querySelectorAll('.clarify-q').forEach(function (box, i) {
+        var sel = $('.chip.sel', box), typed = $('input', box).value.trim();
+        var a = typed || (sel && sel.dataset.a) || '';
+        if (a) answers.push(qs[i].question + ' → ' + a);
+      });
+      if (!answers.length) return toast('Pick or type at least one answer, or skip.');
+      var text = c.request_text.replace(/\s*Answers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; ');
+      await busy($('button[type=submit], button:not([type])', f), async function () {
+        var pg = S.pendingGroup;
+        if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(text, pg.places, c.id); }
+        return draft(text, c.to_e164, c.business_name, c.id);
+      });
+    },
+    schedule: function (f) { return doSchedule($('button', f), f.d.value + 'T' + f.t.value); },
+    who: function (f) { return patch({ business_name: f.business.value.trim(), to: f.to.value.trim() }); },
+    goal: function (f) { return patch({ goal: f.goal.value.trim() }); },
+    'limit-time': function (f) {
+      if (f.to.value <= f.from.value) return toast('The end time has to be after the start time.');
+      return patch({ limits: { time_windows: [{ from: f.d.value + 'T' + f.from.value, to: f.d.value + 'T' + f.to.value }] } });
+    },
+    'limit-fee': function (f) { return patch({ limits: { max_extra_fee_eur: Math.max(0, Number(f.fee.value) || 0) } }); },
+    answer: function (f) { return sendAnswer(f.a.value); },
+    hint: async function (f) {
+      var text = f.h.value.trim();
+      if (!text) return;
+      f.h.value = '';
+      stopDictation();
+      await Api.hint(S.view.id, text);
+    },
+    'pq-answer': function (f) { return answerLater($('button.send', f), f.a.value); },
+    'preset-add': async function (f) {
+      var a = f.a.value.trim();
+      if (!a) return;
+      S.profile = (await Api.updateProfile({ fallback_answers: presets().concat([a]).slice(0, 10) })) || S.profile;
+      renderSettings(); toast('Ready answer added');
+    },
+    biz: function (f) {
+      f.innerHTML = '<div class="notice ok">' + ico('check') + '<div>Thanks! We\'ll get back to you about a pilot for <b>' + esc(f.company.value.trim()) + '</b>.</div></div>';
+    },
+    'group-answer': function (f) { return groupAnswer(f.dataset.call, f.a.value); },
+    'callback-text': async function (f) {
+      var text = f.choice.value.trim();
+      if (!text) return;
+      await busy($('button', f), async function () { var c = await Api.callback(S.view.id, { choice: text }); await refreshList(); go('call/' + c.id); });
+    },
+    name: async function (f) {
+      S.profile = (await Api.updateProfile({ display_name: f.name.value.trim() })) || S.profile;
+      renderSide(); toast('Name saved');
+    },
+    'default-fee': async function (f) {
+      S.profile = (await Api.updateProfile({ default_max_fee_eur: Math.max(0, Number(f.fee.value) || 0) })) || S.profile;
+      toast('Default limit saved');
+    }
+  };
+
+  var hold = { t: null, fired: false };
+  document.addEventListener('pointerdown', function (e) {
+    var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
+    if (!it) return;
+    hold.fired = false; clearTimeout(hold.t);
+    hold.t = setTimeout(function () { hold.fired = true; if (navigator.vibrate) navigator.vibrate(15); callMenu(it.dataset.call); }, 480);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { clearTimeout(hold.t); }, true); });
+  document.addEventListener('contextmenu', function (e) {
+    var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
+    if (it) { e.preventDefault(); callMenu(it.dataset.call); }
+  });
+  document.addEventListener('click', function (e) {
+    if (hold.fired && e.target.closest('.drawer-item, .side-item[data-call]')) { e.preventDefault(); hold.fired = false; return; }
+    if (e.target.closest('.drawer a[href^="#/call/"]')) closeDrawer();
+    var el = e.target.closest('[data-act]');
+    if (!el) { if (e.target.closest('[data-close]')) closeModal(); return; }
+    var fn = A[el.dataset.act];
+    if (!fn) return;
+    if (el.tagName === 'A' || el.tagName === 'BUTTON') e.preventDefault();
+    // One tap = one request: a second click on the same button while it works is ignored.
+    if (el.dataset.working) return;
+    el.dataset.working = '1';
+    var slow = setTimeout(function () { el.classList.add('is-working'); }, 250);
+    Promise.resolve().then(function () { return fn(el, e); }).catch(fail).then(function () {
+      clearTimeout(slow); delete el.dataset.working; el.classList.remove('is-working');
+    });
+  });
+  document.addEventListener('submit', function (e) {
+    var f = e.target.closest('form[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    var fn = F[f.dataset.form];
+    if (!fn || f.dataset.working) return;
+    f.dataset.working = '1';
+    var btn = f.querySelector('button:not([type=button])');
+    var slow = setTimeout(function () { if (btn) btn.classList.add('is-working'); }, 250);
+    Promise.resolve().then(function () { return fn(f); }).catch(fail).then(function () {
+      clearTimeout(slow); delete f.dataset.working; if (btn) btn.classList.remove('is-working');
+    });
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.matches('[data-change=call-lang]')) {
+      patch({ call_language: e.target.value }).then(function () { toast('The AI will speak ' + langName(e.target.value) + ' on this call'); }).catch(fail);
+    }
+    if (e.target.matches('[data-change=default-call-lang]')) {
+      Api.updateProfile({ call_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Default call language saved'); }).catch(fail);
+    }
+    if (e.target.matches('[data-change=lang]')) {
+      window.DialessI18n && window.DialessI18n.set(e.target.value);
+      Api.updateProfile({ app_language: e.target.value }).then(function (p) { S.profile = p || S.profile; toast('Language saved'); }).catch(fail);
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+  // ---------------------------------------------------------------- start
+  applyTheme();
+  window.DialessApi.init().then(function (api) {
+    Api = api;
+    // A top-up paid from the phone app: hand the user straight back to the app, which counts the payment itself.
+    var back = decodeURIComponent((/[?&]back=([^&#]+)/.exec(location.search) || [])[1] || '');
+    if (back && /^(dialess|exp\+?[\w-]*):\/\//.test(back)) {
+      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Payment done</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
+      location.href = back;
+      return;
+    }
+    window.addEventListener('hashchange', function () { onRoute().catch(fail); });
+    return onRoute().then(function () { if (Api.getSession()) return handleTopupReturn(); });
+  }).catch(function (e) {
+    console.error(e);
+    $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Dialess could not start</div><p class="sub" style="margin-top:8px">' + esc(e.message || '') + '</p><button class="btn primary" style="margin-top:16px" onclick="location.reload()">Reload</button></div></div>';
+  });
+})();

@@ -1,0 +1,241 @@
+{
+	"systeminfo": "WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | ACCELERATE = 1 | OPENMP = 1 | REPACK = 1 | ",
+	"model": {
+		"type": "small",
+		"multilingual": false,
+		"vocab": 51864,
+		"audio": {
+			"ctx": 1500,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"text": {
+			"ctx": 448,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"mels": 80,
+		"ftype": 1
+	},
+	"params": {
+		"model": "/Users/timothee8baranov/whisper-models/ggml-small.en.bin",
+		"language": "en",
+		"translate": false
+	},
+	"result": {
+		"language": "en"
+	},
+	"transcription": [
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:00,030"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 30
+			},
+			"text": ""
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,030",
+				"to": "00:00:00,160"
+			},
+			"offsets": {
+				"from": 30,
+				"to": 160
+			},
+			"text": " um"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,160",
+				"to": "00:00:00,790"
+			},
+			"offsets": {
+				"from": 160,
+				"to": 790
+			},
+			"text": " hello"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,790",
+				"to": "00:00:00,940"
+			},
+			"offsets": {
+				"from": 790,
+				"to": 940
+			},
+			"text": " could"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,940",
+				"to": "00:00:01,140"
+			},
+			"offsets": {
+				"from": 940,
+				"to": 1140
+			},
+			"text": " I"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,140",
+				"to": "00:00:01,410"
+			},
+			"offsets": {
+				"from": 1140,
+				"to": 1410
+			},
+			"text": " order"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,410",
+				"to": "00:00:01,720"
+			},
+			"offsets": {
+				"from": 1410,
+				"to": 1720
+			},
+			"text": " some"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,720",
+				"to": "00:00:02,120"
+			},
+			"offsets": {
+				"from": 1720,
+				"to": 2120
+			},
+			"text": " pizza"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,120",
+				"to": "00:00:02,640"
+			},
+			"offsets": {
+				"from": 2120,
+				"to": 2640
+			},
+			"text": " please"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,640",
+				"to": "00:00:02,780"
+			},
+			"offsets": {
+				"from": 2640,
+				"to": 2780
+			},
+			"text": " at"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,780",
+				"to": "00:00:03,070"
+			},
+			"offsets": {
+				"from": 2780,
+				"to": 3070
+			},
+			"text": " your"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:03,070",
+				"to": "00:00:03,440"
+			},
+			"offsets": {
+				"from": 3070,
+				"to": 3440
+			},
+			"text": " place"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:03,440",
+				"to": "00:00:05,520"
+			},
+			"offsets": {
+				"from": 3440,
+				"to": 5520
+			},
+			"text": " oh"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:05,520",
+				"to": "00:00:05,720"
+			},
+			"offsets": {
+				"from": 5520,
+				"to": 5720
+			},
+			"text": " I'm"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:05,720",
+				"to": "00:00:06,080"
+			},
+			"offsets": {
+				"from": 5720,
+				"to": 6080
+			},
+			"text": " sorry"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,080",
+				"to": "00:00:06,360"
+			},
+			"offsets": {
+				"from": 6080,
+				"to": 6360
+			},
+			"text": " maybe"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,360",
+				"to": "00:00:06,600"
+			},
+			"offsets": {
+				"from": 6360,
+				"to": 6600
+			},
+			"text": " you"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:06,600",
+				"to": "00:00:07,780"
+			},
+			"offsets": {
+				"from": 6600,
+				"to": 7780
+			},
+			"text": " speak"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:07,780",
+				"to": "00:00:09,440"
+			},
+			"offsets": {
+				"from": 7780,
+				"to": 9440
+			},
+			"text": " English"
+		}
+	]
+}

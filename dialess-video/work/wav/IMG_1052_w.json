@@ -1,0 +1,131 @@
+{
+	"systeminfo": "WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | ACCELERATE = 1 | OPENMP = 1 | REPACK = 1 | ",
+	"model": {
+		"type": "small",
+		"multilingual": false,
+		"vocab": 51864,
+		"audio": {
+			"ctx": 1500,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"text": {
+			"ctx": 448,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"mels": 80,
+		"ftype": 1
+	},
+	"params": {
+		"model": "/Users/timothee8baranov/whisper-models/ggml-small.en.bin",
+		"language": "en",
+		"translate": false
+	},
+	"result": {
+		"language": "en"
+	},
+	"transcription": [
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:00,000"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 0
+			},
+			"text": ""
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:00,550"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 550
+			},
+			"text": " It"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,550",
+				"to": "00:00:00,810"
+			},
+			"offsets": {
+				"from": 550,
+				"to": 810
+			},
+			"text": " works"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:00,810",
+				"to": "00:00:01,670"
+			},
+			"offsets": {
+				"from": 810,
+				"to": 1670
+			},
+			"text": " today,"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,670",
+				"to": "00:00:01,780"
+			},
+			"offsets": {
+				"from": 1670,
+				"to": 1780
+			},
+			"text": " so"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:01,780",
+				"to": "00:00:02,200"
+			},
+			"offsets": {
+				"from": 1780,
+				"to": 2200
+			},
+			"text": " try"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,200",
+				"to": "00:00:02,250"
+			},
+			"offsets": {
+				"from": 2200,
+				"to": 2250
+			},
+			"text": " it"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,250",
+				"to": "00:00:02,440"
+			},
+			"offsets": {
+				"from": 2250,
+				"to": 2440
+			},
+			"text": " at"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,440",
+				"to": "00:00:03,800"
+			},
+			"offsets": {
+				"from": 2440,
+				"to": 3800
+			},
+			"text": " dialess.live"
+		}
+	]
+}

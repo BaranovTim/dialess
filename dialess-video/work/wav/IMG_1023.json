@@ -1,0 +1,87 @@
+{
+	"systeminfo": "WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | ACCELERATE = 1 | OPENMP = 1 | REPACK = 1 | ",
+	"model": {
+		"type": "small",
+		"multilingual": false,
+		"vocab": 51864,
+		"audio": {
+			"ctx": 1500,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"text": {
+			"ctx": 448,
+			"state": 768,
+			"head": 12,
+			"layer": 12
+		},
+		"mels": 80,
+		"ftype": 1
+	},
+	"params": {
+		"model": "/Users/timothee8baranov/whisper-models/ggml-small.en.bin",
+		"language": "en",
+		"translate": false
+	},
+	"result": {
+		"language": "en"
+	},
+	"transcription": [
+		{
+			"timestamps": {
+				"from": "00:00:00,000",
+				"to": "00:00:02,420"
+			},
+			"offsets": {
+				"from": 0,
+				"to": 2420
+			},
+			"text": " So now, let's learn how it was built."
+		},
+		{
+			"timestamps": {
+				"from": "00:00:02,420",
+				"to": "00:00:08,880"
+			},
+			"offsets": {
+				"from": 2420,
+				"to": 8880
+			},
+			"text": " I have Twilio for making the phone calls, I have 11Labs voice agent for voices, and"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:08,880",
+				"to": "00:00:13,980"
+			},
+			"offsets": {
+				"from": 8880,
+				"to": 13980
+			},
+			"text": " I have Claude for making the planning of the calls and writing the results."
+		},
+		{
+			"timestamps": {
+				"from": "00:00:13,980",
+				"to": "00:00:20,880"
+			},
+			"offsets": {
+				"from": 13980,
+				"to": 20880
+			},
+			"text": " Currently, I have two platforms that I work on, a web app and the app for phones, both"
+		},
+		{
+			"timestamps": {
+				"from": "00:00:20,880",
+				"to": "00:00:22,280"
+			},
+			"offsets": {
+				"from": 20880,
+				"to": 22280
+			},
+			"text": " iPhone and Android."
+		}
+	]
+}

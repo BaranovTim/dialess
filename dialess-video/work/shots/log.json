@@ -1,0 +1,287 @@
+[
+ {
+  "f": "000_signup_empty.png",
+  "name": "signup_empty",
+  "t": 1.414
+ },
+ {
+  "f": "001_signup_phone.png",
+  "name": "signup_phone",
+  "t": 1.701
+ },
+ {
+  "f": "002_code_empty.png",
+  "name": "code_empty",
+  "t": 2.62
+ },
+ {
+  "f": "003_code_filled.png",
+  "name": "code_filled",
+  "t": 2.897
+ },
+ {
+  "f": "004_lang.png",
+  "name": "lang",
+  "t": 4.038
+ },
+ {
+  "f": "005_lang_picked.png",
+  "name": "lang_picked",
+  "t": 4.556
+ },
+ {
+  "f": "006_avatar.png",
+  "name": "avatar",
+  "t": 5.58
+ },
+ {
+  "f": "007_avatar_picked.png",
+  "name": "avatar_picked",
+  "t": 6.085
+ },
+ {
+  "f": "008_home_empty.png",
+  "name": "home_empty",
+  "t": 8.261
+ },
+ {
+  "f": "009_home_type10.png",
+  "name": "home_type10",
+  "t": 8.461
+ },
+ {
+  "f": "010_home_type22.png",
+  "name": "home_type22",
+  "t": 8.645
+ },
+ {
+  "f": "011_home_type42.png",
+  "name": "home_type42",
+  "t": 8.847
+ },
+ {
+  "f": "012_home_ready.png",
+  "name": "home_ready",
+  "t": 9.22
+ },
+ {
+  "f": "013_card_top.png",
+  "name": "card_top",
+  "t": 11.305
+ },
+ {
+  "f": "014_card_mid.png",
+  "name": "card_mid",
+  "t": 11.758
+ },
+ {
+  "f": "015_card_bottom.png",
+  "name": "card_bottom",
+  "t": 12.143
+ },
+ {
+  "f": "016_live00.png",
+  "name": "live00",
+  "t": 12.905
+ },
+ {
+  "f": "017_live01.png",
+  "name": "live01",
+  "t": 13.638
+ },
+ {
+  "f": "018_live02.png",
+  "name": "live02",
+  "t": 14.373
+ },
+ {
+  "f": "019_live03.png",
+  "name": "live03",
+  "t": 15.108
+ },
+ {
+  "f": "020_live04.png",
+  "name": "live04",
+  "t": 15.837
+ },
+ {
+  "f": "021_live05.png",
+  "name": "live05",
+  "t": 16.563
+ },
+ {
+  "f": "022_live06.png",
+  "name": "live06",
+  "t": 17.308
+ },
+ {
+  "f": "023_live07.png",
+  "name": "live07",
+  "t": 18.035
+ },
+ {
+  "f": "024_live08.png",
+  "name": "live08",
+  "t": 18.773
+ },
+ {
+  "f": "025_live09.png",
+  "name": "live09",
+  "t": 19.506
+ },
+ {
+  "f": "026_live10.png",
+  "name": "live10",
+  "t": 20.243
+ },
+ {
+  "f": "027_live11.png",
+  "name": "live11",
+  "t": 20.976
+ },
+ {
+  "f": "028_live12.png",
+  "name": "live12",
+  "t": 21.709
+ },
+ {
+  "f": "029_live13.png",
+  "name": "live13",
+  "t": 22.44
+ },
+ {
+  "f": "030_live14.png",
+  "name": "live14",
+  "t": 23.178
+ },
+ {
+  "f": "031_live15.png",
+  "name": "live15",
+  "t": 23.906
+ },
+ {
+  "f": "032_live16.png",
+  "name": "live16",
+  "t": 24.641
+ },
+ {
+  "f": "033_live17.png",
+  "name": "live17",
+  "t": 25.374
+ },
+ {
+  "f": "034_live18.png",
+  "name": "live18",
+  "t": 26.108
+ },
+ {
+  "f": "035_live19.png",
+  "name": "live19",
+  "t": 26.854
+ },
+ {
+  "f": "036_live20.png",
+  "name": "live20",
+  "t": 27.592
+ },
+ {
+  "f": "037_live21.png",
+  "name": "live21",
+  "t": 28.32
+ },
+ {
+  "f": "038_live22.png",
+  "name": "live22",
+  "t": 29.055
+ },
+ {
+  "f": "039_live23.png",
+  "name": "live23",
+  "t": 29.792
+ },
+ {
+  "f": "040_live24.png",
+  "name": "live24",
+  "t": 30.523
+ },
+ {
+  "f": "041_live25.png",
+  "name": "live25",
+  "t": 31.28
+ },
+ {
+  "f": "042_question.png",
+  "name": "question",
+  "t": 32.258
+ },
+ {
+  "f": "043_answered.png",
+  "name": "answered",
+  "t": 32.675
+ },
+ {
+  "f": "044_live26.png",
+  "name": "live26",
+  "t": 33.408
+ },
+ {
+  "f": "045_live27.png",
+  "name": "live27",
+  "t": 34.143
+ },
+ {
+  "f": "046_live28.png",
+  "name": "live28",
+  "t": 34.873
+ },
+ {
+  "f": "047_live29.png",
+  "name": "live29",
+  "t": 35.607
+ },
+ {
+  "f": "048_live30.png",
+  "name": "live30",
+  "t": 36.342
+ },
+ {
+  "f": "049_live31.png",
+  "name": "live31",
+  "t": 37.07
+ },
+ {
+  "f": "050_live32.png",
+  "name": "live32",
+  "t": 37.806
+ },
+ {
+  "f": "051_live33.png",
+  "name": "live33",
+  "t": 38.559
+ },
+ {
+  "f": "052_live34.png",
+  "name": "live34",
+  "t": 39.287
+ },
+ {
+  "f": "053_result_top.png",
+  "name": "result_top",
+  "t": 40.276
+ },
+ {
+  "f": "054_result_mid.png",
+  "name": "result_mid",
+  "t": 40.726
+ },
+ {
+  "f": "055_result_bottom.png",
+  "name": "result_bottom",
+  "t": 41.094
+ },
+ {
+  "f": "056_balance.png",
+  "name": "balance",
+  "t": 43.01
+ }
+]
