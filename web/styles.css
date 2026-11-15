@@ -134,11 +134,11 @@ button.chip.soft:hover { background: var(--surface-3); }
 .field + .field { margin-top: 10px; }
 .inp { border: 0; outline: 0; background: var(--surface-2); border-radius: 10px; padding: 7px 10px; font-size: 14px; font-weight: 600; min-width: 0; }
 .inp:focus { box-shadow: 0 0 0 2px var(--accent); }
-.composer { background: var(--surface); border-radius: 28px; box-shadow: var(--shadow), 0 0 0 1px var(--line); padding: 18px 16px 12px 22px; text-align: left; }
+.composer { background: var(--surface); border-radius: 24px; box-shadow: var(--shadow), 0 0 0 1px var(--line); padding: 10px 12px 8px 20px; text-align: left; }
 .composer:focus-within { box-shadow: var(--shadow), 0 0 0 2px var(--accent); }
-.composer textarea { width: 100%; border: 0; outline: 0; background: transparent; resize: none; font-size: 18px; line-height: 1.4; min-height: 56px; }
-.composer .tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.numfield { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 999px; padding: 0 14px; height: 40px; color: var(--text-2); flex: 1; min-width: 180px; max-width: 300px; }
+.composer textarea { width: 100%; border: 0; outline: 0; background: transparent; resize: none; font-size: 18px; line-height: 1.4; min-height: 28px; max-height: 160px; overflow-y: auto; }
+.composer .tools { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.numfield { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 999px; padding: 0 14px; height: 36px; color: var(--text-2); flex: 1; min-width: 180px; max-width: 300px; }
 .numfield input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 15px; font-weight: 500; }
 .send { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
 .send:hover { opacity: .88; }

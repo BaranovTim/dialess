@@ -83,7 +83,7 @@ export default function Home() {
   const recent = calls.filter((c) => c.status === 'finished' && (c.outcome === 'needs_ok' || c.outcome === 'unsure')).slice(0, 1);
 
   const numField = (value: string, onChange: (v: string) => void, icon: string, placeholder: string, phone?: boolean) => (
-    <Row gap={6} style={{ flex: 1, backgroundColor: t.surface2, borderRadius: 999, paddingHorizontal: 12, height: 38 }}>
+    <Row gap={6} style={{ flex: 1, backgroundColor: t.surface2, borderRadius: 999, paddingHorizontal: 12, height: 34 }}>
       <Icon name={icon} size={15} color={t.muted} />
       <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={t.muted} keyboardType={phone ? 'phone-pad' : 'default'}
         style={{ flex: 1, fontFamily: font[500], fontSize: 14, color: t.text }} />
@@ -123,10 +123,10 @@ export default function Home() {
         </ScrollView>
 
         <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(ins.bottom, 10) }}>
-          <View style={{ backgroundColor: t.surface, borderRadius: 26, borderWidth: 1, borderColor: t.line, padding: 14, paddingLeft: 18, paddingBottom: 10, ...shadow(t) }}>
+          <View style={{ backgroundColor: t.surface, borderRadius: 22, borderWidth: 1, borderColor: t.line, paddingVertical: 8, paddingHorizontal: 12, paddingLeft: 16, ...shadow(t) }}>
             <TextInput value={text} onChangeText={setText} multiline placeholder="Request the call" placeholderTextColor={t.muted}
-              style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 48, maxHeight: 130 }} />
-            <View style={{ gap: 6, marginTop: 8 }}>
+              style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 28, maxHeight: 130, paddingVertical: 2 }} />
+            <View style={{ gap: 6, marginTop: 4 }}>
               <Row gap={6}>{numField(to, setTo, 'phone', 'Number', true)}</Row>
               {more.map((p, i) => (
                 <Row key={i} gap={6}>
@@ -137,7 +137,7 @@ export default function Home() {
                 </Row>
               ))}
             </View>
-            <Row gap={6} style={{ marginTop: 8 }}>
+            <Row gap={6} style={{ marginTop: 2 }}>
               {more.length < 2 ? (
                 <Pressable onPress={() => { tap(); addPlace(); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6 }}>
                   <Icon name="plus" size={15} color={t.text2} />

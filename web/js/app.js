@@ -511,7 +511,7 @@
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home">' +
       (S.scheduleMode ? '<p class="sub" style="margin-top:8px">Write the request as usual. You pick the day and time on the call card.</p>' : '') +
-      '<form class="composer" data-form="draft"><textarea name="text" rows="2" maxlength="1000" placeholder="Request the call" required>' + esc(S.draftText) + '</textarea>' +
+      '<form class="composer" data-form="draft"><textarea name="text" rows="1" maxlength="1000" placeholder="Request the call" required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
       '<div class="multi-toggle">' + (n < 3 ? '<button type="button" class="link small" data-act="add-place">' + ico('plus', 'sm') + ' Add another place</button>' : '') +
@@ -524,7 +524,9 @@
       '</div>';
     var ta = $('textarea[name=text]');
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
-    ta.addEventListener('input', function () { S.draftText = ta.value; });
+    var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
+    ta.addEventListener('input', function () { S.draftText = ta.value; grow(); });
+    grow();
     ta.focus();
   }
 
