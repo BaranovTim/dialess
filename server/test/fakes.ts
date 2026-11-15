@@ -13,6 +13,8 @@ export type Fakes = {
   deletedConversations: string[];
   claudeRequests: Row[];
   stripeSessions: Row[];
+  elConversations: Row[];
+  twilioTranscriptions: { sid: string; params: Record<string, string> }[];
   close: () => Promise<void>;
 };
 
@@ -96,7 +98,7 @@ function claudeAnswer(body: any): any {
 export async function startFakes(): Promise<Fakes> {
   const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [] };
   const users: { id: string; email: string; password: string }[] = [];
-  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [] };
+  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], elConversations: [], twilioTranscriptions: [] };
 
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -210,6 +212,11 @@ export async function startFakes(): Promise<Fakes> {
         f.twilioCalls.push({ sid, ...params, StatusCallbackEvent: all.getAll('StatusCallbackEvent') });
         return json(201, { sid, status: 'queued' });
       }
+      const trs = tw[1]!.match(/^Calls\/(\w+)\/Transcriptions\.json$/);
+      if (trs) {
+        f.twilioTranscriptions.push({ sid: trs[1]!, params });
+        return json(201, { sid: 'GT' + crypto.randomBytes(8).toString('hex'), status: 'in-progress' });
+      }
       const upd = tw[1]!.match(/^Calls\/(\w+)\.json$/);
       if (upd) {
         f.twilioUpdates.push({ sid: upd[1]!, params });
@@ -221,6 +228,14 @@ export async function startFakes(): Promise<Fakes> {
       f.registerCalls.push(JSON.parse(raw));
       res.writeHead(200, { 'content-type': 'text/html' });
       return res.end('<?xml version="1.0" encoding="UTF-8"?><Response><Connect><Stream url="wss://api.elevenlabs.io/v1/convai/conversation/twilio"/></Connect></Response>');
+    }
+    if (u.pathname === '/v1/convai/conversations' && req.method === 'GET') {
+      return json(200, { conversations: f.elConversations.map((c) => ({ conversation_id: c.conversation_id, agent_id: 'agent_test', start_time_unix_secs: c.metadata?.start_time_unix_secs })), has_more: false });
+    }
+    const getConv = u.pathname.match(/^\/v1\/convai\/conversations\/(.+)$/);
+    if (getConv && req.method === 'GET') {
+      const c = f.elConversations.find((x) => x.conversation_id === getConv[1]);
+      return c ? json(200, c) : json(404, { detail: 'not found' });
     }
     const del = u.pathname.match(/^\/v1\/convai\/conversations\/(.+)$/);
     if (del && req.method === 'DELETE') {

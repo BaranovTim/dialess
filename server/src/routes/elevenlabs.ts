@@ -5,9 +5,9 @@ import { log } from '../log.ts';
 import { verifyElevenLabsSignature, verifyToolToken } from '../providers/elevenlabs.ts';
 import type { Call } from '../types.ts';
 import { config } from '../config.ts';
-import { getProfile, loadCall, rememberElTranscript, runResult } from '../core/calls.ts';
+import { getProfile, loadCall, refreshFinishedCall, rememberElTranscript, runResult } from '../core/calls.ts';
 import { addEvent } from '../core/events.ts';
-import { checkOffer, fmt } from '../core/limits.ts';
+import { checkOffer, fmt, normLocal } from '../core/limits.ts';
 import { takeHints, waitForAnswer } from '../core/live.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import type { TranscriptLine } from '../core/result.ts';
@@ -43,8 +43,8 @@ export function registerElevenLabsRoutes(r: Router) {
     const b = req.body;
     const fee = typeof b.fee_eur === 'number' && b.fee_eur >= 0 ? b.fee_eur : null;
     const offer = {
-      start: typeof b.start === 'string' ? b.start : null,
-      end: typeof b.end === 'string' && b.end ? b.end : null,
+      start: typeof b.start === 'string' ? normLocal(b.start) ?? b.start : null,
+      end: typeof b.end === 'string' && b.end ? normLocal(b.end) ?? b.end : null,
       provider: typeof b.provider === 'string' && b.provider.trim() ? b.provider.trim() : null,
       fee_eur: fee,
     };
@@ -157,6 +157,11 @@ export function registerElevenLabsRoutes(r: Router) {
             speaker: t.role === 'agent' ? 'AI' : 'Business',
             original: t.message,
           }));
+        if (call.status === 'finished') {
+          // Arrived after the result was written: if that result had no words from the business, redo it.
+          await refreshFinishedCall(call.id, lines);
+          return;
+        }
         rememberElTranscript(call.id, lines);
         if (call.status === 'ended') await runResult(call.id);
       } catch (e: any) {

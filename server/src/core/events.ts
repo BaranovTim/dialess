@@ -15,13 +15,15 @@ type NewEvent = {
   text_user_lang?: string | null;
   text_original?: string | null;
   meta?: Record<string, unknown>;
+  /** Seconds into the call; default: now. */
+  t_offset_s?: number | null;
 };
 
 export async function addEvent(call: Pick<Call, 'id' | 'user_id' | 'started_at'>, e: NewEvent): Promise<CallEvent> {
   const [row] = await db.insert<CallEvent>('call_events', {
     call_id: call.id,
     user_id: call.user_id,
-    t_offset_s: secondsBetween(call.started_at),
+    t_offset_s: e.t_offset_s != null ? e.t_offset_s : secondsBetween(call.started_at),
     kind: e.kind,
     speaker: e.speaker ?? null,
     text_user_lang: e.text_user_lang == null ? null : maskSensitive(e.text_user_lang).text,
@@ -71,8 +73,10 @@ export async function addTurn(
   original: string,
   meta: Record<string, unknown> = {},
   knownTranslation?: string,
+  tOffsetS?: number | null,
 ): Promise<CallEvent> {
   const row = await addEvent(call, {
+    t_offset_s: tOffsetS,
     kind: 'turn',
     speaker,
     text_original: original,

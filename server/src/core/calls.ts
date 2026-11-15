@@ -3,7 +3,7 @@ import { config } from '../config.ts';
 import { db, eq, inList } from '../db.ts';
 import { HttpError, conflict, forbidden, notFound } from '../http.ts';
 import { log } from '../log.ts';
-import { deleteConversation } from '../providers/elevenlabs.ts';
+import { deleteConversation, fetchCallTranscript } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Profile } from '../types.ts';
 import { callAllowance } from './billing.ts';
@@ -192,6 +192,47 @@ export function rememberElTranscript(callId: string, lines: TranscriptLine[]) {
   elTranscripts.set(callId, [...prev, ...lines]);
 }
 
+/** ElevenLabs' transcript of this call from its API (tries a few times: it can still be processing). */
+export async function pullElTranscript(call: Call, tries = 3, gapMs = 5000): Promise<TranscriptLine[]> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const { conversationIds, lines } = await fetchCallTranscript(call.id, call.started_at, call.el_conversation_ids || []);
+      if (conversationIds.length) {
+        const ids = [...new Set([...(call.el_conversation_ids || []), ...conversationIds])];
+        if (ids.length !== (call.el_conversation_ids || []).length) await db.update('calls', { id: eq(call.id) }, { el_conversation_ids: ids });
+      }
+      if (lines.some((l) => l.role === 'user')) {
+        return lines.map((l) => ({ t: l.t, speaker: l.role === 'agent' ? 'AI' : 'Business', original: l.message }));
+      }
+    } catch (e: any) {
+      log.warn('ElevenLabs transcript fetch failed', e?.message || e);
+    }
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, gapMs));
+  }
+  return [];
+}
+
+/** Swaps the live (speech-to-text) turns for a better transcript, so lines are not shown twice. */
+export async function replaceTurnsWith(call: Call, lines: TranscriptLine[]) {
+  await db.delete('call_events', { call_id: eq(call.id), kind: eq('turn') });
+  for (const l of lines) {
+    await addTurn(call, l.speaker === 'AI' ? 'ai' : 'business', l.original, { source: 'elevenlabs', t: l.t }, undefined, l.t);
+  }
+}
+
+/** A finished call whose transcript had nothing from the business gets the late transcript and a new result. */
+export async function refreshFinishedCall(callId: string, lines: TranscriptLine[]) {
+  if (!lines.some((l) => l.speaker === 'Business')) return;
+  const call = await loadCall(callId);
+  if (!call || call.status !== 'finished') return;
+  const events = await listEvents(callId);
+  if (events.some((e) => e.kind === 'turn' && e.speaker === 'business')) return;
+  await replaceTurnsWith(call, lines);
+  const result = await writeResult(call, linesFromEvents(await listEvents(callId)));
+  await db.update('calls', { id: eq(callId) }, { outcome: result.outcome });
+  await addEvent(call, { kind: 'system', text_user_lang: `Transcript added · ${result.status_line || result.outcome}`, meta: { type: 'ended', outcome: result.outcome } });
+}
+
 /** Called when Twilio reports the call completed. Waits briefly for ElevenLabs' post-call webhook. */
 export function scheduleResult(callId: string, waitS = config.limits.resultWaitS) {
   if (resultTimers.has(callId)) return;
@@ -225,13 +266,16 @@ export async function runResult(callId: string) {
     const el = elTranscripts.get(callId) ?? [];
     elTranscripts.delete(callId);
 
-    // Plan B for the transcript: if no live lines arrived, show ElevenLabs' transcript in the app now.
-    if (!events.some((e) => e.kind === 'turn') && el.length) {
-      for (const l of el) {
-        await addTurn(call, l.speaker === 'AI' ? 'ai' : 'business', l.original, { source: 'elevenlabs_post_call', t: l.t });
+    // Plan B for the transcript: live speech-to-text gave no lines from the business (it failed or
+    // rejected the language), so use ElevenLabs' own transcript: from the post-call webhook if it
+    // arrived, else fetched from the ElevenLabs API.
+    if (!events.some((e) => e.kind === 'turn' && e.speaker === 'business')) {
+      const elLines = el.some((l) => l.speaker === 'Business') ? el : await pullElTranscript(call);
+      if (elLines.some((l) => l.speaker === 'Business')) {
+        await replaceTurnsWith(call, elLines);
+        events = await listEvents(callId);
+        lines = linesFromEvents(events);
       }
-      events = await listEvents(callId);
-      lines = linesFromEvents(events);
     }
 
     const businessSpoke = lines.some((l) => l.speaker === 'Business' && l.original.trim());
@@ -244,7 +288,7 @@ export async function runResult(callId: string) {
       result = await writeResult(call, lines);
     }
     await moveTo(callId, 'finished', { outcome: result.outcome });
-    await addEvent(call, { kind: 'system', text_user_lang: `Call ended · ${result.status_line || result.outcome}`, meta: { type: 'ended', outcome: result.outcome } });
+    await addEvent(call, { kind: 'system', t_offset_s: call.duration_s ?? null, text_user_lang: `Call ended · ${result.status_line || result.outcome}`, meta: { type: 'ended', outcome: result.outcome } });
   } catch (e: any) {
     log.error(`result step failed for ${callId}:`, e?.message || e);
     // Never leave the user without an answer: write an honest "unsure" result.

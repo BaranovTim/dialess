@@ -126,25 +126,64 @@ export function sttLocale(lang: string): string {
   return STT_LOCALE[lang] || 'en-GB';
 }
 
-/** Live transcription of both sides of the call. Results POST to statusCallbackUrl. */
-export function transcriptionStart(callId: string, statusCallbackUrl: string, callLanguage = 'lt'): string {
+export type SttSettings = { languageCode: string; engine: string; model: string };
+
+/**
+ * Which speech-to-text engine, model and locale to use for a call language.
+ * TWILIO_STT_LANGUAGE / TWILIO_STT_MODEL apply to Lithuanian calls only. Google's default
+ * "telephony" model rejects many locales (e.g. ru-RU: "Configuration Rejected by Provider"),
+ * so other languages use "telephony" only for English and Google's broader "long" model otherwise.
+ */
+export function sttSettings(callLanguage = 'lt'): SttSettings {
+  const engine = config.twilio.sttEngine || 'google';
+  if (callLanguage === 'lt') return { languageCode: config.twilio.sttLanguage, engine, model: config.twilio.sttModel };
+  const languageCode = sttLocale(callLanguage);
+  if (engine !== 'google') return { languageCode, engine, model: '' };
+  return { languageCode, engine, model: callLanguage === 'en' ? 'telephony' : 'long' };
+}
+
+/** The next setting to try after the provider rejected one mid-call (null = nothing left to try). */
+export function sttFallback(callLanguage: string, attempt: number): SttSettings | null {
+  const languageCode = callLanguage === 'lt' ? config.twilio.sttLanguage : sttLocale(callLanguage);
+  const chain: SttSettings[] = [
+    { languageCode, engine: 'google', model: 'long' },
+    { languageCode, engine: 'google', model: 'chirp_2' },
+    { languageCode: languageCode.split('-')[0]!, engine: 'deepgram', model: 'nova-3' },
+  ];
+  const first = sttSettings(callLanguage);
+  const rest = chain.filter((c) => !(c.engine === first.engine && c.model === first.model));
+  return rest[attempt - 1] ?? null;
+}
+
+function transcriptionAttrs(callId: string, statusCallbackUrl: string, s: SttSettings, attempt = 0): Record<string, string> {
   const attrs: Record<string, string> = {
-    name: `dialess-${callId}`,
+    name: attempt ? `dialess-${callId}-${attempt}` : `dialess-${callId}`,
     statusCallbackUrl,
-    // TWILIO_STT_LANGUAGE (default lt-LT) applies to Lithuanian calls; other calls use their own language.
-    languageCode: callLanguage === 'lt' ? config.twilio.sttLanguage : sttLocale(callLanguage),
+    languageCode: s.languageCode,
     track: 'both_tracks',
     inboundTrackLabel: 'business',
     outboundTrackLabel: 'dialess',
-    transcriptionEngine: config.twilio.sttEngine,
+    transcriptionEngine: s.engine,
     partialResults: 'false',
     enableAutomaticPunctuation: 'true',
   };
-  if (config.twilio.sttModel) attrs.speechModel = config.twilio.sttModel;
-  const a = Object.entries(attrs)
+  if (s.model) attrs.speechModel = s.model;
+  return attrs;
+}
+
+/** Live transcription of both sides of the call. Results POST to statusCallbackUrl. */
+export function transcriptionStart(callId: string, statusCallbackUrl: string, callLanguage = 'lt'): string {
+  const a = Object.entries(transcriptionAttrs(callId, statusCallbackUrl, sttSettings(callLanguage)))
     .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
     .join(' ');
   return `<Start><Transcription ${a}/></Start>`;
+}
+
+/** Starts (again) live transcription on a call that is already running, e.g. with another model after an error. */
+export async function startTranscriptionRest(callSid: string, callId: string, statusCallbackUrl: string, s: SttSettings, attempt: number) {
+  const a = transcriptionAttrs(callId, statusCallbackUrl, s, attempt);
+  const params: [string, string][] = Object.entries(a).map(([k, v]) => [k[0]!.toUpperCase() + k.slice(1), v]);
+  return twilio('POST', `/Calls/${callSid}/Transcriptions.json`, params);
 }
 
 /** Puts the TwiML for live transcription in front of the TwiML ElevenLabs returned. */

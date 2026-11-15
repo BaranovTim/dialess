@@ -21,6 +21,25 @@ function checkSig(req: Req) {
 
 const xml = (s: string) => ({ xml: s });
 
+// The speech-to-text provider can reject a language/model pair once the call is running
+// (e.g. Google "telephony" + ru-RU). Then start transcription again with the next model.
+const sttAttempts = new Map<string, { attempt: number; at: number }>();
+async function restartTranscription(callId: string, callSidFromForm?: string) {
+  const call = await loadCall(callId);
+  if (!call || !isLive(call.status)) return;
+  const callSid = callSidFromForm || call.twilio_call_sid;
+  if (!callSid) return;
+  const prev = sttAttempts.get(call.id);
+  if (prev && Date.now() - prev.at < 4000) return; // one error can arrive for each track: restart once
+  const attempt = (prev?.attempt ?? 0) + 1;
+  const next = twilio.sttFallback(call.call_language || 'lt', attempt);
+  if (!next) return;
+  sttAttempts.set(call.id, { attempt, at: Date.now() });
+  setTimeout(() => sttAttempts.delete(call.id), 30 * 60_000).unref?.();
+  log.info(`restarting live transcription with ${next.engine}/${next.model || 'default'} ${next.languageCode}`);
+  await twilio.startTranscriptionRest(callSid, call.id, `${config.publicUrl}/twilio/transcription/${call.id}`, next, attempt);
+}
+
 export function registerTwilioRoutes(r: Router) {
   // The business answered: connect the call to the ElevenLabs agent and start the live transcript.
   // Also used with ?resume=1 when the user hands the call back to the AI.
@@ -121,6 +140,7 @@ export function registerTwilioRoutes(r: Router) {
     const f = req.form;
     if (f.TranscriptionEvent === 'transcription-error') {
       log.warn('Twilio transcription error', f.TranscriptionError || f.ErrorMessage || '');
+      await restartTranscription(req.params.callId!, f.CallSid).catch((e) => log.warn('could not restart transcription', e?.message || e));
       return xml('<Response/>');
     }
     if (f.TranscriptionEvent !== 'transcription-content' || f.Final === 'false') return xml('<Response/>');

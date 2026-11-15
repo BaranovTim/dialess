@@ -75,3 +75,23 @@ export function prettyLt(e164: string): string {
   if (r.startsWith('5')) return `+370 5 ${r.slice(1, 4)} ${r.slice(4)}`;
   return `+370 ${r.slice(0, 2)} ${r.slice(2, 5)} ${r.slice(5)}`;
 }
+
+// Time zone of the business, from its number's country code (main zone for countries with several),
+// so "Add to calendar" puts an agreed 15:00 at 15:00 where the business is.
+const TZ_BY_PREFIX: [string, string][] = [
+  ['+370', 'Europe/Vilnius'], ['+371', 'Europe/Riga'], ['+372', 'Europe/Tallinn'], ['+48', 'Europe/Warsaw'], ['+49', 'Europe/Berlin'],
+  ['+44', 'Europe/London'], ['+353', 'Europe/Dublin'], ['+33', 'Europe/Paris'], ['+34', 'Europe/Madrid'], ['+39', 'Europe/Rome'],
+  ['+31', 'Europe/Amsterdam'], ['+32', 'Europe/Brussels'], ['+41', 'Europe/Zurich'], ['+43', 'Europe/Vienna'], ['+45', 'Europe/Copenhagen'],
+  ['+46', 'Europe/Stockholm'], ['+47', 'Europe/Oslo'], ['+358', 'Europe/Helsinki'], ['+351', 'Europe/Lisbon'], ['+30', 'Europe/Athens'],
+  ['+420', 'Europe/Prague'], ['+421', 'Europe/Bratislava'], ['+36', 'Europe/Budapest'], ['+40', 'Europe/Bucharest'], ['+359', 'Europe/Sofia'],
+  ['+380', 'Europe/Kyiv'], ['+375', 'Europe/Minsk'], ['+7', 'Europe/Moscow'], ['+90', 'Europe/Istanbul'], ['+972', 'Asia/Jerusalem'],
+  ['+971', 'Asia/Dubai'], ['+91', 'Asia/Kolkata'], ['+86', 'Asia/Shanghai'], ['+81', 'Asia/Tokyo'], ['+82', 'Asia/Seoul'],
+  ['+84', 'Asia/Ho_Chi_Minh'], ['+61', 'Australia/Sydney'], ['+64', 'Pacific/Auckland'], ['+1', 'America/New_York'], ['+52', 'America/Mexico_City'],
+  ['+55', 'America/Sao_Paulo'], ['+54', 'America/Argentina/Buenos_Aires'],
+];
+export function timeZoneForNumber(e164: string | null | undefined, fallback = 'Europe/Vilnius'): string {
+  if (!e164) return fallback;
+  let best: [string, string] | null = null;
+  for (const p of TZ_BY_PREFIX) if (e164.startsWith(p[0]) && (!best || p[0].length > best[0].length)) best = p;
+  return best ? best[1] : fallback;
+}

@@ -6,8 +6,9 @@ import { log } from '../log.ts';
 import { claudeJson } from '../providers/claude.ts';
 import type { Call, CallEvent, Offer, Outcome, ResultRow } from '../types.ts';
 import { languageName } from './lang.ts';
-import { fmt, limitsText } from './limits.ts';
+import { fmt, limitsText, normLocal } from './limits.ts';
 import { maskDeep } from './safety.ts';
+import { timeZoneForNumber } from './numbers.ts';
 import { nowLocal } from './time.ts';
 
 export type TranscriptLine = { t?: number | null; speaker: string; original: string; translated?: string | null };
@@ -31,6 +32,7 @@ const SCHEMA = {
         start_local: { type: 'string', description: 'YYYY-MM-DDTHH:MM if a booking was agreed, else empty' },
         provider: { type: 'string' },
         business: { type: 'string' },
+        address: { type: 'string', description: 'Street address of the place, only if it was said on the call. Else empty.' },
         note: { type: 'string', description: 'One extra useful line, e.g. "Second part of your filling"' },
         summary: { type: 'string', description: 'Two sentences on what happened, user language.' },
       },
@@ -187,7 +189,7 @@ export async function writeResult(call: Call, lines: TranscriptLine[]): Promise<
       outcome: (['done', 'needs_ok', 'unsure', 'failed'].includes(out.outcome) ? out.outcome : 'unsure') as Outcome,
       status_line: String(out.status_line || ''),
       headline: String(out.headline || ''),
-      details: { business: call.business_name, ...(out.details || {}) },
+      details: { business: call.business_name, ...(out.details || {}), start_local: normLocal(out.details?.start_local) || '', timezone: timeZoneForNumber(call.to_e164) },
       limit_checks: Array.isArray(out.limit_checks) ? out.limit_checks : [],
       readback: out.readback && typeof out.readback === 'object' ? out.readback : { done: false },
       offers: offerRows,
@@ -226,8 +228,8 @@ export function enforceRules(
     };
   }
   // An agreed start that differs from every allowed offer is also not done.
-  const agreed = (r.details as any)?.start_local as string | undefined;
-  if (needsTimeCheck && agreed && !allowed.some((o) => o.start_at === agreed)) {
+  const agreed = normLocal((r.details as any)?.start_local as string | undefined) ?? undefined;
+  if (needsTimeCheck && agreed && !allowed.some((o) => normLocal(o.start_at) === agreed)) {
     return {
       ...r,
       outcome: 'unsure',

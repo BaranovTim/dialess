@@ -388,6 +388,11 @@ export function registerAppRoutes(r: Router) {
     if (parent.status !== 'finished' || !['needs_ok', 'unsure'].includes(parent.outcome || '')) {
       throw conflict('Only a call that needs your OK or is unsure can be called back.', 'cannot_call_back');
     }
+    // One call-back per call: a second tap (or an old screen) must not place another real call.
+    const kids = await db.select<Pick<Call, 'id' | 'status' | 'outcome'>>('calls', { parent_call_id: eq(parent.id), select: 'id,status,outcome', limit: 20 });
+    if (kids.some((k) => !(k.status === 'finished' && k.outcome === 'failed') && k.status !== 'draft')) {
+      throw conflict('I already called them back about this. Open the newer call in your history.', 'already_called_back');
+    }
     const offerId = optString(req.body.offer_id, 'offer_id', 64);
     const choice = optString(req.body.choice, 'choice', 300);
     if (!offerId && !choice) throw bad('Pick an offer or write what to say.');
@@ -408,8 +413,10 @@ export function registerAppRoutes(r: Router) {
     }
 
     const goal = `${parent.goal}. Call back: ${choiceText}`;
-    const choiceLt = config.claude.apiKey ? await translateLine(choiceText, parent.call_language || 'lt', parent.user_language).catch(() => choiceText) : choiceText;
-    const goalLt = `${parent.goal_lt}. Skambinu dar kartą: ${choiceLt}`;
+    // In the call's own language (it used to always add Lithuanian words).
+    const tail = `Call back: ${choiceText}`;
+    const tailLt = config.claude.apiKey ? await translateLine(tail, parent.call_language || 'lt', parent.user_language).catch(() => tail) : tail;
+    const goalLt = `${parent.goal_lt}. ${tailLt}`;
 
     const [child] = await db.insert<Call>('calls', {
       user_id: user.id,
@@ -422,7 +429,7 @@ export function registerAppRoutes(r: Router) {
       goal_lt: goalLt.slice(0, 600),
       share_fields: parent.share_fields,
       limits: cleanLimits(limits, parent.limits.max_extra_fee_eur),
-      agent_notes: { ...parent.agent_notes, opening_lt: '', current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; they offered: ${choiceText})`.trim() },
+      agent_notes: { ...parent.agent_notes, opening_lt: '', current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; the user now says: ${choiceText})`.trim() },
       call_language: parent.call_language,
       user_language: parent.user_language,
       status: 'draft',

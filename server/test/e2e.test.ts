@@ -289,12 +289,47 @@ test('live call: card → confirm → webhooks → tools → result → delete',
     assert.equal(busy.outcome, 'failed');
     assert.equal(busy.headline, 'The line was busy');
 
+    // Russian call: speech-to-text rejects the language → transcription restarts with another model;
+    // no business lines arrive live → the result uses ElevenLabs' transcript from its API.
+    const d3 = await api(base, 'POST', '/calls/draft', { request_text: 'Ask if they have napkins', to: '+37052123456', call_language: 'ru' });
+    const ru = d3.json.call;
+    await api(base, 'POST', `/calls/${ru.id}/confirm`);
+    const ruSid = fakes.twilioCalls.at(-1)!.sid;
+    const ruVoice = await (await twilioPost(base, `/twilio/voice/${ru.id}`, { CallSid: ruSid, From: '+37061234567' })).text();
+    const ruLang = fakes.tables.calls!.find((r) => r.id === ru.id)!.call_language;
+    assert.equal(ruLang, 'ru');
+    assert.match(ruVoice, /languageCode="ru-RU"[^>]*speechModel="long"|speechModel="long"[^>]*languageCode="ru-RU"/);
+    await twilioPost(base, `/twilio/transcription/${ru.id}`, { CallSid: ruSid, TranscriptionEvent: 'transcription-error', TranscriptionError: 'Configuration Rejected by Provider' });
+    await waitFor(() => fakes.twilioTranscriptions.find((x) => x.sid === ruSid));
+    const restart = fakes.twilioTranscriptions.find((x) => x.sid === ruSid)!;
+    assert.equal(restart.params.SpeechModel, 'chirp_2');
+    assert.equal(restart.params.StatusCallbackUrl!.endsWith(`/twilio/transcription/${ru.id}`), true);
+    fakes.elConversations.push({
+      conversation_id: 'conv_ru', status: 'done', metadata: { start_time_unix_secs: Math.floor(Date.now() / 1000) },
+      conversation_initiation_client_data: { dynamic_variables: { call_id: ru.id } },
+      transcript: [
+        { role: 'agent', message: 'Здравствуйте! Я ИИ-помощник.', time_in_call_secs: 1 },
+        { role: 'user', message: 'Да, салфетки есть.', time_in_call_secs: 6 },
+      ],
+    });
+    await twilioPost(base, `/twilio/status/${ru.id}`, { CallSid: ruSid, CallStatus: 'completed', CallDuration: '33' });
+    const ruBody = JSON.stringify({ type: 'post_call_transcription', data: { conversation_id: 'conv_ru', transcript: [], conversation_initiation_client_data: { dynamic_variables: { call_id: ru.id } } } });
+    const ruT = Math.floor(Date.now() / 1000);
+    const ruSig = crypto.createHmac('sha256', WEBHOOK_SECRET).update(`${ruT}.${ruBody}`).digest('hex');
+    await fetch(`${base}/el/post-call`, { method: 'POST', headers: { 'content-type': 'application/json', 'elevenlabs-signature': `t=${ruT},v0=${ruSig}` }, body: ruBody });
+    await waitFor(() => fakes.tables.calls!.find((r) => r.id === ru.id)!.status === 'finished');
+    const ruTurns = fakes.tables.call_events!.filter((ev) => ev.call_id === ru.id && ev.kind === 'turn');
+    assert.deepEqual(ruTurns.map((ev) => ev.speaker), ['ai', 'business']);
+    assert.equal(ruTurns[1]!.text_original, 'Да, салфетки есть.');
+    assert.equal(ruTurns[1]!.t_offset_s, 6);
+    assert.ok(fakes.tables.calls!.find((r) => r.id === ru.id)!.el_conversation_ids.includes('conv_ru'));
+
     // 15 delete all history (and the ElevenLabs conversations)
     const del = await api(base, 'DELETE', '/history');
     assert.equal(del.status, 200, JSON.stringify(del.json));
     assert.equal(fakes.tables.calls!.filter((r) => r.user_id === USER).length, 0);
     assert.equal(fakes.tables.call_events!.length, 0);
-    assert.deepEqual(fakes.deletedConversations, ['conv_123']);
+    assert.deepEqual(fakes.deletedConversations.sort(), ['conv_123', 'conv_ru']);
     if (process.env.E2E_LOGS) console.log(logs());
   } catch (err) {
     console.log(logs());

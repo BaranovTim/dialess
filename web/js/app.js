@@ -872,6 +872,19 @@
     return m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(h);
   }
 
+  // Directions: the address if the call got one, else the business name (no city guessed).
+  function mapsQuery(d, c) { return String(d.address || d.business || c.business_name || '').trim(); }
+  function calTimes(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(d.start_local || '');
+    if (!m) return null;
+    var p2 = function (x) { return String(x).padStart(2, '0'); };
+    var endD = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + 30));
+    return {
+      start: m[1] + m[2] + m[3] + 'T' + p2(+m[4]) + m[5] + '00',
+      end: endD.getUTCFullYear() + p2(endD.getUTCMonth() + 1) + p2(endD.getUTCDate()) + 'T' + p2(endD.getUTCHours()) + p2(endD.getUTCMinutes()) + '00',
+      tz: d.timezone || 'Europe/Vilnius'
+    };
+  }
   function viewResult(b) {
     var c = b.call, r = b.result;
     if (!r) return '<div class="page"><div class="hero"><div class="badge-ic info">' + ico('help') + '</div><div class="h2">No result was saved for this call</div></div>' + transcriptCard(b) + '</div>';
@@ -884,7 +897,7 @@
       left = '<div class="hero"><div class="badge-ic ok">' + ico('check') + '</div><span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' +
         '<div class="bigresult">' + bigHeadline(r.headline) + '</div><div class="sub">' + sub + '</div></div>' +
         '<div class="btn-row" style="justify-content:center">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
-        '<a class="btn secondary small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((d.business || c.business_name || '') + ' Lithuania') + '">' + ico('pin', 'sm') + 'Directions</a>' +
+        (mapsQuery(d, c) ? '<a class="btn secondary small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(mapsQuery(d, c)) + '">' + ico('pin', 'sm') + 'Directions</a>' : '') +
         '<button class="btn secondary small" data-act="copy-result">' + ico('copy', 'sm') + 'Copy</button></div>' +
         (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
         ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
@@ -1570,15 +1583,28 @@
     },
     ics: function () {
       var b = cur(), d = b.result.details || {};
-      var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(d.start_local || '');
-      if (!m) return;
-      var start = m[1] + m[2] + m[3] + 'T' + m[4] + m[5] + '00';
-      var endD = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + 30));
-      var p2 = function (x) { return String(x).padStart(2, '0'); };
-      var end = endD.getUTCFullYear() + p2(endD.getUTCMonth() + 1) + p2(endD.getUTCDate()) + 'T' + p2(endD.getUTCHours()) + p2(endD.getUTCMinutes()) + '00';
-      var clean = function (s) { return String(s || '').replace(/[\n,;\\]/g, ' '); };
-      var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dialess//EN', 'BEGIN:VEVENT', 'UID:' + b.call.id + '@dialess', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
-        'DTSTART;TZID=Europe/Vilnius:' + start, 'DTEND;TZID=Europe/Vilnius:' + end, 'SUMMARY:' + clean(d.business || b.call.business_name), 'DESCRIPTION:' + clean([d.provider, d.note].filter(Boolean).join(' - ')), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      var t = calTimes(d);
+      if (!t) return toast('No date was agreed on this call');
+      var title = d.business || b.call.business_name || 'Appointment';
+      var desc = [d.provider, d.note, d.summary].filter(Boolean).join(' - ');
+      // Phones: Google Calendar's prefilled event page works everywhere; a downloaded .ics often just sits in Files.
+      if (/iPhone|iPad|Android/i.test(navigator.userAgent)) {
+        window.open('https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) + '&dates=' + t.start + '/' + t.end +
+          '&ctz=' + encodeURIComponent(t.tz) + (desc ? '&details=' + encodeURIComponent(desc) : '') + (d.address ? '&location=' + encodeURIComponent(d.address) : ''), '_blank', 'noopener');
+        return;
+      }
+      var clean = function (s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'); };
+      // Floating local time + TZID needs a VTIMEZONE block for strict apps (Outlook); a UTC time works everywhere.
+      var utc = function (stamp) {
+        var y = +stamp.slice(0, 4), mo = +stamp.slice(4, 6) - 1, da = +stamp.slice(6, 8), h = +stamp.slice(9, 11), mi = +stamp.slice(11, 13);
+        var guess = Date.UTC(y, mo, da, h, mi);
+        var parts = new Intl.DateTimeFormat('en-GB', { timeZone: t.tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
+        var g = {}; parts.forEach(function (p) { g[p.type] = p.value; });
+        var asLocal = Date.UTC(+g.year, +g.month - 1, +g.day, +g.hour, +g.minute);
+        return new Date(guess - (asLocal - guess)).toISOString().replace(/[-:]|\.\d+/g, '');
+      };
+      var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dialess//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:' + b.call.id + '@dialess', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+        'DTSTART:' + utc(t.start), 'DTEND:' + utc(t.end), 'SUMMARY:' + clean(title), 'DESCRIPTION:' + clean(desc)].concat(d.address ? ['LOCATION:' + clean(d.address)] : []).concat(['END:VEVENT', 'END:VCALENDAR']).join('\r\n');
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
       a.download = 'dialess-appointment.ics';

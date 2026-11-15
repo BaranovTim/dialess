@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Linking, Modal, Pressable, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useApp, useCallerInfo } from '../../lib/state';
@@ -39,7 +39,7 @@ export function ResultView({ b }: ViewProps) {
   const { showOriginal } = useCallerInfo();
   const c = b.call, r = b.result;
   const [pick, setPick] = useState<string | null>(null);
-  const [showTr, setShowTr] = useState(false);
+  const [showTr, setShowTr] = useState(true);
   const [phrase, setPhrase] = useState(false);
   const go = async (body: any) => { const nc = await api!.callback(c.id, body); await refreshCalls(); router.replace(('/call/' + nc.id) as any); };
 
@@ -65,11 +65,14 @@ export function ResultView({ b }: ViewProps) {
       <Screen header={header} footer={<Btn title="Done" onPress={() => router.replace('/')} />}>
         <Hero tone="ok" icon="check" pill={r.status_line || 'Done'} title={r.headline} sub={sub} big />
         <Row gap={10}>
-          {d.start_local ? <Btn small kind="secondary" icon="cal" title="Add to calendar" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => {
-            const day = d.start_local.slice(0, 10);
-            Linking.openURL(Platform_calendar(d.start_local, d.business || c.business_name)).catch(() => toast('Saved in the copy: ' + day));
+          {calendarUrl(d, c.business_name) ? <Btn small kind="secondary" icon="cal" title="Add to calendar" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => {
+            Linking.openURL(calendarUrl(d, c.business_name)!).catch(() => toast('Could not open the calendar'));
           }} /> : null}
-          <Btn small kind="secondary" icon="pin" title="Directions" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => Linking.openURL('https://maps.apple.com/?q=' + encodeURIComponent((d.business || c.business_name || '') + ' Vilnius'))} />
+          {mapsQuery(d, c.business_name) ? <Btn small kind="secondary" icon="pin" title="Directions" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => {
+            const q = encodeURIComponent(mapsQuery(d, c.business_name));
+            const url = Platform.OS === 'ios' ? 'https://maps.apple.com/?q=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q;
+            Linking.openURL(url).catch(() => toast('Could not open maps'));
+          }} /> : null}
           <IconBtn name="copy" onPress={async () => { await Clipboard.setStringAsync([r.headline, sub].filter(Boolean).join('\n')); toast('Result copied'); }} />
         </Row>
         {d.summary ? <Sub style={{ textAlign: 'center', marginTop: 18 }}>{d.summary}</Sub> : null}
@@ -206,12 +209,22 @@ export function ResultView({ b }: ViewProps) {
   );
 }
 
-// Opens Google Calendar's "new event" page prefilled (works without calendar permissions).
-function Platform_calendar(startLocal: string, title: string) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(startLocal)!;
-  const s = m[1] + m[2] + m[3] + 'T' + m[4] + m[5] + '00';
-  const end = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + 30);
+// Directions: the address if the call got one, else the business name (no city guessed).
+function mapsQuery(d: any, businessName?: string | null): string {
+  return String(d?.address || d?.business || businessName || '').trim();
+}
+
+// Opens Google Calendar's "new event" page prefilled (works without calendar permissions),
+// in the business's time zone. Null when no date was agreed, so the button is hidden.
+function calendarUrl(d: any, businessName?: string | null): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(String(d?.start_local || ''));
+  if (!m) return null;
   const p = (x: number) => String(x).padStart(2, '0');
-  const e = end.getFullYear() + p(end.getMonth() + 1) + p(end.getDate()) + 'T' + p(end.getHours()) + p(end.getMinutes()) + '00';
-  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title || 'Appointment') + '&dates=' + s + '/' + e + '&ctz=Europe/Vilnius';
+  const s = m[1] + m[2] + m[3] + 'T' + p(+m[4]!) + m[5] + '00';
+  const end = new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]! + 30));
+  const e = end.getUTCFullYear() + p(end.getUTCMonth() + 1) + p(end.getUTCDate()) + 'T' + p(end.getUTCHours()) + p(end.getUTCMinutes()) + '00';
+  const details = [d.provider, d.note, d.summary].filter(Boolean).join(' - ');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(d.business || businessName || 'Appointment') +
+    '&dates=' + s + '/' + e + '&ctz=' + encodeURIComponent(d.timezone || 'Europe/Vilnius') +
+    (details ? '&details=' + encodeURIComponent(details) : '') + (d.address ? '&location=' + encodeURIComponent(d.address) : '');
 }
