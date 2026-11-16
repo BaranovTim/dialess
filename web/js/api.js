@@ -92,7 +92,8 @@
       if (/^\+\d{8,15}$/.test(d)) return { phone: d };
       if (/^8\d{8}$/.test(d)) return { phone: '+370' + d.slice(1) }; // Lithuanian local format
       if (/^00\d{8,15}$/.test(d)) return { phone: '+' + d.slice(2) };
-      throw ApiError('Enter an email, or a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
+      if (/^[1-9]\d{9,14}$/.test(d)) return { phone: '+' + d }; // country code typed without the +
+      throw ApiError('Enter an email, or a phone number with the country code, like 370 612 34 567.', 'bad_login', 400);
     }
 
     async function token() {
@@ -158,7 +159,7 @@
       // A new number gets an account on the first code.
       sendCode: async function (phone) {
         var who = ident(phone);
-        if (!who.phone) throw ApiError('Enter a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
+        if (!who.phone) throw ApiError('Enter a phone number with the country code, like 370 612 34 567.', 'bad_login', 400);
         await auth('otp', { phone: who.phone, create_user: true });
         return { phone: who.phone };
       },
@@ -181,7 +182,7 @@
       },
       addPhone: async function (phone) {
         var who = ident(phone);
-        if (!who.phone) throw ApiError('Enter a phone number with the country code, like +370 612 34 567.', 'bad_login', 400);
+        if (!who.phone) throw ApiError('Enter a phone number with the country code, like 370 612 34 567.', 'bad_login', 400);
         var t = await token();
         var r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: ANON, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ phone: who.phone }) });
         var j = await r.json().catch(function () { return {}; });

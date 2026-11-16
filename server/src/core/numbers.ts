@@ -18,6 +18,8 @@ export function toE164(input: string, defaultCountry = '+370'): string | null {
   }
   // Short codes (112, 101...) stay as they are so the blocklist can catch them.
   if (s.length <= 6) return s;
+  // An international number typed without the "+" (e.g. "16085551234", "4930123456"): add it.
+  if (s.length >= 10 && s.length <= 15 && !s.startsWith('0')) return '+' + s;
   return null;
 }
 

@@ -32,6 +32,8 @@ test('phone numbers normalize to E.164', () => {
   assert.equal(toE164('(5) 212 3456'), '+37052123456');
   assert.equal(toE164('0037052123456'), '+37052123456');
   assert.equal(toE164('hello'), null);
+  assert.equal(toE164('1 608 555 1234'), '+16085551234');
+  assert.equal(toE164('4930123456'), '+4930123456');
   assert.equal(prettyLt('+37061234567'), '+370 612 34 567');
   assert.equal(prettyLt('+37052123456'), '+370 5 212 3456');
 });
