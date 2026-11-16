@@ -524,7 +524,7 @@
       '</div>';
     var ta = $('textarea[name=text]');
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ta.form.requestSubmit(); } });
-    var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; };
+    var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(Math.max(ta.scrollHeight, 40), 160) + 'px'; };
     ta.addEventListener('input', function () { S.draftText = ta.value; grow(); });
     grow();
     ta.focus();
