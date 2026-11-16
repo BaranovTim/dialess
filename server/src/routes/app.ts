@@ -3,7 +3,9 @@
 // History, results and settings are read straight from Supabase (row-level security), so they need no endpoint.
 import * as push from '../core/push.ts';
 import { config } from '../config.ts';
-import { db, eq, userFromToken } from '../db.ts';
+import { db, eq, userFromToken, type AuthUser } from '../db.ts';
+import { limit } from '../core/ratelimit.ts';
+import { startOfLocalDayIso } from '../core/time.ts';
 import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
 import { log } from '../log.ts';
 import * as twilio from '../providers/twilio.ts';
@@ -13,6 +15,7 @@ import { checkScheduleTime } from '../core/hours.ts';
 import { CALL_LANGUAGES, pickCallLanguage } from '../core/lang.ts';
 import {
   confirmCall,
+  deleteAccount,
   deleteHistory,
   deleteOneCall,
   callerIdChoices,
@@ -28,7 +31,7 @@ import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
 import { maskSensitive } from '../core/safety.ts';
 import { isLive } from '../core/status.ts';
 
-export async function requireUser(req: Req): Promise<{ id: string }> {
+export async function requireUser(req: Req): Promise<AuthUser> {
   const h = String(req.headers.authorization || '');
   const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
   if (!token) throw unauthorized();
@@ -49,6 +52,19 @@ export function registerAppRoutes(r: Router) {
 
     const already = await db.one<CallerId>('caller_ids', { user_id: eq(user.id), phone_e164: eq(phone), status: eq('verified') });
     if (already) return { json: { caller_id: already, validation_code: null, already_verified: true } };
+
+    // Each check makes Twilio phone the number, so it is strictly limited: per user, per number and per IP,
+    // in memory and (so a restart doesn't reset it) in the database.
+    const tooMany = 'Too many number checks today. Try again tomorrow, or call from the Dialess number.';
+    limit(`cid-ip:${req.ip}`, 5, 24 * 3600_000, tooMany);
+    limit(`cid-user:${user.id}`, 3, 24 * 3600_000, tooMany);
+    limit(`cid-phone:${phone}`, 3, 24 * 3600_000, tooMany);
+    const since = startOfLocalDayIso();
+    const [byUser, byPhone] = await Promise.all([
+      db.count('caller_ids', { user_id: eq(user.id), created_at: `gte.${since}`, validation_call_sid: 'not.is.null' }),
+      db.count('caller_ids', { phone_e164: eq(phone), created_at: `gte.${since}`, validation_call_sid: 'not.is.null' }),
+    ]);
+    if (byUser >= 3 || byPhone >= 3) throw new HttpError(429, 'rate_limited', tooMany);
 
     const [row] = await db.insert<CallerId>('caller_ids', { user_id: user.id, phone_e164: phone, status: 'pending' });
 
@@ -115,6 +131,7 @@ export function registerAppRoutes(r: Router) {
   // ---------------------------------------------------------------- 03 → 04 / 05 draft the call card
   r.post('/calls/draft', async (req) => {
     const user = await requireUser(req);
+    limit(`draft:${user.id}`, 30, 3600_000, 'Too many call cards in the last hour. Please wait a bit.');
     const rawText = reqString(req.body.request_text, 'request_text', 1000);
     const toRaw = reqString(req.body.to, 'to (phone number)', 40);
     const businessHint = optString(req.body.business_name, 'business_name', 120);
@@ -298,7 +315,7 @@ export function registerAppRoutes(r: Router) {
   r.post('/calls/:id/confirm', async (req) => {
     const user = await requireUser(req);
     const call = await loadOwnCall(req.params.id!, user.id);
-    const started = await confirmCall(call, user.id);
+    const started = await confirmCall(call, user);
     return { json: { call: started } };
   });
 
@@ -435,7 +452,7 @@ export function registerAppRoutes(r: Router) {
       status: 'draft',
     });
     // Tapping "Call back and book …" on screen 11 is the user's Confirm for this new call.
-    const started = await confirmCall(child!, user.id);
+    const started = await confirmCall(child!, user);
     return { status: 201, json: { call: started } };
   });
 
@@ -456,6 +473,15 @@ export function registerAppRoutes(r: Router) {
   r.delete('/calls/:id', async (req) => {
     const user = await requireUser(req);
     return { json: await deleteOneCall(user.id, req.params.id!) };
+  });
+
+  // ---------------------------------------------------------------- 15 delete the account
+  r.delete('/account', async (req) => {
+    const user = await requireUser(req);
+    push.unsubscribeAll(user.id);
+    await deleteAccount(user.id);
+    log.info('deleted an account');
+    return { json: { ok: true } };
   });
 
   // ---------------------------------------------------------------- 15 delete all call history

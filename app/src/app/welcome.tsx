@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { DEFAULT_SERVER, useApp } from '../lib/state';
 import { store } from '../lib/store';
@@ -85,6 +85,14 @@ export default function Welcome() {
             <Pressable onPress={() => setStep('email')} style={{ alignItems: 'center' }}><Small>Use email instead</Small></Pressable>
           </Card>
         )}
+
+        {step !== 'code' ? (
+          <Small style={{ textAlign: 'center', marginTop: 14 }}>
+            By continuing you agree to the{' '}
+            <T size={13} w={700} onPress={() => Linking.openURL('https://www.dialess.live/terms.html')}>Terms</T> and the{' '}
+            <T size={13} w={700} onPress={() => Linking.openURL('https://www.dialess.live/privacy.html')}>Privacy policy</T>.
+          </Small>
+        ) : null}
 
         {!live && settings.mode === 'live' ? (
           <Card style={{ marginTop: 22, gap: 12 }} pad={18}>

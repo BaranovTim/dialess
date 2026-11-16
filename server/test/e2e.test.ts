@@ -508,10 +508,81 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
     // Another user cannot sync someone else's top-up.
     assert.equal((await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`)).status, 404);
 
+    // A refund in Stripe takes the money back off the balance, once, even if Stripe sends it twice.
+    sess.payment_intent = 'pi_test1';
+    const sendEvent = async (obj: unknown) => {
+      const body = JSON.stringify(obj);
+      const ts = Math.floor(Date.now() / 1000);
+      const sg = crypto.createHmac('sha256', WHSEC).update(`${ts}.${body}`).digest('hex');
+      return fetch(`${base}/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${sg}` }, body });
+    };
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await sendEvent({ type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_test1', amount_refunded: 300 } } })).status, 200);
+    }
+    // A second partial refund only takes the difference.
+    await sendEvent({ type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_test1', amount_refunded: 400 } } });
+    b = await api(base, 'GET', '/billing', undefined, A2);
+    assert.equal(b.json.balance_cents, 1009 - 400);
+    assert.equal(b.json.ledger[0].kind, 'refund');
+
     // Now the call goes through, capped to what the balance covers.
     const yes = await api(base, 'POST', `/calls/${d.json.call.id}/confirm`, undefined, A2);
     assert.equal(yes.status, 200);
     await api(base, 'POST', `/calls/${d.json.call.id}/end`, undefined, A2);
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});
+
+test('launch safeguards: welcome needs a phone, daily limit survives deleting history, number checks are limited, account deletion', async () => {
+  const U3 = '33333333-3333-4333-8333-333333333333';
+  const U4 = '44444444-4444-4444-8444-444444444444';
+  const A3 = { authorization: `Bearer user-${U3}-nophone`, 'content-type': 'application/json' };
+  const A4 = { authorization: `Bearer user-${U4}`, 'content-type': 'application/json' };
+  for (const id of [U3, U4]) fakes.tables.profiles!.push({ id, display_name: 'Test', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  for (const id of [U3, U4]) fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: id, phone_e164: '+37061234569', status: 'verified', verified_at: new Date().toISOString() });
+  const { base, logs } = await startServer({ SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '', MAX_CALLS_PER_DAY: '1', WELCOME_CREDIT_CENTS: '200' });
+  try {
+    // No phone confirmed by SMS: no free credit, and Confirm says how to get it.
+    const b3 = await api(base, 'GET', '/billing', undefined, A3);
+    assert.equal(b3.json.balance_cents, 0);
+    assert.equal(b3.json.welcome_needs_phone, true);
+    const d3 = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist appointment to Friday afternoon', to: '+37052123456' }, A3);
+    const c3 = await api(base, 'POST', `/calls/${d3.json.call.id}/confirm`, undefined, A3);
+    assert.equal(c3.status, 402);
+    assert.equal(c3.json.welcome_needs_phone, true);
+
+    // With a confirmed phone: credit once.
+    const b4 = await api(base, 'GET', '/billing', undefined, A4);
+    assert.equal(b4.json.balance_cents, 200);
+    assert.equal(b4.json.welcome_needs_phone, false);
+
+    // One call a day; deleting the history does not reset it.
+    const d1 = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist appointment to Friday afternoon', to: '+37052123456' }, A4);
+    assert.equal((await api(base, 'POST', `/calls/${d1.json.call.id}/confirm`, undefined, A4)).status, 200);
+    await api(base, 'POST', `/calls/${d1.json.call.id}/end`, undefined, A4);
+    await waitFor(() => fakes.tables.calls!.find((c) => c.id === d1.json.call.id)?.status === 'finished', 15_000);
+    assert.equal((await api(base, 'DELETE', '/history', undefined, A4)).status, 200);
+    assert.ok(!fakes.tables.calls!.some((c) => c.user_id === U4));
+    const d2 = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist appointment to Friday afternoon', to: '+37052123456' }, A4);
+    const again = await api(base, 'POST', `/calls/${d2.json.call.id}/confirm`, undefined, A4);
+    assert.equal(again.status, 429);
+    assert.equal(again.json.error, 'daily_limit');
+    // The start rows don't show in the balance history.
+    const b4b = await api(base, 'GET', '/billing', undefined, A4);
+    assert.ok(b4b.json.ledger.every((l: any) => l.amount_cents !== 0));
+
+    // "Verify my number" makes a phone ring, so it is limited to 3 a day per user.
+    for (let i = 0; i < 3; i++) assert.equal((await api(base, 'POST', '/caller-ids', { phone: `+3706123400${i}` }, A3)).status, 201);
+    const fourth = await api(base, 'POST', '/caller-ids', { phone: '+37061234009' }, A3);
+    assert.equal(fourth.status, 429);
+
+    // Delete account: every row of the user goes, the sign-in too.
+    assert.equal((await api(base, 'DELETE', '/account', undefined, A4)).status, 200);
+    for (const t of ['profiles', 'calls', 'caller_ids', 'balance_ledger']) {
+      assert.ok(!fakes.tables[t]!.some((r) => r.user_id === U4 || (t === 'profiles' && r.id === U4)), `${t} emptied`);
+    }
   } catch (err) {
     console.log(logs());
     throw err;

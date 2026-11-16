@@ -1,18 +1,18 @@
 // The call service: drafts, Confirm (the only path that dials), endings and results.
 import { config } from '../config.ts';
-import { db, eq, inList } from '../db.ts';
+import { db, deleteAuthUser, eq, inList } from '../db.ts';
 import { HttpError, conflict, forbidden, notFound } from '../http.ts';
 import { log } from '../log.ts';
 import { deleteConversation, fetchCallTranscript } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Profile } from '../types.ts';
-import { callAllowance } from './billing.ts';
+import { callAllowance, callsStartedSince, recordCallStart, type BillingUser } from './billing.ts';
 import { addEvent, addTurn, listEvents } from './events.ts';
 import { clearLive } from './live.ts';
 import { prettyLt, checkCallee } from './numbers.ts';
 import { failureResult, linesFromEvents, writeResult, type TranscriptLine } from './result.ts';
 import { moveTo } from './status.ts';
-import { startOfLocalDayIso } from './time.ts';
+import { startOfLocalDayIso, startOfLocalMonthIso } from './time.ts';
 
 export async function getProfile(userId: string): Promise<Profile | null> {
   return db.one<Profile>('profiles', { id: eq(userId) });
@@ -69,30 +69,33 @@ export async function dialessCallerId(userId: string): Promise<CallerId | null> 
 // ---------- spending guards ----------
 
 export async function checkSpendGuards(userId: string) {
-  const today = await db.count('calls', {
-    user_id: eq(userId),
-    confirmed_at: `gte.${startOfLocalDayIso()}`,
-  });
+  // Counted from the balance ledger, which "Delete history" does not touch; the calls table is the fallback.
+  const since = startOfLocalDayIso();
+  const today = (await callsStartedSince(userId, since)) ?? (await db.count('calls', { user_id: eq(userId), confirmed_at: `gte.${since}` }));
   if (today >= config.limits.maxCallsPerUserPerDay) {
     throw new HttpError(429, 'daily_limit', `You can make ${config.limits.maxCallsPerUserPerDay} calls a day. Try again tomorrow.`);
   }
+  // Safety switch on what Dialess itself spends on calls (Twilio + voice), per calendar month, all users together.
   const rows = await db.select<{ duration_s: number | null; status: string }>('calls', {
     select: 'duration_s,status',
     status: inList(['confirmed', 'ringing', 'in_call', 'waiting_for_user', 'ended', 'finished']),
-    limit: 10000,
+    confirmed_at: `gte.${startOfLocalMonthIso()}`,
+    limit: 100000,
   });
   const live = rows.filter((r) => r.duration_s == null).length;
   const minutes = rows.reduce((s, r) => s + (r.duration_s ?? 0), 0) / 60 + live * (config.limits.maxCallSeconds / 60);
   const spent = minutes * config.limits.costPerMinuteUsd;
   if (spent >= config.limits.budgetUsd) {
-    log.warn(`budget switch: estimated $${spent.toFixed(2)} of $${config.limits.budgetUsd}`);
-    throw new HttpError(503, 'budget_reached', 'Dialess has reached its call budget for this weekend. No new calls can start.');
+    log.error(`Monthly call budget reached: estimated $${spent.toFixed(2)} of $${config.limits.budgetUsd}. New calls are refused until BUDGET_USD is raised or the month ends.`);
+    throw new HttpError(503, 'budget_reached', 'Dialess is not taking new calls right now. Please try again later.');
   }
+  if (spent >= config.limits.budgetUsd * 0.8) log.warn(`Call spending at ${Math.round((spent / config.limits.budgetUsd) * 100)}% of the monthly budget ($${spent.toFixed(2)} of $${config.limits.budgetUsd})`);
 }
 
 // ---------- Confirm: the only code path that dials ----------
 
-export async function confirmCall(call: Call, userId: string): Promise<Call> {
+export async function confirmCall(call: Call, who: string | BillingUser): Promise<Call> {
+  const userId = typeof who === 'string' ? who : who.id;
   if (call.user_id !== userId) throw forbidden();
   if (call.status !== 'draft') throw conflict(`This call is already ${call.status}.`, 'not_draft');
   if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
@@ -105,11 +108,12 @@ export async function confirmCall(call: Call, userId: string): Promise<Call> {
 
   await checkSpendGuards(userId);
   // Prepaid balance: refuses the call when the balance is empty, and caps its length to what the balance covers.
-  const allowance = await callAllowance(userId);
+  const allowance = await callAllowance(who);
 
   // Atomic draft → confirmed. A double tap cannot dial twice.
   const confirmed = await moveTo(call.id, 'confirmed', { confirmed_at: new Date().toISOString(), caller_id_id: caller.id });
   if (!confirmed) throw conflict('This call was already confirmed.', 'not_draft');
+  await recordCallStart(userId, confirmed.id);
 
   await addEvent(confirmed, {
     kind: 'system',
@@ -379,4 +383,10 @@ export async function deleteHistory(userId: string): Promise<{ deleted: number }
   }
   await db.delete('calls', { user_id: eq(userId) }); // events, offers and results cascade
   return { deleted: calls.length };
+}
+
+/** Deletes the account: history (and ElevenLabs conversations) first, then the sign-in; every other row cascades. */
+export async function deleteAccount(userId: string): Promise<void> {
+  await deleteHistory(userId); // refuses while a call is live
+  await deleteAuthUser(userId);
 }

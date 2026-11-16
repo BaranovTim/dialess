@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, TextInput, View } from 'react-native';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useApp, useCallerInfo } from '../lib/state';
 import { useSession } from '../lib/useSession';
@@ -102,6 +102,15 @@ export default function Settings() {
             <ListItem icon="trash" title="Delete all call history" danger onPress={() => Alert.alert('Delete all call history?', 'This removes every call, transcript and result. It cannot be undone.', [
               { text: 'Keep it', style: 'cancel' },
               { text: 'Delete everything', style: 'destructive', onPress: () => api!.deleteHistory().then(() => { refreshCalls(); toast('Call history deleted'); setSheet(null); }).catch((e) => toast(e.message)) },
+            ])} />
+          </ListGroup>
+          <ListGroup style={{ marginTop: 16 }}>
+            <ListItem icon="shield" title="Privacy policy" right={chev} onPress={() => Linking.openURL('https://www.dialess.live/privacy.html')} />
+            <ListItem icon="msg" title="Terms of service" right={chev} onPress={() => Linking.openURL('https://www.dialess.live/terms.html')} />
+            <ListItem icon="msg" title="Contact us" sub="hello@dialess.live" right={chev} onPress={() => Linking.openURL('mailto:hello@dialess.live')} />
+            <ListItem icon="trash" title="Delete my account" sub="Removes your calls, balance and sign-in for good" danger onPress={() => Alert.alert('Delete your account?', 'This removes your calls, transcripts, phone numbers, balance and sign-in for good. Unused paid balance is not refunded automatically: email hello@dialess.live first if you want it back.', [
+              { text: 'Keep it', style: 'cancel' },
+              { text: 'Delete my account', style: 'destructive', onPress: () => api!.deleteAccount().then(() => { setSheet(null); setProfile(null); setCallerId(null); setSignedIn(false); router.replace('/welcome'); }).catch((e) => toast(e.message)) },
             ])} />
           </ListGroup>
         </Sheet>

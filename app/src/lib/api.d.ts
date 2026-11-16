@@ -127,6 +127,7 @@ export interface Api {
   end(id: string): Promise<Json>;
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
+  deleteAccount(): Promise<void>;
   deleteCall(id: string): Promise<{ deleted: number }>;
   callerIds(): Promise<(CallerId & { twilio_caller_id_sid?: string | null })[]>;
   billing(): Promise<Billing>;

@@ -142,7 +142,10 @@ Test card: `4242 4242 4242 4242`, any future date, any CVC.
 | No emergency numbers | Code blocks 112, 101–103 and other short numbers, numbers under 8 digits, and premium lines. Only +370 numbers can be called |
 | Calls show your own number | Twilio Verified Caller ID. Confirm refuses a caller ID that isn't verified for this user |
 | No audio stored | Twilio `Record=false`, the conference is set to `do-not-record`, and ElevenLabs `record_voice: false`. Only text rows are kept |
-| No surprise costs | `TimeLimit` of 240 s, at most 10 calls per user per day, a budget switch (`BUDGET_USD`) and a call allowlist |
+| Free credit | The welcome credit is given once per phone number confirmed by SMS, not per account |
+| Number checks | "Verify my number" (a Twilio call) is limited to 3 per user, 3 per number and 5 per IP a day |
+| Errors | `log.error` also posts to `ALERT_WEBHOOK_URL` when set |
+| No surprise costs | `TimeLimit` of 240 s, at most 10 calls per user per day (counted from the balance ledger, so deleting history does not reset it), a monthly budget switch (`BUDGET_USD`), request rate limits, and a call allowlist |
 | Webhooks are genuine | Twilio `X-Twilio-Signature`, the ElevenLabs HMAC on the post-call webhook, and a per-call HMAC token on every tool call |
 
 ## 5. Where this differs from the plan, and why

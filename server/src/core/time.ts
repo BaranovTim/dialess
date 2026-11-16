@@ -57,3 +57,9 @@ export function secondsBetween(fromIso: string | null, to = new Date()): number 
   if (!fromIso) return null;
   return Math.max(0, Math.round((to.getTime() - new Date(fromIso).getTime()) / 1000));
 }
+
+/** ISO timestamp of local midnight on the 1st of this month (for the monthly spending budget). */
+export function startOfLocalMonthIso(d = new Date()): string {
+  const p = parts(d);
+  return startOfLocalDayIso(new Date(Date.UTC(+p.y, +p.m - 1, 1, 12, 0)));
+}

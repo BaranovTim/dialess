@@ -78,19 +78,40 @@ export const db = {
   },
 };
 
-/** Checks a user's Supabase access token and returns the user id. Cached for 60 s. */
-const tokenCache = new Map<string, { userId: string; until: number }>();
+export type AuthUser = { id: string; phone?: string; email?: string; phoneConfirmed: boolean };
 
-export async function userFromToken(token: string): Promise<{ id: string; phone?: string; email?: string } | null> {
+/** Checks a user's Supabase access token and returns the user. Cached for 60 s. */
+const tokenCache = new Map<string, { user: AuthUser; until: number }>();
+
+export async function userFromToken(token: string): Promise<AuthUser | null> {
   const hit = tokenCache.get(token);
-  if (hit && hit.until > Date.now()) return { id: hit.userId };
+  if (hit && hit.until > Date.now()) return hit.user;
   const res = await fetch(`${config.supabase.url}/auth/v1/user`, {
     headers: { apikey: config.supabase.serviceKey, authorization: `Bearer ${token}` },
   });
   if (!res.ok) return null;
-  const u = (await res.json()) as { id?: string; phone?: string; email?: string };
+  const u = (await res.json()) as { id?: string; phone?: string; email?: string; phone_confirmed_at?: string | null };
   if (!u.id) return null;
-  tokenCache.set(token, { userId: u.id, until: Date.now() + 60_000 });
+  const phone = u.phone ? (u.phone.startsWith('+') ? u.phone : `+${u.phone}`) : undefined;
+  const user: AuthUser = { id: u.id, phone, email: u.email, phoneConfirmed: !!(u.phone && u.phone_confirmed_at) };
+  tokenCache.set(token, { user, until: Date.now() + 60_000 });
   if (tokenCache.size > 5000) tokenCache.clear();
-  return { id: u.id, phone: u.phone, email: u.email };
+  return user;
+}
+
+/** Forgets cached sign-ins of a user (after the account is deleted). */
+export function forgetUser(userId: string) {
+  for (const [k, v] of tokenCache) if (v.user.id === userId) tokenCache.delete(k);
+}
+
+/** Deletes the user from Supabase Auth. Their rows in every table go with it (on delete cascade). */
+export async function deleteAuthUser(userId: string): Promise<void> {
+  const res = await fetch(`${config.supabase.url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: headers(),
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new HttpError(502, 'auth_error', `Could not delete the account (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+  forgetUser(userId);
 }

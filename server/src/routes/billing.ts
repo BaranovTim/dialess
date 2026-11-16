@@ -3,8 +3,8 @@ import { config } from '../config.ts';
 import { db, eq } from '../db.ts';
 import { bad, HttpError, type Router } from '../http.ts';
 import { log } from '../log.ts';
-import { addLedger, balanceOf, ensureWelcome, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
-import { createCheckout, getCheckout, stripeEnabled, verifyWebhook, type CheckoutSession } from '../providers/stripe.ts';
+import { addLedger, balanceOf, ensureWelcome, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
+import { createCheckout, getCheckout, sessionForPaymentIntent, stripeEnabled, verifyWebhook, type CheckoutSession } from '../providers/stripe.ts';
 import { requireUser } from './app.ts';
 
 type Topup = { stripe_session_id: string; user_id: string; amount_cents: number; currency: string; status: string; created_at: string; paid_at: string | null };
@@ -26,6 +26,46 @@ export async function creditSession(s: CheckoutSession): Promise<boolean> {
   return added;
 }
 
+type Charge = { id: string; payment_intent: string | null; amount_refunded: number };
+type Dispute = { id: string; charge: string; payment_intent: string | null; amount: number; status: string };
+
+/** Which user a Stripe payment belongs to: our topups table first, then the Checkout session itself. */
+async function userForPayment(paymentIntent: string | null): Promise<{ userId: string; sessionId: string } | null> {
+  if (!paymentIntent) return null;
+  const s = await sessionForPaymentIntent(paymentIntent);
+  if (!s) return null;
+  const topup = await db.one<Topup>('topups', { stripe_session_id: eq(s.id) });
+  const userId = topup?.user_id || s.client_reference_id || s.metadata?.user_id;
+  return userId ? { userId, sessionId: s.id } : null;
+}
+
+/** A refund (full or partial) takes the refunded amount back off the balance. Safe to receive twice. */
+export async function handleRefund(ch: Charge): Promise<boolean> {
+  const who = await userForPayment(ch.payment_intent);
+  if (!who || !(ch.amount_refunded > 0)) return false;
+  const earlier = await db.select<{ amount_cents: number; ref: string }>('balance_ledger', { user_id: eq(who.userId), ref: `like.refund:${ch.id}:*`, select: 'amount_cents,ref' });
+  const already = earlier.reduce((s, r) => s - Number(r.amount_cents), 0);
+  const delta = ch.amount_refunded - already;
+  if (delta <= 0) return false;
+  const added = await addLedger({ user_id: who.userId, ref: `refund:${ch.id}:${ch.amount_refunded}`, kind: 'refund', amount_cents: -delta, note: `Refund ${money(delta)}` });
+  if (added) log.info(`refund ${money(delta)} taken off a balance`);
+  return added;
+}
+
+/** A chargeback takes the money off the balance; a dispute we win gives it back. */
+export async function handleDispute(d: Dispute, closed: boolean): Promise<boolean> {
+  const who = await userForPayment(d.payment_intent);
+  if (!who || !(d.amount > 0)) return false;
+  if (!closed) {
+    log.error(`Stripe dispute ${d.id} opened for ${money(d.amount)}. Answer it in the Stripe dashboard.`);
+    return addLedger({ user_id: who.userId, ref: `dispute:${d.id}`, kind: 'adjust', amount_cents: -d.amount, note: `Payment disputed ${money(d.amount)}` });
+  }
+  if (d.status === 'won') {
+    return addLedger({ user_id: who.userId, ref: `dispute-won:${d.id}`, kind: 'adjust', amount_cents: d.amount, note: `Dispute closed in your favour ${money(d.amount)}` });
+  }
+  return false;
+}
+
 /** Checks the user's open top-ups with Stripe, so a payment counts even if the webhook is not set up. */
 async function syncPending(userId: string) {
   if (!stripeEnabled()) return;
@@ -42,8 +82,9 @@ async function syncPending(userId: string) {
   }
 }
 
-async function summary(userId: string) {
-  await ensureWelcome(userId);
+async function summary(user: BillingUser) {
+  const userId = user.id;
+  const welcome = await ensureWelcome(user);
   const [balance, ledger] = await Promise.all([balanceOf(userId), recentLedger(userId)]);
   const b = config.billing;
   return {
@@ -56,6 +97,9 @@ async function summary(userId: string) {
     min_start_cents: minStartCents(),
     minutes_left: Math.floor(secondsFor(balance) / 60),
     can_call: !b.enabled || balance >= minStartCents(),
+    // The free welcome credit waits for a phone number confirmed by SMS.
+    welcome_needs_phone: welcome === 'needs_phone',
+    welcome_credit_cents: b.welcomeCreditCents,
     packs_cents: b.topupPacksCents,
     min_topup_cents: b.minTopupCents,
     max_topup_cents: b.maxTopupCents,
@@ -67,7 +111,7 @@ export function registerBillingRoutes(r: Router) {
   r.get('/billing', async (req) => {
     const user = await requireUser(req);
     await syncPending(user.id);
-    return { json: await summary(user.id), headers: { 'cache-control': 'no-store' } };
+    return { json: await summary(user), headers: { 'cache-control': 'no-store' } };
   });
 
   // Starts a Stripe Checkout for one of the top-up packs. The app opens the returned url.
@@ -99,7 +143,7 @@ export function registerBillingRoutes(r: Router) {
     if (!topup) throw new HttpError(404, 'not_found', 'Top-up not found');
     const s = await getCheckout(topup.stripe_session_id);
     const added = await creditSession(s);
-    return { json: { paid: s.payment_status === 'paid', added, billing: await summary(user.id) } };
+    return { json: { paid: s.payment_status === 'paid', added, billing: await summary(user) } };
   });
 
   r.post('/stripe/webhook', async (req) => {
@@ -114,6 +158,10 @@ export function registerBillingRoutes(r: Router) {
       await creditSession(s);
     } else if (s && ev.type === 'checkout.session.expired') {
       await db.update('topups', { stripe_session_id: eq(s.id) }, { status: 'expired' });
+    } else if (ev.type === 'charge.refunded' && ev.data?.object) {
+      await handleRefund(ev.data.object as unknown as Charge);
+    } else if ((ev.type === 'charge.dispute.created' || ev.type === 'charge.dispute.closed') && ev.data?.object) {
+      await handleDispute(ev.data.object as unknown as Dispute, ev.type === 'charge.dispute.closed');
     }
     return { json: { received: true } };
   });

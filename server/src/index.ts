@@ -48,6 +48,12 @@ setTimeout(sweepStuckCalls, 5_000);
 setInterval(sweepStuckCalls, 60_000).unref();
 setInterval(runScheduledCalls, Number(process.env.SCHEDULE_SWEEP_MS) || 30_000).unref();
 
+process.on('unhandledRejection', (e) => log.error('Unhandled promise rejection:', e));
+process.on('uncaughtException', (e) => {
+  log.error('Uncaught exception, restarting:', e);
+  setTimeout(() => process.exit(1), 1_000);
+});
+
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
     log.info(`${sig}: shutting down`);

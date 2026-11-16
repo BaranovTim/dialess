@@ -68,6 +68,9 @@ export function subscribe(userId: string, sub: PushSub) {
   list.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
   subs.set(userId, list.slice(-5));
 }
+export function unsubscribeAll(userId: string) {
+  subs.delete(userId);
+}
 export function unsubscribe(userId: string, endpoint: string) {
   subs.set(userId, (subs.get(userId) || []).filter((s) => s.endpoint !== endpoint));
 }

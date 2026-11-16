@@ -259,3 +259,20 @@ test('call language: explicit choice, else the number\'s country, else Lithuania
   assert.equal(languageForNumber('+371 2'), 'lv');
   assert.match(disclosureLine('xx', 'Amara'), /^Hello! I'm an AI assistant calling on behalf of Amara\. The call is transcribed/);
 });
+
+test('rate limit: allows up to max hits per window, then refuses until the window passes', async () => {
+  const { allow, clientIp } = await import('../src/core/ratelimit.ts');
+  const t0 = 1_000_000;
+  assert.equal(allow('k', 2, 1000, t0), true);
+  assert.equal(allow('k', 2, 1000, t0 + 1), true);
+  assert.equal(allow('k', 2, 1000, t0 + 2), false);
+  assert.equal(allow('k', 2, 1000, t0 + 1001), true);
+  assert.equal(clientIp({ 'x-forwarded-for': '1.2.3.4, 10.0.0.1' }), '1.2.3.4');
+  assert.equal(clientIp({}, '5.6.7.8'), '5.6.7.8');
+});
+
+test('time: start of the local month', async () => {
+  const { startOfLocalMonthIso } = await import('../src/core/time.ts');
+  // 16 Nov 2026 in Vilnius (UTC+2) → 1 Nov 00:00 local = 31 Oct 22:00 UTC
+  assert.equal(startOfLocalMonthIso(new Date('2026-11-16T10:00:00Z')), '2026-10-31T22:00:00.000Z');
+});

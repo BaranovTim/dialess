@@ -39,6 +39,7 @@
       '<p>Type what you need. Dialess makes the call and tells you what was agreed.</p>' +
       '<div class="lp-cta"><button class="btn big lp-start" data-lp="start">Get started</button>' +
       '<button class="btn big lp-again" data-lp="again">' + svg('play') + 'Watch the demo again</button></div>' +
+      '<p class="lp-legal"><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a> · <a href="mailto:hello@dialess.live">hello@dialess.live</a></p>' +
       '</div></section>';
   }
 

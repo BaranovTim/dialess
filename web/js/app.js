@@ -398,7 +398,8 @@
       '<ul><li>' + ico('check') + 'Says it is an AI, and that the call is transcribed, in its first sentence</li><li>' + ico('check') + 'Only agrees inside the limits you set</li>' +
       '<li>' + ico('check') + 'Shows your own number, and never records audio</li></ul>' +
       '<div class="foot">You watch the call live, in your language.</div></section>' +
-      '<section class="auth"><div class="auth-box">' + form + '</div></section>' +
+      '<section class="auth"><div class="auth-box">' + form +
+        '<p class="small center legal-note" style="margin-top:18px;color:var(--muted)">By continuing you agree to the <a class="link" href="/terms.html" target="_blank" rel="noopener">Terms</a> and the <a class="link" href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p></div></section>' +
       (window.DialessLanding ? '<button class="scroll-down" data-act="scroll-down" aria-label="Scroll down to see how it works">' + ico('chevd') + '</button>' : '') + '</div>' +
       (window.DialessLanding ? DialessLanding.html() : '');
     if (window.DialessLanding) DialessLanding.mount();
@@ -1088,6 +1089,7 @@
       (b.payments ? '<div class="packs">' + packs + '</div>' +
         '<form class="custom-topup" data-form="topup-custom"><label class="numfield">$<input name="amt" type="number" inputmode="decimal" min="' + ((b.min_topup_cents || 500) / 100) + '" step="1" placeholder="Other amount, from $' + ((b.min_topup_cents || 500) / 100) + '" required></label><button class="btn primary small">Add</button></form>' +
         '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</p>' +
+        (b.welcome_needs_phone ? '<a class="notice" style="margin-top:12px;display:flex" href="#/phone">' + ico('phone') + '<div>Confirm your phone number by SMS to get <b>' + esc(money(b.welcome_credit_cents)) + '</b> of free calls.</div></a>' : '') +
         (b.test_mode ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Test mode: no real money is taken. Pay with card <b>4242 4242 4242 4242</b>, any future date and any CVC.</div></div>' : '') +
         (b.demo ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Demo: top-ups are added at once, with no payment.</div></div>' : '')
         : '<div class="notice">' + ico('alert') + '<div>Top-ups are not switched on yet.</div></div>') +
@@ -1419,7 +1421,11 @@
         '<div class="item">' + ico('msg') + '<div class="grow">It tells the business the call is transcribed<div class="small">Always on. Required by GDPR, since you get a written transcript.</div></div>' + ico('lock', 'sm chev') + '</div>' +
         '<div class="item">' + ico('lock') + '<div class="grow">Call audio<div class="small">Never recorded. Only the text is kept.</div></div>' + ico('lock', 'sm chev') + '</div>' +
         '<div class="item">' + ico('ban') + '<div class="grow">Never shared<div class="small">Card numbers, ID numbers and bank answers. The AI never pays.</div></div>' + ico('lock', 'sm chev') + '</div>' +
-        '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button></div>' +
+        '<a class="item" href="/privacy.html" target="_blank" rel="noopener">' + ico('shield') + '<div class="grow">Privacy policy</div>' + ico('chev', 'sm chev') + '</a>' +
+        '<a class="item" href="/terms.html" target="_blank" rel="noopener">' + ico('msg') + '<div class="grow">Terms of service</div>' + ico('chev', 'sm chev') + '</a>' +
+        '<a class="item" href="mailto:hello@dialess.live">' + ico('msg') + '<div class="grow">Contact us<div class="small">hello@dialess.live</div></div>' + ico('chev', 'sm chev') + '</a>' +
+        '<button class="item" style="color:var(--bad)" data-act="delete-history">' + ico('trash') + '<div class="grow">Delete all call history</div></button>' +
+        '<button class="item" style="color:var(--bad)" data-act="delete-account">' + ico('trash') + '<div class="grow">Delete my account<div class="small">Removes your calls, balance and sign-in for good</div></div></button></div>' +
         '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
     },
     'lang-next': async function (el) {
@@ -1622,6 +1628,13 @@
     },
     'delete-history-yes': function (el) {
       return busy(el, async function () { await Api.deleteHistory(); closeModal(); S.calls = []; renderSide(); toast('Call history deleted'); });
+    },
+    'delete-account': function () {
+      modal('<div class="h2">Delete your account?</div><p class="sub" style="margin:8px 0 18px">This removes your calls, transcripts, phone numbers, balance and sign-in for good. Unused paid balance is not refunded automatically: email hello@dialess.live first if you want it back.</p>' +
+        '<div class="btn-row"><button class="btn danger" data-act="delete-account-yes">Delete my account</button><button class="btn secondary" data-close>Keep it</button></div>');
+    },
+    'delete-account-yes': function (el) {
+      return busy(el, async function () { hangUpVoice(); await Api.deleteAccount(); closeModal(); S.profile = null; S.callerId = null; S.calls = []; toast('Your account was deleted'); go('welcome'); });
     },
     signout: async function () { hangUpVoice(); await Api.signOut(); S.profile = null; S.callerId = null; S.calls = []; go('welcome'); }
   };

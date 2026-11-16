@@ -62,6 +62,13 @@ export function getCheckout(id: string): Promise<CheckoutSession> {
   return stripe<CheckoutSession>('GET', `checkout/sessions/${id}`);
 }
 
+/** The Checkout session that created a payment (for refunds and disputes, which only name the payment). */
+export async function sessionForPaymentIntent(paymentIntent: string): Promise<CheckoutSession | null> {
+  if (!/^pi_[A-Za-z0-9_]+$/.test(paymentIntent)) return null;
+  const out = await stripe<{ data: CheckoutSession[] }>('GET', `checkout/sessions?payment_intent=${paymentIntent}&limit=1`);
+  return out.data?.[0] ?? null;
+}
+
 /** Checks the Stripe-Signature header ("t=...,v1=...") against the raw body. */
 export function verifyWebhook(rawBody: string, header: string | undefined, secret: string, toleranceS = 300, now = Date.now()): boolean {
   if (!header || !secret) return false;

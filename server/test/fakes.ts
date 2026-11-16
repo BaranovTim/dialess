@@ -46,6 +46,8 @@ function matches(row: Row, q: URLSearchParams): boolean {
     const cell = row[k];
     const s = cell == null ? null : String(cell);
     if (op === 'eq' && s !== val) return false;
+    if (op === 'not' && val === 'is.null' && s === null) return false;
+    if (op === 'like' && !(s !== null && new RegExp('^' + val.split('*').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(s))) return false;
     if (op === 'in' && !parseIn(val).includes(s as string)) return false;
     if (op === 'gte' && !(s !== null && (typeof cell === 'number' ? cell >= Number(val) : s >= val))) return false;
     if (op === 'gt' && !(s !== null && (typeof cell === 'number' ? cell > Number(val) : s > val))) return false;
@@ -138,7 +140,19 @@ export async function startFakes(): Promise<Fakes> {
     // ---- Supabase auth: token "user-<id>" belongs to user <id>
     if (u.pathname === '/auth/v1/user') {
       const tok = String(req.headers.authorization || '').replace('Bearer ', '');
-      return tok.startsWith('user-') ? json(200, { id: tok.slice(5) }) : json(401, { msg: 'bad jwt' });
+      // Every fake user has a phone number confirmed by SMS (one per user), unless the token says "-nophone".
+      if (!tok.startsWith('user-')) return json(401, { msg: 'bad jwt' });
+      const id = tok.slice(5).replace(/-nophone$/, '');
+      if (tok.endsWith('-nophone')) return json(200, { id, phone: '', phone_confirmed_at: null });
+      const digits = String(parseInt(crypto.createHash('sha256').update(id).digest('hex').slice(0, 7), 16)).padStart(8, '0').slice(0, 8);
+      return json(200, { id, phone: '3706' + digits.slice(1), phone_confirmed_at: '2026-11-01T00:00:00Z' });
+    }
+    // ---- Supabase auth admin: delete a user (rows cascade)
+    const adminDel = u.pathname.match(/^\/auth\/v1\/admin\/users\/([\w-]+)$/);
+    if (adminDel && req.method === 'DELETE') {
+      const id = adminDel[1]!;
+      for (const t of Object.keys(tables)) tables[t] = tables[t]!.filter((r) => r.user_id !== id && !(t === 'profiles' && r.id === id));
+      return json(200, {});
     }
     // ---- PostgREST
     const rest = u.pathname.match(/^\/rest\/v1\/(\w+)$/);
@@ -249,6 +263,11 @@ export async function startFakes(): Promise<Fakes> {
       const sess = { id, params, payment_status: 'unpaid', status: 'open' };
       f.stripeSessions.push(sess);
       return json(200, { id, url: `https://checkout.stripe.test/${id}`, status: 'open', payment_status: 'unpaid', amount_total: Number(params['line_items[0][price_data][unit_amount]']), client_reference_id: params.client_reference_id, metadata: {} });
+    }
+    if (u.pathname === '/v1/checkout/sessions' && req.method === 'GET') {
+      const pi = u.searchParams.get('payment_intent');
+      const sess = f.stripeSessions.find((x) => x.payment_intent && x.payment_intent === pi);
+      return json(200, { data: sess ? [{ id: sess.id, client_reference_id: sess.params.client_reference_id, metadata: {}, payment_status: sess.payment_status }] : [] });
     }
     const cs = u.pathname.match(/^\/v1\/checkout\/sessions\/(cs_\w+)$/);
     if (cs) {

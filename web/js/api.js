@@ -234,6 +234,7 @@
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
+      deleteAccount: async function () { await srv('DELETE', '/account'); drop(); },
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
       callerIds: async function () { return (await srv('GET', '/caller-ids')).caller_ids || []; },
       pushKey: async function () { var r = await fetch(API + '/push/key'); return (await r.json()).key; },
@@ -899,6 +900,7 @@
         delete calls[cid]; delete events[cid]; delete results[cid]; delete offers[cid];
         return later({ deleted: 1 });
       },
+      deleteAccount: async function () { calls = {}; events = {}; results = {}; offers = {}; session = null; store.del('dialess-demo-session'); return later({ ok: true }); },
       deleteHistory: function () {
         var open = Object.keys(calls).filter(function (k) { return live(calls[k]); });
         if (open.length) return Promise.reject(ApiError('End the call in progress first.', 'call_in_progress', 409));

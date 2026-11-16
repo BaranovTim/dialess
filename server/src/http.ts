@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { config } from './config.ts';
 import { log } from './log.ts';
+import { allow, clientIp } from './core/ratelimit.ts';
 
 export type Req = {
   method: string;
@@ -16,6 +17,7 @@ export type Req = {
   rawBody: string;
   body: any; // parsed JSON object or form fields (Record<string,string>)
   form: Record<string, string>; // form fields when content-type is urlencoded, else {}
+  ip: string; // the caller's IP (for rate limits)
 };
 
 export type Res =
@@ -200,6 +202,14 @@ export function createServer(router: Router, opts: { staticDir?: string } = {}) 
         }
       }
       if (!m) throw notFound(`No route for ${method} ${u.pathname}`);
+      const ip = clientIp(req.headers, req.socket.remoteAddress);
+      // Every request that changes something counts against the caller's IP. Provider webhooks are exempt
+      // (they are signature-checked and come in bursts during a call).
+      if (method !== 'GET' && !/^\/(twilio|elevenlabs|stripe)\//.test(u.pathname)) {
+        if (!allow(`ip:${ip}`, Number(process.env.RATE_LIMIT_PER_MIN) || 120, 60_000)) {
+          throw new HttpError(429, 'rate_limited', 'Too many requests. Please wait a minute and try again.');
+        }
+      }
 
       const rawBody = method === 'GET' || method === 'HEAD' ? '' : await readBody(req);
       const ctype = String(req.headers['content-type'] || '');
@@ -228,6 +238,7 @@ export function createServer(router: Router, opts: { staticDir?: string } = {}) 
         rawBody,
         body: body ?? {},
         form,
+        ip,
       });
 
       const status = out.status ?? 200;
