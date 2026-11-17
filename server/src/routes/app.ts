@@ -47,7 +47,7 @@ export function registerAppRoutes(r: Router) {
   // ---------------------------------------------------------------- 02 verify number
   r.post('/caller-ids', async (req) => {
     const user = await requireUser(req);
-    const phone = toE164(reqString(req.body.phone, 'phone', 40));
+    const phone = toE164(reqString(req.body.phone, 'phone', 80));
     if (!phone || !phone.startsWith('+')) throw bad('Enter your full mobile number, for example +370 612 34 567.', 'invalid_number');
 
     const already = await db.one<CallerId>('caller_ids', { user_id: eq(user.id), phone_e164: eq(phone), status: eq('verified') });
@@ -133,7 +133,7 @@ export function registerAppRoutes(r: Router) {
     const user = await requireUser(req);
     limit(`draft:${user.id}`, 30, 3600_000, 'Too many call cards in the last hour. Please wait a bit.');
     const rawText = reqString(req.body.request_text, 'request_text', 1000);
-    const toRaw = reqString(req.body.to, 'to (phone number)', 40);
+    const toRaw = reqString(req.body.to, 'to (phone number)', 80);
     const businessHint = optString(req.body.business_name, 'business_name', 120);
     // A redraft after the user answered the clarifying questions replaces the earlier draft.
     const replaces = optString(req.body.replaces, 'replaces', 64);
@@ -248,7 +248,7 @@ export function registerAppRoutes(r: Router) {
     const b = req.body || {};
     if (b.business_name !== undefined) patch.business_name = optString(b.business_name, 'business_name', 120) || '';
     if (b.to !== undefined) {
-      const chk = checkCallee(reqString(b.to, 'to', 40), { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
+      const chk = checkCallee(reqString(b.to, 'to', 80), { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
       if (!chk.ok) throw bad(chk.reason, chk.code);
       patch.to_e164 = chk.e164;
     }

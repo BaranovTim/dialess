@@ -4,7 +4,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --bg: #ECEEF2; --surface: rgba(255,255,255,.58); --surface-2: rgba(118,118,128,.12); --surface-3: rgba(118,118,128,.22);
+  --bg: #ECEEF2; --canvas: #E1E7F5; --surface: rgba(255,255,255,.58); --surface-2: rgba(118,118,128,.12); --surface-3: rgba(118,118,128,.22);
   --text: #0A0A0A; --text-2: #48484D; --muted: #86868B; --line: rgba(0,0,0,.08);
   --accent: #0A0A0A; --accent-ink: #FFFFFF; --accent-soft: rgba(118,118,128,.14);
   --ok: #12A150; --ok-soft: rgba(18,161,80,.13); --warn: #C27A00; --warn-soft: rgba(214,140,0,.15); --bad: #E0364C; --bad-soft: rgba(224,54,76,.12);
@@ -27,7 +27,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #07080A; --surface: rgba(44,44,50,.5); --surface-2: rgba(118,118,128,.2); --surface-3: rgba(118,118,128,.32);
+  --bg: #07080A; --canvas: #0B0E16; --surface: rgba(44,44,50,.5); --surface-2: rgba(118,118,128,.2); --surface-3: rgba(118,118,128,.32);
   --text: #F5F5F7; --text-2: #C2C2C7; --muted: #8A8A90; --line: rgba(255,255,255,.09);
   --accent: #F5F5F7; --accent-ink: #0A0A0A; --accent-soft: rgba(118,118,128,.24);
   --ok: #3DD68C; --ok-soft: rgba(61,214,140,.15); --warn: #F5B544; --warn-soft: rgba(245,181,68,.15); --bad: #FF6B7D; --bad-soft: rgba(255,107,125,.15);
@@ -47,7 +47,11 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; }
-html { background: var(--bg); }
+/* Overscroll (rubber-band) past the top or bottom must show the site's backdrop, never plain white:
+   no bounce where the browser allows turning it off, and a canvas colour that matches the backdrop
+   where it doesn't (older Safari). */
+html, body { overscroll-behavior: none; }
+html { background: var(--canvas); }
 body {
   font-family: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   background: transparent; color: var(--text);
@@ -81,7 +85,7 @@ svg.i.sm { width: 16px; height: 16px; } svg.i.lg { width: 24px; height: 24px; }
 .center { text-align: center; }
 
 /* ---------- App shell ---------- */
-.shell { display: grid; grid-template-columns: 284px minmax(0, 1fr); height: 100dvh; }
+.shell { display: grid; grid-template-columns: 284px minmax(0, 1fr); height: var(--vvh, 100dvh); }
 /* The sidebar floats as a glass panel, inset from the window edges. */
 .side { background: var(--surface) var(--sheen); box-shadow: var(--shadow); border-radius: 28px; margin: 12px 0 12px 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .side-top { padding: 18px 14px 10px; }
@@ -102,7 +106,7 @@ svg.i.sm { width: 16px; height: 16px; } svg.i.lg { width: 24px; height: 24px; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--text-2); width: 100%; }
 .nav-item:hover { background: var(--surface-2); }
 .nav-item.on { color: var(--text); background: var(--accent-soft); }
-.maincol { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100dvh; }
+.maincol { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: var(--vvh, 100dvh); }
 .main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; position: relative; }
 .page { max-width: 720px; margin: 0 auto; padding: 36px 28px 80px; }
 .page.wide { max-width: 1080px; }
@@ -527,3 +531,14 @@ button.option:active { transform: scale(.99); }
   :root { --surface: rgba(255,255,255,.92); --glass-thick: #FAFAFC; --ai-bubble: #FFFFFF; }
   :root[data-theme="dark"] { --surface: #1C1C20; --glass-thick: #18181B; --ai-bubble: #26262B; }
 }
+
+/* Live call audio: sound on/off */
+.listen-btn { color: var(--text-2); }
+.listen-btn.on { color: var(--text); }
+.listen-btn:not(.on) { opacity: .75; }
+
+/* Phone keyboard open (set by app.js from visualViewport): the app shrinks to the visible area, and
+   the home screen moves the request box up so it stays right above the keyboard. */
+html.kb-open .home { justify-content: flex-end; padding-top: 16px; padding-bottom: 12px; }
+html.kb-open .home .composer { margin-top: 16px; }
+html.kb-open .toast { bottom: 16px; }

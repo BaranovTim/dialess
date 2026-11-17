@@ -76,6 +76,8 @@ export const config = {
     sttEngine: str('TWILIO_STT_ENGINE', 'google'),
     sttModel: str('TWILIO_STT_MODEL'), // empty = Twilio's default for the language
     liveTranscript: bool('LIVE_TRANSCRIPT', true),
+    // Live call audio for the user's screen (ringing, the business, the AI): a Media Stream fork, not recorded.
+    liveAudio: bool('LIVE_AUDIO', true),
     apiBase: str('TWILIO_API_BASE', 'https://api.twilio.com').replace(/\/+$/, ''),
   },
 

@@ -10,6 +10,7 @@ import { DraftView } from '../../screens/call/Draft';
 import { BlockedView, CallingView } from '../../screens/call/Blocked';
 import { LiveView } from '../../screens/call/Live';
 import { ResultView } from '../../screens/call/Result';
+import { useCallAudio } from '../../lib/callAudio';
 
 // One call: loads it and keeps it fresh while it is live, then shows the screen for its phase.
 export default function CallScreen() {
@@ -50,9 +51,11 @@ export default function CallScreen() {
 
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; clearTimeout(timer.current); }; }, [load]);
 
+  const audio = useCallAudio(api, b?.call); // ringing, then the live call audio
+
   if (!b) return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
   const ph = phaseOf(b.call);
-  const props = { b, reload: load, setB };
+  const props = { b, reload: load, setB, audio };
   if (ph === 'draft') return <DraftView {...props} />;
   if (ph === 'blocked') return <BlockedView {...props} />;
   if (ph === 'calling') return <CallingView {...props} />;

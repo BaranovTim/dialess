@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useApp, useCallerInfo } from '../../lib/state';
 import { Lang } from '../../lib/api';
 import { callLang, fmtLocal, fmtWindow, langName, localInput, nativeName, pretty, schedText } from '../../lib/format';
@@ -110,7 +110,8 @@ export function DraftView(props: ViewProps) {
   const qp = useLocalSearchParams<{ schedule?: string }>();
   // Numbers you can call from: your own verified number (the default) and the Dialess number.
   const [choices, setChoices] = useState<any[]>([]);
-  React.useEffect(() => { api?.callerIds().then(setChoices).catch(() => {}); }, [api]);
+  // Reload on focus too, so the choice appears right after verifying your number.
+  useFocusEffect(React.useCallback(() => { api?.callerIds().then(setChoices).catch(() => {}); }, [api]));
   const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(qp.schedule === '1' && !b.call.scheduled_for ? 'schedule' : null);
   const [goal, setGoal] = useState(c.goal);
   const [who, setWho] = useState({ business: c.business_name, to: pretty(c.to_e164) });
@@ -132,7 +133,11 @@ export function DraftView(props: ViewProps) {
       setB(b);
       // Empty balance: say why and open the Balance screen to top up.
       if (e?.code === 'insufficient_balance') { toast(e.message); router.push('/balance'); return; }
-      throw e;
+      // Anything else: show the call as the server has it now (a call that failed to start shows
+      // its result), so the user never sits on a stale card that can't be confirmed any more.
+      toast(e?.message || 'The call could not be started.');
+      await reload(); refreshCalls();
+      return;
     }
     await reload(); refreshCalls();
   };
@@ -232,6 +237,17 @@ export function DraftView(props: ViewProps) {
               {ownNumber ? <Pill tone="ok" label="Verified" icon="check" /> : null}
             </Row>
             {!ownNumber ? <Small>If they call back, the AI answers and tells you.</Small> : null}
+            {!ownNumber ? (
+              <Pressable onPress={() => router.push('/callerid')}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, backgroundColor: t.surface2, marginTop: 10 }}>
+                <Icon name="phone" size={18} color={t.text2} />
+                <View style={{ flex: 1 }}>
+                  <T w={600}>Use your own number</T>
+                  <Small>Not verified yet. Verify it once so they can call you back directly.</Small>
+                </View>
+                <T w={700} size={13}>Verify</T>
+              </Pressable>
+            ) : null}
           </View>
         ))}
       </Card>

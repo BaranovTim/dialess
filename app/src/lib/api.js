@@ -136,6 +136,9 @@ import { store } from './store';
       mode: 'live',
       simulate: !!cfg.simulate,
       getSession: function () { return session; },
+      // For the live call audio socket (listen.js / useCallAudio): where the server is, and a fresh access token.
+      serverUrl: function () { return API; },
+      accessToken: function () { return token(); },
       signIn: async function (email, password) {
         save(await auth('token?grant_type=password', Object.assign(ident(email), { password: password })));
       },

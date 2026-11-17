@@ -10,6 +10,7 @@ import { dynamicVariables } from '../core/agent.ts';
 import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, retryFromDialess, scheduleResult } from '../core/calls.ts';
 import { addEvent, addTurn, listEvents } from '../core/events.ts';
 import { isLive, moveTo } from '../core/status.ts';
+import { streamStart } from '../core/listen.ts';
 
 function checkSig(req: Req) {
   const ok = twilio.verifyTwilio(req.url, req.form, req.headers['x-twilio-signature'] as string | undefined);
@@ -80,6 +81,9 @@ export function registerTwilioRoutes(r: Router) {
     }
 
     if (!resume) {
+      // Both are <Start> forks: they keep running through take-over and hand-back, so they start once.
+      const listen = streamStart(call.id);
+      if (listen) twiml = twilio.injectAfterResponseOpen(twiml, listen);
       if (config.twilio.liveTranscript) {
         twiml = twilio.injectAfterResponseOpen(twiml, twilio.transcriptionStart(call.id, `${config.publicUrl}/twilio/transcription/${call.id}`, call.call_language || 'lt'));
       }

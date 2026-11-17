@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useApp, useCallerInfo } from '../../lib/state';
 import { Lang } from '../../lib/api';
 import { callLang, initials, pretty } from '../../lib/format';
-import { Btn, Bubble, Card, H1, H3, Row, Screen, Small, Sub, T, TopBar } from '../../ui/kit';
+import { Btn, Bubble, Card, Chip, H1, H3, Row, Screen, Small, Sub, T, TopBar } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
 import { Glass } from '../../ui/glass';
 import type { ViewProps } from './types';
@@ -55,7 +55,7 @@ function Ring({ delay }: { delay: number }) {
     opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }), transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [1, 2.1] }) }] }} />;
 }
 
-export function CallingView({ b }: ViewProps) {
+export function CallingView({ b, audio }: ViewProps) {
   const { api, profile, t } = useApp();
   const { ownNumber, callerText } = useCallerInfo();
   const { callerId } = useApp();
@@ -79,6 +79,11 @@ export function CallingView({ b }: ViewProps) {
           <Icon name="phone" size={14} color={t.text2} />
           <Small color={t.text2}>From {ownNumber ? 'your number ' + pretty(callerId!.phone_e164) : callerText.toLowerCase()}</Small>
         </Glass>
+        {audio?.available ? (
+          <View style={{ marginTop: 12 }}>
+            <Chip label={audio.muted ? 'Sound off' : 'Sound on'} icon={audio.muted ? 'volume-off' : 'volume'} selected={!audio.muted} onPress={audio.toggle} />
+          </View>
+        ) : null}
       </View>
       <Card style={{ marginTop: 34 }}>
         <H3 style={{ marginBottom: 8 }}>My first sentence</H3>

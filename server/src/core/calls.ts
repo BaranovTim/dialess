@@ -97,7 +97,12 @@ export async function checkSpendGuards(userId: string) {
 export async function confirmCall(call: Call, who: string | BillingUser): Promise<Call> {
   const userId = typeof who === 'string' ? who : who.id;
   if (call.user_id !== userId) throw forbidden();
-  if (call.status !== 'draft') throw conflict(`This call is already ${call.status}.`, 'not_draft');
+  if (call.status !== 'draft') {
+    const msg = call.status === 'finished' || call.status === 'ended'
+      ? 'This call has already ended. Open it to see what happened, or start a new one.'
+      : 'This call has already started.';
+    throw conflict(msg, 'not_draft');
+  }
   if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
 
   const caller = await verifiedCallerId(userId, call.caller_id_id);
@@ -127,14 +132,27 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
     return confirmed;
   }
 
+  const dial = (from: string) => twilio.createCall({
+    to: confirmed.to_e164,
+    from,
+    url: `${config.publicUrl}/twilio/voice/${confirmed.id}`,
+    statusCallback: `${config.publicUrl}/twilio/status/${confirmed.id}`,
+    timeLimitS: allowance.maxSeconds,
+  });
   try {
-    const tw = await twilio.createCall({
-      to: confirmed.to_e164,
-      from: caller.phone_e164,
-      url: `${config.publicUrl}/twilio/voice/${confirmed.id}`,
-      statusCallback: `${config.publicUrl}/twilio/status/${confirmed.id}`,
-      timeLimitS: allowance.maxSeconds,
-    });
+    let tw: { sid: string; status: string };
+    try {
+      tw = await dial(caller.phone_e164);
+    } catch (e: any) {
+      // Twilio refused the user's own number as caller ID (for example a number saved on an old
+      // draft that Twilio never validated): place the call from the Dialess number instead.
+      const dialess = caller.twilio_caller_id_sid === 'dialess' ? null : await dialessCallerId(userId);
+      if (!dialess) throw e;
+      log.warn('createCall from the user\'s number failed, retrying from the Dialess number', e?.message);
+      tw = await dial(dialess.phone_e164);
+      await db.update('calls', { id: eq(confirmed.id) }, { caller_id_id: dialess.id });
+      await addEvent(confirmed, { kind: 'system', text_user_lang: `Your number couldn't be used, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
+    }
     const [updated] = await db.update<Call>('calls', { id: eq(confirmed.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
     return updated ?? confirmed;
   } catch (e: any) {

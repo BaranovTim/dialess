@@ -102,6 +102,9 @@ export interface Api {
   simulate: boolean;
   config: Json;
   getSession(): Json;
+  /** Live backend only: the server address and a fresh access token, for the live call audio socket. */
+  serverUrl?(): string;
+  accessToken?(): Promise<string>;
   signIn(email: string, password: string): Promise<void>;
   signUp(name: string, email?: string, password?: string): Promise<void>;
   signOut(): Promise<void>;

@@ -3,7 +3,15 @@
 /** Normalizes common Lithuanian and international formats to E.164 (+37061234567). Returns null if it can't. */
 export function toE164(input: string, defaultCountry = '+370'): string | null {
   if (!input) return null;
-  let s = input.trim().replace(/[\s\-().\/]/g, '');
+  // Pasted numbers come in many shapes: "+370 (612) 34-567", "tel:+370…", "+44 (0)20 …", with
+  // non-breaking spaces, typographic dashes or the invisible direction marks iOS adds when copying
+  // from Contacts. Keep the digits and a leading +; anything that is not a separator means it's not a number.
+  let s = input.normalize('NFKC').trim().replace(/^tel:/i, '');
+  s = s.replace(/^((?:\+|00)\d{1,3})[^\d+]*\(\s*[08]\s*\)/, '$1'); // trunk "(0)" after the country code
+  if (/[\p{L}]/u.test(s.replace(/\b(?:ext|dob)\.?\s*\d+$/i, ''))) return null;
+  s = s.replace(/\b(?:ext|dob)\.?\s*\d+$/i, '');
+  const plus = /^[^\d]*\+/.test(s);
+  s = (plus ? '+' : '') + s.replace(/\D/g, '');
   if (s.startsWith('00')) s = '+' + s.slice(2);
   if (!/^\+?\d+$/.test(s)) return null;
 

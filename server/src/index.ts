@@ -7,6 +7,7 @@ import { registerBillingRoutes } from './routes/billing.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
 import { registerTwilioRoutes } from './routes/twilio.ts';
 import { runScheduledCalls, sweepStuckCalls } from './core/calls.ts';
+import { handleUpgrade } from './core/listen.ts';
 
 const missing = checkConfig();
 if (missing.length) {
@@ -36,6 +37,7 @@ registerElevenLabsRoutes(router);
 
 const server = createServer(router, { staticDir: config.webDir });
 server.requestTimeout = 60_000; // ask_user long-polls for up to ~20 s
+server.on('upgrade', handleUpgrade); // WebSockets: live call audio (core/listen.ts)
 server.listen(config.port, () => {
   log.info(`Dialess server on :${config.port} (${config.simulateCalls ? 'SIMULATED calls, nothing is dialled' : 'live calls'})`);
   log.info(`Website: http://localhost:${config.port}/ (from ${config.webDir})`);

@@ -1,0 +1,7 @@
+{
+  "name": "live-audio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plays live call audio (8 kHz mu-law frames) and the ringing tone",
+  "main": "index.ts"
+}

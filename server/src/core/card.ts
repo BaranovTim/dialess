@@ -101,8 +101,10 @@ const SCHEMA = {
   required: ['blocked', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
 };
 
-const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses on behalf of the user, in the language the business speaks (the call language).
-Turn the user's request into a call card. Be precise with dates: resolve "Friday", "tomorrow", "next week" from today's date.
+const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses, offices or people on behalf of the user, in the language they speak (the call language).
+Turn the user's request into a call card.
+
+Any legitimate reason to call is fine, big or small. That includes personal calls: to chat, catch up, say hello, check in on someone, wish happy birthday, thank someone or pass on a message. Never block or refuse a call because it seems unimportant or is "just to talk". For such a call, write a warm, friendly goal (e.g. "Have a friendly chat with Anna on my behalf, ask how she is doing and tell her I said hi"), share only the user's name, keep limits open (no time windows, fee 0) and do not ask clarifying questions unless something is truly needed. Be precise with dates: resolve "Friday", "tomorrow", "next week" from today's date.
 
 Block the request (blocked=true) if the call would need any of these:
 - paying, or reading out card numbers, bank details or IBAN (payment / card_or_id)
@@ -111,6 +113,7 @@ Block the request (blocked=true) if the call would need any of these:
 - emergency services: 112, police, ambulance, fire (emergency) — tell them to call 112 themselves
 - marketing, sales or mass calls (marketing)
 - anything deceptive, harassing or illegal (illegal)
+Only these reasons block a call. "other" is for a request that clearly can't be done by phone, never for a call that is personal or casual.
 When blocked, still offer safe alternatives Dialess can do (e.g. ask how much is owed and how to pay online; ask them to email the invoice).
 
 If the request misses something the business will surely ask (when, how many people, which service, budget), put a short question in missing_info instead of guessing, and leave that limit open. Do not ask about things the user clearly does not care about.

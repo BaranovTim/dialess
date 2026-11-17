@@ -17,7 +17,7 @@ function useNow(ms = 500) {
   return now;
 }
 
-export function LiveView({ b, reload }: ViewProps) {
+export function LiveView({ b, reload, audio }: ViewProps) {
   const { api, toast, t } = useApp();
   const { showOriginal } = useCallerInfo();
   const ins = useSafeAreaInsets();
@@ -105,7 +105,9 @@ export function LiveView({ b, reload }: ViewProps) {
         )}
         {!ended ? (
           <Row style={{ justifyContent: 'space-around', marginTop: 14 }}>
-            <Ctl icon="volume" label={speaking ? 'You' : 'Listening'} on />
+            {audio?.available && !speaking
+              ? <Ctl icon={audio.muted ? 'volume-off' : 'volume'} label={audio.muted ? 'Sound off' : 'Sound on'} on={!audio.muted} onPress={audio.toggle} />
+              : <Ctl icon="volume" label={speaking ? 'You' : 'Listening'} on />}
             {!speaking ? <Ctl icon="mic" label="Take over" onPress={async () => {
               const r = await api!.takeover(c.id);
               if (r.token) { toast('Taking over by voice works on the website for now. The AI keeps talking.'); await api!.handback(c.id); }

@@ -9,6 +9,8 @@
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
     'mic-off': '<path d="M2 2l20 20M9 9v2a3 3 0 0 0 5 2.2M15 9.3V5a3 3 0 0 0-5.7-1.3M19 10v1a7 7 0 0 1-.6 2.9M5 10v1a7 7 0 0 0 11 5.7M12 18v4"/>',
     send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+    volume: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+    'volume-off': '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
     chev: '<path d="M9 18l6-6-6-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
@@ -51,11 +53,15 @@
 
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var RU_DAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  var RU_MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+  function ru() { return !!(window.DialessI18n && window.DialessI18n.lang() === 'ru'); }
+  function dayMonth(wd, day, mon) { return ru() ? RU_DAYS[wd] + ', ' + day + ' ' + RU_MONTHS[mon] : DAYS[wd] + ' ' + day + ' ' + MONTHS[mon]; }
   function fmtLocal(local) {
     var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(local || '');
     if (!m) return local || '';
     var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    return DAYS[d.getUTCDay()] + ' ' + (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ', ' + m[4];
+    return dayMonth(d.getUTCDay(), +m[3], +m[2] - 1) + ', ' + m[4];
   }
   function fmtWindow(w) {
     if (!w || !w.from || !w.to) return '';
@@ -76,13 +82,13 @@
     return ((w[0] || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
   }
   function mmss(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
-  function durText(s) { s = Math.round(s || 0); return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s'; }
+  function durText(s) { s = Math.round(s || 0); var mn = ru() ? ' мин ' : ' min ', sc = ru() ? ' с' : ' s'; return s >= 60 ? Math.floor(s / 60) + mn + (s % 60) + sc : s + sc; }
   function whenText(isoStr) {
     if (!isoStr) return '';
     var d = new Date(isoStr), now = new Date();
     var t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    if (d.toDateString() === now.toDateString()) return 'today ' + t;
-    return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + t;
+    if (d.toDateString() === now.toDateString()) return (ru() ? 'сегодня ' : 'today ') + t;
+    return dayMonth(d.getDay(), d.getDate(), d.getMonth()) + ', ' + t;
   }
   function localInput(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function schedText(isoStr) { return fmtLocal(localInput(new Date(isoStr))); }
@@ -237,10 +243,37 @@
     }).pop() || null;
   }
 
+  // ---------------------------------------------------------------- phone keyboard
+  // iOS Safari doesn't shrink the page when the keyboard opens; it only shrinks the visual viewport.
+  // Size the app to the visible area so the request box and buttons stay above the keyboard.
+  (function () {
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var root = document.documentElement;
+    function fit() {
+      var open = window.innerHeight - vv.height > 120;
+      root.classList.toggle('kb-open', open);
+      if (open) {
+        root.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+        if (window.scrollY) window.scrollTo(0, 0); // Safari scrolls the whole page up; keep the shell in place
+        var a = document.activeElement;
+        if (a && /^(TEXTAREA|INPUT)$/.test(a.nodeName) && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' });
+      } else root.style.removeProperty('--vvh');
+    }
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    fit();
+  })();
+
   // ---------------------------------------------------------------- theme
   function resolveTheme(t) { return t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
   function currentTheme() { return store.get('dialess-theme') || 'light'; }
-  function applyTheme() { document.documentElement.setAttribute('data-theme', resolveTheme(currentTheme())); }
+  function applyTheme() {
+    var th = resolveTheme(currentTheme());
+    document.documentElement.setAttribute('data-theme', th);
+    var m = document.querySelector('meta[name="theme-color"]'); // browser bars and overscroll match the theme
+    if (m) m.setAttribute('content', th === 'dark' ? '#0B0E16' : '#E1E7F5');
+  }
   function setTheme(t, quiet) {
     store.set('dialess-theme', t);
     applyTheme();
@@ -324,6 +357,7 @@
     S.route = parseRoute();
     if (S.route.name !== 'welcome' && window.DialessFx) DialessFx.stop();
     S.view = null; S.edit = null; S.pick = null;
+    if (S.route.name !== 'call' && window.DialessListen) DialessListen.update(null);
     if (!Api.getSession()) {
       if (S.route.name !== 'welcome') return go('welcome');
       layout('bare');
@@ -551,6 +585,7 @@
     }
     if (S.view !== v) return;
     v.bundle = b;
+    if (window.DialessListen) DialessListen.update(b.call, Api);
     var phase = phaseOf(b.call);
     // "Writing the result" keeps the live screen on, so it is not a remount.
     var mountKey = phase === 'writing' && v.phase === 'live' ? 'live' : phase;
@@ -679,7 +714,8 @@
       (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
       '<div class="kv">' + ico('phone') + '<div class="grow"><div class="k">Calls from</div><div class="v">' + ((S.callerChoices || []).length > 1 ? callerChoiceHtml(c) : ownNumber()
         ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
-        : 'The Dialess number<div class="small">You don\'t need a number of your own. If they call back, the AI tells you.</div>') + '</div></div></div></div>' +
+        : '<div class="caller-choices"><button class="option sel" type="button" disabled style="cursor:default"><span class="radio"></span><div class="grow"><b>The Dialess number</b><div class="small">If they call back, the AI tells you</div></div></button>' +
+          '<button class="option" type="button" data-act="verify-first"><span class="radio"></span><div class="grow"><b>Your own number</b><div class="small">Not verified yet. Verify it once so they can call you back directly.</div></div><span class="small" style="font-weight:700;color:var(--text)">Verify</span></button></div>') + '</div></div></div></div>' +
       (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
       '</div><div>' +
       '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
@@ -722,8 +758,28 @@
       '<p style="font-weight:600">"' + esc(Lang.disclosure('en', name)) + '"</p>' +
       (callLang(c) !== 'en' ? '<p class="small" style="font-style:italic;margin-top:6px">' + esc(Lang.disclosure(callLang(c), callLang(c) === 'lt' ? gen : name)) + '</p>' : '') +
       '<div class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' AI disclosure and GDPR notice, every call</div></div>' +
-      '<button class="btn danger" style="margin-top:28px" data-act="end">' + ico('phone-off') + 'Cancel</button></div>';
+      '<div class="btn-row" style="margin-top:28px;justify-content:center;align-items:center">' + listenBtn() + '<button class="btn danger" data-act="end">' + ico('phone-off') + 'Cancel</button></div></div>';
   }
+
+  // Sound on/off for the live call audio (listen.js). Shows "tap to listen" when the browser is waiting for a click.
+  function listenState() {
+    var L = window.DialessListen;
+    if (!L) return null;
+    return L.blocked() ? { ic: 'volume-off', t: 'Tap to hear the call', on: false } : L.muted() ? { ic: 'volume-off', t: 'Sound off. Tap to hear the call', on: false } : { ic: 'volume', t: 'Sound on. Tap to mute', on: true };
+  }
+  function listenBtn() {
+    var s = listenState();
+    if (!s) return '';
+    return '<button class="icon-btn listen-btn' + (s.on ? ' on' : '') + '" data-act="listen" data-listen title="' + esc(s.t) + '" aria-label="' + esc(s.t) + '">' + ico(s.ic) + '</button>';
+  }
+  if (window.DialessListen) DialessListen.onChange(function () {
+    var s = listenState();
+    if (!s) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-listen]'), function (b) {
+      b.className = 'icon-btn listen-btn' + (s.on ? ' on' : '');
+      b.title = s.t; b.setAttribute('aria-label', s.t); b.innerHTML = ico(s.ic);
+    });
+  });
 
   // ---------------------------------------------------------------- live call
   function evHtml(e, c) {
@@ -768,8 +824,8 @@
   function viewLive(b) {
     var c = b.call;
     return '<div class="livecall"><div class="live-main"><div class="callhead"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div>' +
-      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · ' + esc(nativeName(callLang(c))) + ' → ' + esc(langName(c.user_language)) + '</div></div>' +
-      '<span class="pill live bad" id="livepill">LIVE</span></div>' +
+      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · ' + esc(nativeName(callLang(c))) + ' → <span>' + esc(langName(c.user_language)) + '</span></div></div>' +
+      listenBtn() + '<span class="pill live bad" id="livepill">LIVE</span></div>' +
       '<div class="transcript" id="tr" aria-live="polite"></div><div class="live-foot" id="foot"></div></div>' +
       '<aside class="live-side" id="lside"></aside></div>';
   }
@@ -1044,7 +1100,7 @@
   function costLine() {
     var b = S.billing;
     if (!b || !b.enabled) return '';
-    return '<br>' + money(b.price_per_minute_cents) + ' a minute, only while connected · balance ' + money(b.balance_cents);
+    return '<br>' + money(b.price_per_minute_cents) + ' <span>a minute, only while connected · balance</span> ' + money(b.balance_cents);
   }
   function paintBalance() {
     var t = balText();
@@ -1526,6 +1582,7 @@
     'limit-anytime': function () { return patch({ limits: { time_windows: [] } }); },
     confirm: function (el) {
       askNotifyPermission();
+      if (window.DialessListen) DialessListen.unlock(); // this click lets the browser play the ringing and the call
       // Show "Calling…" at once; the server confirms in the background.
       var b = cur(), v = S.view;
       if (b && v && b.call.status === 'draft') {
@@ -1534,7 +1591,15 @@
       }
       return busy(el, async function () {
         try { await Api.confirm(S.view.id); }
-        catch (e) { if (v && b) { v.bundle = b; v.mounted = 'draft'; mountCall(b, 'draft'); } throw e; }
+        catch (e) {
+          if (v && b) { v.bundle = b; v.mounted = 'draft'; mountCall(b, 'draft'); }
+          if (e.code === 'insufficient_balance' || e.code === 'network') throw e;
+          // The call may have failed to start on the server: show it as it is now (its result),
+          // so the user is not left on a stale card that can no longer be confirmed.
+          toast(e.message || 'The call could not be started.');
+          await refreshCall(); refreshList();
+          return;
+        }
         await refreshCall();
       });
     },
@@ -1547,6 +1612,7 @@
       return busy(el, async function () { hangUpVoice(); await Api.end(S.view.id); });
     },
     answer: function (el) { return sendAnswer(el.dataset.a); },
+    listen: function () { if (window.DialessListen) DialessListen.toggle(); },
     takeover: function (el) {
       return busy(el, async function () {
         var t = await Api.takeover(S.view.id);
