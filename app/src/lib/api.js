@@ -229,6 +229,7 @@ import { store } from './store';
       takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'direct' }); },
       handback: function (id) { return srv('POST', '/calls/' + id + '/handback'); },
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
+      markDone: async function (id) { return (await srv('POST', '/calls/' + id + '/mark-done')).call; },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
       deleteAccount: async function () { await srv('DELETE', '/account'); drop(); },
@@ -863,6 +864,13 @@ import { store } from './store';
         set(cid, { speaking: 'ai' });
         ev(cid, { kind: 'takeover', speaker: 'ai', text_user_lang: 'The AI is back on the call', meta: { direction: 'handback' } });
         return later({ ok: true });
+      },
+      markDone: function (cid) {
+        var c = calls[cid];
+        if (!c || c.status !== 'finished' || c.outcome !== 'unsure') return Promise.reject(ApiError('Only an unsure result can be marked as all good.', 'not_unsure', 409));
+        c.outcome = 'done';
+        if (results[cid]) { results[cid].outcome = 'done'; results[cid].status_line = 'Done · you checked it'; }
+        return later(clone(c));
       },
       end: function (cid) {
         var c = calls[cid];

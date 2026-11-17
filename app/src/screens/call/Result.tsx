@@ -34,7 +34,7 @@ function Checks({ list }: { list: { label: string; ok: boolean }[] }) {
   ))}</>;
 }
 
-export function ResultView({ b }: ViewProps) {
+export function ResultView({ b, reload }: ViewProps) {
   const { api, refreshCalls, toast, t } = useApp();
   const { showOriginal } = useCallerInfo();
   const c = b.call, r = b.result;
@@ -152,8 +152,17 @@ export function ResultView({ b }: ViewProps) {
     return (
       <Screen header={header} footer={
         <>
-          <Btn title="Call again to confirm" icon="phone" onPress={() => go({ choice: 'Please confirm the booking details' + (what ? ': ' + what : '') })} />
-          <Btn title="I'll check it myself" kind="ghost" onPress={() => router.replace('/')} />
+          <Row gap={10}>
+            <Pressable onPress={async () => { try { await api!.markDone(c.id); toast('Marked as done'); refreshCalls(); await reload(); } catch (e: any) { toast(e?.message || 'Could not change it.'); } }}
+              style={({ pressed }) => ({ flex: 1, height: 54, borderRadius: 999, backgroundColor: t.ok, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.8 : 1 })}>
+              <Icon name="check" size={18} color="#fff" /><T w={700} color="#fff">All good</T>
+            </Pressable>
+            <Pressable onPress={() => { toast('Kept as unsure'); router.replace('/'); }}
+              style={({ pressed }) => ({ flex: 1, height: 54, borderRadius: 999, backgroundColor: t.warnSoft, borderWidth: 1, borderColor: t.warn, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: pressed ? 0.8 : 1 })}>
+              <Icon name="help" size={18} color={t.text} /><T w={700}>Keep as unsure</T>
+            </Pressable>
+          </Row>
+          <Btn title="Call again to confirm" icon="phone" kind="secondary" style={{ marginTop: 10 }} onPress={() => go({ choice: 'Please confirm the booking details' + (what ? ': ' + what : '') })} />
         </>
       }>
         <Hero tone="warn" icon="help" pill={r.status_line || 'Unsure · please check'} title={r.headline} sub={d.summary || 'I could not confirm everything. I won\'t guess.'} big />

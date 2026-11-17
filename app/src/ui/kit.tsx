@@ -121,8 +121,9 @@ export function Btn({ title, icon, onPress, kind = 'primary', small, disabled, s
   };
   const content = (
     <>
-      {working ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={small ? 16 : 20} color={fg} /> : null}
-      <T w={700} size={small ? 14 : 16} color={fg}>{title}</T>
+      {icon ? <Icon name={icon} size={small ? 16 : 20} color={working ? 'transparent' : fg} /> : null}
+      <T w={700} size={small ? 14 : 16} color={working ? 'transparent' : fg}>{title}</T>
+      {working ? <Skeleton radius={999} /> : null}
     </>
   );
   return (
@@ -137,7 +138,14 @@ export function Btn({ title, icon, onPress, kind = 'primary', small, disabled, s
         opacity: kind === 'ghost' && (disabled || pressed) ? (disabled ? 0.4 : 0.6) : 1, alignSelf: small ? 'flex-start' : 'stretch',
         transform: [{ scale: pressed && kind !== 'ghost' ? 0.97 : 1 }],
       }, style]}>
-      {kind === 'ghost' ? <View style={box}>{content}</View> : <Glass key={off ? 'off' : 'on'} interactive tint={tint} style={box}>{content}</Glass>}
+      {kind === 'ghost' ? <View style={box}>{content}</View> : (
+        // ChatGPT-style: a solid pill for the main action, a white pill with a hairline border for the rest.
+        <View style={[box, {
+          backgroundColor: tint || (t.dark ? '#1E1E21' : '#FFFFFF'),
+          borderWidth: tint ? 0 : StyleSheet.hairlineWidth * 2, borderColor: t.dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)',
+          overflow: 'hidden',
+        }]}>{content}</View>
+      )}
     </Pressable>
   );
 }
@@ -406,6 +414,25 @@ export function Wave({ bars = 5, height = 22, color }: { bars?: number; height?:
   );
 }
 
+// The loading look for a button: a soft grey bar with a light sweeping across, shown the moment it's tapped.
+export function Skeleton({ radius = 999 }: { radius?: number }) {
+  const t = useTheme();
+  const x = useRef(new Animated.Value(0)).current;
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [x]);
+  return (
+    <View pointerEvents="none" onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden', backgroundColor: t.dark ? 'rgba(255,255,255,0.10)' : 'rgba(118,118,128,0.18)' }]}>
+      <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, width: Math.max(60, w * 0.45), backgroundColor: t.dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.7)', opacity: 0.9,
+        transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [-Math.max(60, w * 0.45), w] }) }] }} />
+    </View>
+  );
+}
+
 export function Wordmark() {
   const t = useTheme();
   return <Row gap={8}><Mark size={22} color={t.text} /><T w={800} size={20} style={{ letterSpacing: -0.4 }}>Dialess</T></Row>;
@@ -483,7 +510,7 @@ export function AppHeader({ right, onMenu }: { right?: React.ReactNode; onMenu?:
   return (
     <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6, alignItems: 'flex-start' }}>
       <View style={{ flex: 1, gap: 18 }}>
-        <Pressable onPress={() => { if (path !== '/') { tap(); router.dismissTo('/'); } }} hitSlop={8}><Wordmark /></Pressable>
+        <Pressable onPress={() => { tap(); const fresh = String(Date.now()); if (path !== '/') router.dismissTo({ pathname: '/', params: { fresh } }); else router.setParams({ fresh }); }} hitSlop={8} accessibilityLabel="New call"><Wordmark /></Pressable>
         <View style={{ alignSelf: 'flex-start' }}>
           <IconBtn name="menu" size={42} label="Scheduled calls and history" onPress={() => (onMenu ? onMenu() : router.push('/history'))} />
         </View>

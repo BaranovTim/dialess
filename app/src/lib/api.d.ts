@@ -128,6 +128,7 @@ export interface Api {
   takeover(id: string): Promise<{ token: string | null; simulated?: boolean; connect_params?: Json }>;
   handback(id: string): Promise<Json>;
   end(id: string): Promise<Json>;
+  markDone(id: string): Promise<Call>;
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteAccount(): Promise<void>;

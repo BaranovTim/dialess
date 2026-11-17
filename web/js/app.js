@@ -343,8 +343,9 @@
       : Api.simulate ? 'Simulation: calls are scripted by the server. Nothing is dialled.' : '';
     app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="maincol">' +
       (note ? '<div class="banner">' + ico('alert', 'sm') + esc(note) + '</div>' : '') +
-      '<div class="topbar-m"><div class="grow"><a class="wordmark" href="#/" title="New call"><span class="mark"></span>Dialess</a>' +
+      '<div class="topbar-m"><div class="grow"><a class="wordmark" href="#/" data-act="new-call" title="New call"><span class="mark"></span>Dialess</a>' +
       '<button class="menu-link" data-act="drawer-open" aria-label="Scheduled calls and history">' + ico('menu') + '</button></div>' +
+      '<a class="new-chat" href="#/" data-act="new-call" title="New call" aria-label="New call">' + ico('edit', 'sm') + '</a>' +
       '<a class="bal-chip" href="#/balance" title="Balance" data-bal-chip><span>' + esc(balText()) + '</span></a>' +
       '<a href="#/settings" title="Settings" id="topavatar">' + userAvatar('sm') + '</a></div>' +
       '<main class="main" id="main"></main></div></div>';
@@ -504,8 +505,8 @@
         '<span class="grow"><b>' + ((meta[c.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
     }).join('');
     var name = (S.profile && S.profile.display_name) || 'You';
-    side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/"><span class="mark"></span>Dialess</a>' +
-      '<a class="btn primary block new" href="#/">' + ico('plus', 'sm') + 'New call</a></div>' +
+    side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/" data-act="new-call" title="New call"><span class="mark"></span>Dialess</a>' +
+      '<a class="btn primary block new" href="#/" data-act="new-call">' + ico('plus', 'sm') + 'New call</a></div>' +
       '<div class="side-scroll">' +
         '<a class="side-sched' + (r.name === 'scheduled' ? ' on' : '') + '" href="#/scheduled">' + ico('clock', 'sm') + '<span class="grow"><b>Scheduled calls</b><span class="small">' +
           (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</span></span></a>' +
@@ -999,8 +1000,9 @@
         '<div class="card">' + checksHtml(r.limit_checks) + uf.map(function (f) {
           return '<div class="check warn">' + ico('alert') + '<div>' + esc(f.field) + (f.options && f.options.length ? ': ' + f.options.map(esc).join(' or ') : ': not confirmed') + '</div></div>';
         }).join('') + '</div>' +
-        '<button class="btn primary big block" style="margin-top:18px" data-act="callback-confirm">' + ico('phone') + 'Call again to confirm</button>' +
-        '<a class="btn secondary block" style="margin-top:10px" href="#/">I\'ll check it myself</a>';
+        '<div class="btn-row unsure-pick" style="margin-top:18px"><button class="btn status-ok" data-act="mark-done">' + ico('check', 'sm') + 'All good</button>' +
+        '<a class="btn status-warn" href="#/" data-act="keep-unsure">' + ico('help', 'sm') + 'Keep as unsure</a></div>' +
+        '<button class="btn secondary block" style="margin-top:10px" data-act="callback-confirm">' + ico('phone', 'sm') + 'Call again to confirm</button>';
     } else {
       var f = r.failure || {};
       left = '<div class="hero"><div class="badge-ic bad">' + ico('phone-off') + '</div><span class="pill bad">' + esc(r.status_line || 'Not done · nothing changed') + '</span>' +
@@ -1026,7 +1028,7 @@
     var list = rest.filter(function (c) { return !!(meta[c.id] || {}).archived === showArch; })
       .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); });
     var archN = rest.filter(function (c) { return (meta[c.id] || {}).archived; }).length;
-    return '<div class="drawer-top"><a class="wordmark" href="#/" data-act="drawer-close"><span class="mark"></span>Dialess</a></div>' +
+    return '<div class="drawer-top"><a class="wordmark" href="#/" data-act="new-call"><span class="mark"></span>Dialess</a></div>' +
       '<a class="drawer-sched" href="#/scheduled" data-act="drawer-close">' + ico('clock') + '<div class="grow"><b>Scheduled calls</b><div class="small">' +
         (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
       '<a class="drawer-sched" style="margin-top:10px" href="#/balance" data-act="drawer-close">' + ico('euro') + '<div class="grow"><b>Balance</b><div class="small">' +
@@ -1445,6 +1447,20 @@
     'phone-resend': async function () { await Api.addPhone(S.phoneAdd.sentTo); toast('New code sent'); },
     'phone-change': function () { S.phoneAdd = null; renderPhone(); },
     'drawer-close': function (el, e) { closeDrawer(); },
+    'mark-done': async function () {
+      await Api.markDone(S.view.id);
+      toast('Marked as done');
+      refreshList();
+      await onRoute();
+    },
+    'keep-unsure': function () { toast('Kept as unsure'); go(''); },
+    // The logo (and "New call"): always a fresh, empty request, wherever you are.
+    'new-call': function () {
+      closeDrawer();
+      S.draftText = ''; S.multi = false; S.placeCount = 1; S.multiPrefill = null; S.firstNumber = null; S.firstBusiness = null;
+      go('');
+      setTimeout(function () { var ta = $('form[data-form=draft] textarea'); if (ta) ta.focus(); }, 60);
+    },
     'drawer-archived': function () { S.drawerArchived = !S.drawerArchived; redrawDrawer(); },
     'schedule-new': function () { S.scheduleMode = true; go(''); },
     'call-pin': function (el) { var m = callMeta()[el.dataset.id] || {}; setCallMeta(el.dataset.id, { pinned: !m.pinned }); closeModal(); redrawDrawer(); },
@@ -1927,7 +1943,7 @@
     // One tap = one request: a second click on the same button while it works is ignored.
     if (el.dataset.working) return;
     el.dataset.working = '1';
-    var slow = setTimeout(function () { el.classList.add('is-working'); }, 250);
+    var slow = /^(new-call|drawer-|edit$)/.test(el.dataset.act) ? null : setTimeout(function () { el.classList.add('is-working'); }, 0);
     Promise.resolve().then(function () { return fn(el, e); }).catch(fail).then(function () {
       clearTimeout(slow); delete el.dataset.working; el.classList.remove('is-working');
     });
@@ -1940,7 +1956,7 @@
     if (!fn || f.dataset.working) return;
     f.dataset.working = '1';
     var btn = f.querySelector('button:not([type=button])');
-    var slow = setTimeout(function () { if (btn) btn.classList.add('is-working'); }, 250);
+    var slow = setTimeout(function () { if (btn) btn.classList.add('is-working'); }, 0);
     Promise.resolve().then(function () { return fn(f); }).catch(fail).then(function () {
       clearTimeout(slow); delete f.dataset.working; if (btn) btn.classList.remove('is-working');
     });

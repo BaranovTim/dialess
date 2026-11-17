@@ -111,7 +111,7 @@
     store('dialess-lang', code);
     if (code === 'en') { use('en', null); return Promise.resolve(); }
     if (cache[code]) { use(code, cache[code]); return Promise.resolve(); }
-    return fetch('js/i18n/' + encodeURIComponent(code) + '.json?v=20261117ru')
+    return fetch('js/i18n/' + encodeURIComponent(code) + '.json?v=20261117b')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d) return use('en', null);

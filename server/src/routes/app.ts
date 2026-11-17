@@ -381,6 +381,16 @@ export function registerAppRoutes(r: Router) {
     return { json: { ok: true } };
   });
 
+  // ---------------------------------------------------------------- 12 unsure → the user checked it: all good
+  r.post('/calls/:id/mark-done', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (call.status !== 'finished' || call.outcome !== 'unsure') throw conflict('Only an unsure result can be marked as all good.', 'not_unsure');
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), outcome: eq('unsure') }, { outcome: 'done' });
+    await db.update('results', { call_id: eq(call.id) }, { outcome: 'done', status_line: 'Done · you checked it' });
+    return { json: { call: updated ?? { ...call, outcome: 'done' } } };
+  });
+
   // ---------------------------------------------------------------- 06–09 end / cancel
   r.post('/calls/:id/end', async (req) => {
     const user = await requireUser(req);

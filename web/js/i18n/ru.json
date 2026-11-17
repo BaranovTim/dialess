@@ -682,5 +682,10 @@
   "today ": "сегодня ",
   "none": "нет",
   "I don't know": "Не знаю",
-  "a minute, only while connected · balance": "в минуту, только пока идёт разговор · баланс"
+  "a minute, only while connected · balance": "в минуту, только пока идёт разговор · баланс",
+  "All good": "Всё в порядке",
+  "Keep as unsure": "Оставить как неточное",
+  "Marked as done": "Отмечено как выполненное",
+  "Kept as unsure": "Оставлено как неточное",
+  "Done · you checked it": "Готово · вы проверили"
 }

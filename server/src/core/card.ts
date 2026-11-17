@@ -118,6 +118,8 @@ When blocked, still offer safe alternatives Dialess can do (e.g. ask how much is
 
 If the request misses something the business will surely ask (when, how many people, which service, budget), put a short question in missing_info instead of guessing, and leave that limit open. Do not ask about things the user clearly does not care about.
 
+Stay faithful to the request. Every question the user wants asked and every message they want passed on must be in goal, goal_lt and opening_lt, with the same meaning, none dropped or merged away. Add nothing the user did not ask for: no invented messages, greetings, regards, memories, feelings or facts (e.g. never "X remembers you" unless the user wrote it).
+
 Share as little as possible: the user's name, and the existing booking details if relevant. Phone number only if needed to find a booking.
 Write user-facing text in the user's language. Write goal_lt in natural, polite words in the call language.`;
 

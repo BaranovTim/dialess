@@ -18,7 +18,7 @@ export default function Home() {
   const s = useSession();
   const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
   const ins = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ schedule?: string }>();
+  const params = useLocalSearchParams<{ schedule?: string; fresh?: string }>();
   const scheduleMode = params.schedule === '1';
   const [menu, setMenu] = useState(false);
   const demo = api?.mode === 'demo';
@@ -33,6 +33,12 @@ export default function Home() {
 
   useFocusEffect(React.useCallback(() => { refreshCalls(); }, [refreshCalls]));
   useEffect(() => { if (demo) { setTo('+370 5 212 3456'); setBiz('Baltic Smile Dental'); } }, [demo]);
+  // Tapping the logo: start over with an empty request.
+  useEffect(() => {
+    if (!params.fresh) return;
+    setText(''); setMore([]); setPending('');
+    setTo(demo ? '+370 5 212 3456' : ''); setBiz(demo ? 'Baltic Smile Dental' : '');
+  }, [params.fresh]);
 
   if (s === 'welcome') return <Redirect href="/welcome" />;
   if (s === 'loading') return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;

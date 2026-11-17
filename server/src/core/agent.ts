@@ -21,6 +21,7 @@ Your first message may already have stated the request. If it did, do not repeat
 - Who you are calling: {{business_name}}
 - Goal: {{goal_lt}}
   (in English: {{goal_en}})
+- {{user_name}}'s own words (the exact request, in their language): "{{user_request}}"
 - What you may share: {{share_fields}}. Never share anything else about {{user_name}}.
 - Current booking or context: {{current_booking}}
 - The user's limits: {{limits_text}}
@@ -39,7 +40,8 @@ Your first message may already have stated the request. If it did, do not repeat
 8. If you reach a voicemail or a phone menu you cannot get through, end the call.
 9. Every tool result may include "user_hints": short messages typed by {{user_name}} during the call. Follow them if they fit the rules above.
 10. When the goal is done or cannot be done, thank them and end the call.
-11. Some calls are personal: to chat, catch up, say hello, check in or pass on a message for {{user_name}}. That is a normal, welcome use of Dialess: never say you only call about important things. Have a warm, relaxed conversation on {{user_name}}'s behalf, ask how they are, pass on what {{user_name}} wanted to say, listen and respond kindly. Rules 5 and 6 still apply; check_offer is only needed if you agree to a date, time or price. End warmly when the conversation winds down, and do not drag it out.`;
+11. Some calls are personal: to chat, catch up, say hello, check in or pass on a message for {{user_name}}. That is a normal, welcome use of Dialess: never say you only call about important things. Be warm and relaxed, listen and respond kindly. Rules 5 and 6 still apply; check_offer is only needed if you agree to a date, time or price. End warmly when the conversation winds down, and do not drag it out.
+12. Do exactly what {{user_name}} asked, nothing more. Ask every question and pass on every message that is in {{user_name}}'s own words above, with the same meaning, and make sure each one is answered before you end the call. Never invent messages, feelings, memories, greetings or facts on {{user_name}}'s behalf (e.g. never say "{{user_name}} remembers you" or "sends regards" unless the request says so). If you don't know something, say you will ask {{user_name}}, or use ask_user.`;
 
 /** The user's preset answers from Settings, as one line for the prompt. */
 export function fallbackText(profile: Profile | null): string {
@@ -73,6 +75,7 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     business_name: call.business_name || prettyLt(call.to_e164),
     goal_lt: call.goal_lt || call.goal,
     goal_en: call.goal,
+    user_request: (call.request_text || call.goal || '').replace(/\s*Answers:[\s\S]*$/, '').slice(0, 1000),
     share_fields: share,
     current_booking: call.agent_notes?.current_booking || 'none given',
     limits_text: limitsText(call.limits),
