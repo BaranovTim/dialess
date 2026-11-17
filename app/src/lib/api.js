@@ -239,6 +239,9 @@ import { store } from './store';
       billing: function () { return srv('GET', '/billing'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
+      identity: function () { return srv('GET', '/identity'); },
+      startIdentity: function (returnTo) { return srv('POST', '/identity/start', { return_to: returnTo }); },
+      syncIdentity: function () { return srv('POST', '/identity/sync'); },
       load: async function (id) {
         var got = await Promise.all([
           rest('calls?id=eq.' + id + '&user_id=eq.' + uid() + '&select=*'),
@@ -927,6 +930,9 @@ import { store } from './store';
         return later({ id: null, url: null, demo: true });
       },
       syncTopup: function () { return later({ paid: true, added: false, billing: clone(billingNow()) }); },
+      identity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
+      startIdentity: function () { return later({ id: null, url: null }); },
+      syncIdentity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
       load: function (cid) {
         var c = calls[cid];
         if (!c) return Promise.reject(ApiError('Call not found', 'not_found', 404));

@@ -79,6 +79,18 @@ export interface Profile {
   default_max_fee_eur?: number;
   fallback_answers?: string[];
   caller_id_mode?: 'own' | 'local';
+  /** The name came from a verified ID: the app cannot change it. */
+  name_verified?: boolean;
+  id_check_required?: boolean;
+}
+/** ID check at sign-up (Stripe Identity). */
+export interface Identity {
+  enabled: boolean;
+  required: boolean; // this account must verify before calling
+  verified: boolean;
+  status: 'none' | 'requires_input' | 'processing' | 'verified' | 'canceled' | 'duplicate';
+  name: string | null;
+  error: string | null;
 }
 export interface CallerId { id: string; phone_e164: string; status: string }
 export interface DraftResponse {
@@ -138,6 +150,9 @@ export interface Api {
   billing(): Promise<Billing>;
   topup(cents: number, returnTo?: string): Promise<{ id: string | null; url: string | null; demo?: boolean }>;
   syncTopup(id: string): Promise<{ paid: boolean; added: boolean; billing: Billing }>;
+  identity(): Promise<Identity>;
+  startIdentity(returnTo?: string): Promise<{ id: string | null; url: string | null }>;
+  syncIdentity(): Promise<Identity>;
   load(id: string): Promise<Bundle>;
   listCalls(): Promise<Call[]>;
 }

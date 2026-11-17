@@ -12,7 +12,8 @@ import { AvatarGrid } from '../ui/avatar';
 // number is already confirmed by the SMS code, so there is no separate number check.
 export default function Setup() {
   const p = useLocalSearchParams<{ demo?: string }>();
-  const { api, signedIn, setSignedIn, profile, setProfile, loadMe, toast, t } = useApp();
+  const { api, signedIn, setSignedIn, profile, setProfile, loadMe, identity, toast, t } = useApp();
+  const steps = identity?.required ? 3 : 2; // the ID check comes last
   const [step, setStep] = useState<'language' | 'avatar'>('language');
   const [lang, setLang] = useState('en');
   const [name, setName] = useState('');
@@ -33,7 +34,7 @@ export default function Setup() {
     return (
       <Screen footer={<Btn title={avatar ? 'Continue' : 'Skip for now'} kind={avatar ? 'primary' : 'secondary'} onPress={() => router.replace('/')} />}>
         <View style={{ paddingTop: 10, marginBottom: 26 }}><Wordmark /></View>
-        <Small>Step 2 of 2</Small>
+        <Small>Step 2 of {steps}</Small>
         <H2 style={{ marginTop: 6 }}>Pick your picture</H2>
         <Sub style={{ marginTop: 8, marginBottom: 22 }}>It shows at the top of the app. Tap it any time to open your settings.</Sub>
         <View style={{ alignItems: 'center', marginBottom: 24 }}><UserAvatar size={96} icon={avatar} /></View>
@@ -42,7 +43,8 @@ export default function Setup() {
     );
   }
 
-  const needName = !profile.display_name;
+  // With an ID check, the name comes from the ID.
+  const needName = !profile.display_name && !identity?.required;
   return (
     <Screen footer={<Btn title="Continue" onPress={async () => {
       if (needName && !name.trim()) return toast('Add your name first.');
@@ -50,7 +52,7 @@ export default function Setup() {
       setStep('avatar');
     }} />}>
       <View style={{ paddingTop: 10, marginBottom: 26 }}><Wordmark /></View>
-      <Small>Step 1 of 2</Small>
+      <Small>Step 1 of {steps}</Small>
       {needName ? (
         <>
           <H2 style={{ marginTop: 6 }}>What's your name?</H2>

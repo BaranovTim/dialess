@@ -285,3 +285,12 @@ test('time: start of the local month', async () => {
   // 16 Nov 2026 in Vilnius (UTC+2) → 1 Nov 00:00 local = 31 Oct 22:00 UTC
   assert.equal(startOfLocalMonthIso(new Date('2026-11-16T10:00:00Z')), '2026-10-31T22:00:00.000Z');
 });
+
+test('tidyName: capitals from a passport become a normal name; mixed case is kept', async () => {
+  const { tidyName } = await import('../src/core/identity.ts');
+  assert.equal(tidyName('JONAS'), 'Jonas');
+  assert.equal(tidyName('  ANNA-MARIA  O\'NEIL '), "Anna-Maria O'Neil");
+  assert.equal(tidyName('ŽYDRŪNAS'), 'Žydrūnas');
+  assert.equal(tidyName('McDonald'), 'McDonald');
+  assert.equal(tidyName(null), '');
+});

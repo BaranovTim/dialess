@@ -16,7 +16,7 @@ import { BalancePill } from '../ui/balance';
 
 export default function Home() {
   const s = useSession();
-  const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
+  const { api, calls, refreshCalls, profile, identity, toast, extra, t } = useApp();
   const ins = useSafeAreaInsets();
   const params = useLocalSearchParams<{ schedule?: string; fresh?: string }>();
   const scheduleMode = params.schedule === '1';
@@ -42,6 +42,8 @@ export default function Home() {
 
   if (s === 'welcome') return <Redirect href="/welcome" />;
   if (s === 'loading') return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
+  // New accounts verify an ID before their first call.
+  if (identity?.required) return <Redirect href="/id" />;
 
   const addPlace = () => {
     if (more.length >= 2) return;

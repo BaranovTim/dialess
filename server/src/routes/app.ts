@@ -30,6 +30,7 @@ import { deliverAnswer, pendingQuestion, pushHint } from '../core/live.ts';
 import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
 import { maskSensitive } from '../core/safety.ts';
 import { isLive } from '../core/status.ts';
+import { requireIdentity } from '../core/identity.ts';
 
 export async function requireUser(req: Req): Promise<AuthUser> {
   const h = String(req.headers.authorization || '');
@@ -131,6 +132,7 @@ export function registerAppRoutes(r: Router) {
   // ---------------------------------------------------------------- 03 → 04 / 05 draft the call card
   r.post('/calls/draft', async (req) => {
     const user = await requireUser(req);
+    await requireIdentity(user.id);
     limit(`draft:${user.id}`, 30, 3600_000, 'Too many call cards in the last hour. Please wait a bit.');
     const rawText = reqString(req.body.request_text, 'request_text', 1000);
     const toRaw = reqString(req.body.to, 'to (phone number)', 80);

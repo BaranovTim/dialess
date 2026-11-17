@@ -6,6 +6,8 @@ import { log } from '../log.ts';
 import { addLedger, balanceOf, ensureWelcome, isUnlimited, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
 import { createCheckout, getCheckout, sessionForPaymentIntent, stripeEnabled, verifyWebhook, type CheckoutSession } from '../providers/stripe.ts';
 import { requireUser } from './app.ts';
+import { applySession, identitySummary, startIdentity, syncIdentity } from '../core/identity.ts';
+import type { VerificationSession } from '../providers/stripe.ts';
 
 type Topup = { stripe_session_id: string; user_id: string; amount_cents: number; currency: string; status: string; created_at: string; paid_at: string | null };
 
@@ -147,6 +149,27 @@ export function registerBillingRoutes(r: Router) {
     return { json: { paid: s.payment_status === 'paid', added, billing: await summary(user) } };
   });
 
+  // ---------------------------------------------------------------- ID check (Stripe Identity)
+  r.get('/identity', async (req) => {
+    const user = await requireUser(req);
+    return { json: await identitySummary(user.id), headers: { 'cache-control': 'no-store' } };
+  });
+
+  // Starts the check. The app opens the returned url (Stripe's page: document photos + selfie).
+  r.post('/identity/start', async (req) => {
+    const user = await requireUser(req);
+    const base = config.billing.returnUrl || config.publicUrl;
+    const back = typeof req.body?.return_to === 'string' && /^(dialess|exp\+?[\w-]*):\/\//.test(req.body.return_to) ? req.body.return_to : '';
+    const s = await startIdentity(user.id, `${base}/?idcheck=done${back ? `&back=${encodeURIComponent(back)}` : ''}#/id`);
+    return { status: 201, json: s };
+  });
+
+  // Called when the user comes back from Stripe's page: reads the result right away, no webhook needed.
+  r.post('/identity/sync', async (req) => {
+    const user = await requireUser(req);
+    return { json: await syncIdentity(user.id) };
+  });
+
   r.post('/stripe/webhook', async (req) => {
     const secret = config.stripe.webhookSecret;
     if (!secret) throw new HttpError(503, 'payments_off', 'Webhook secret not set');
@@ -159,6 +182,8 @@ export function registerBillingRoutes(r: Router) {
       await creditSession(s);
     } else if (s && ev.type === 'checkout.session.expired') {
       await db.update('topups', { stripe_session_id: eq(s.id) }, { status: 'expired' });
+    } else if (ev.type?.startsWith('identity.verification_session.') && ev.data?.object) {
+      await applySession(ev.data.object as unknown as VerificationSession);
     } else if (ev.type === 'charge.refunded' && ev.data?.object) {
       await handleRefund(ev.data.object as unknown as Charge);
     } else if ((ev.type === 'charge.dispute.created' || ev.type === 'charge.dispute.closed') && ev.data?.object) {

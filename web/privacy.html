@@ -26,6 +26,7 @@
     <li><b>Account:</b> your phone number or email address, your name, your password (stored hashed by our sign-in provider), language and display settings.</li>
     <li><b>Call requests:</b> what you type or dictate, the number and business you want called, the call card (goal, limits, the details you choose to share), your answers and hints during a call.</li>
     <li><b>Call content:</b> a written transcript of each call and the result summary. Card numbers, IBANs and Lithuanian personal codes are masked before anything is saved.</li>
+    <li><b>ID check (new accounts):</b> to keep Dialess for real people and stop spam calls, new accounts verify a passport, ID card or driving licence with a selfie. Stripe Identity takes the photos, checks them and keeps them. We receive and keep only your first and last name from the document, whether the check passed, and a keyed fingerprint of the document number so one document can open only one account. We never see or store your ID photos, selfie or document number. The AI uses the verified name on your calls.</li>
     <li><b>Balance:</b> top-ups, call charges and your balance. Card details are handled by Stripe and never reach us.</li>
     <li><b>Technical:</b> server logs (time, request path, status), and, if you turn them on, a browser push subscription so we can notify you.</li>
   </ul>
@@ -38,6 +39,7 @@
     <li>To provide the service you asked for: making the call, showing it live, writing the result, charging your balance (contract, GDPR Art. 6(1)(b)).</li>
     <li>For the people we call: our and your legitimate interest in completing the call you asked for and having a written record of it (Art. 6(1)(f)).</li>
     <li>To prevent abuse and fraud, such as harassing or unwanted calls, and to keep the service secure (legitimate interest).</li>
+    <li>The ID check's selfie comparison uses biometric data, which Stripe processes only with your explicit consent, asked for on its page before the photos (Art. 9(2)(a)). You can say no; you then cannot make calls.</li>
     <li>To keep payment records as accounting law requires (legal obligation, Art. 6(1)(c)).</li>
   </ul>
 
@@ -50,13 +52,14 @@
     <tr><td>Twilio</td><td>Phone calls, sign-in codes by SMS, live speech-to-text</td></tr>
     <tr><td>ElevenLabs</td><td>The AI voice on the call (call audio storage is switched off)</td></tr>
     <tr><td>Anthropic (Claude)</td><td>Preparing the call card, translating, writing the result</td></tr>
-    <tr><td>Stripe</td><td>Payments for top-ups</td></tr>
+    <tr><td>Stripe</td><td>Payments for top-ups, and the ID check (Stripe Identity)</td></tr>
   </table></div>
 
   <h2>How long we keep it</h2>
   <ul>
     <li>Calls, transcripts and results: until you delete them or your account.</li>
     <li>Account data: until you delete your account.</li>
+    <li>ID check: your verified name and the document fingerprint until you delete your account. When you do, we also ask Stripe to delete the ID photos and data; Stripe may keep a minimal record where the law requires it.</li>
     <li>Payment and balance records: as long as accounting law requires (up to 10 years in Lithuania), even after the account is deleted. Stripe keeps its own records.</li>
     <li>Server logs: up to 30 days.</li>
   </ul>

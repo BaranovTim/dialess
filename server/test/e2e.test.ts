@@ -588,3 +588,73 @@ test('launch safeguards: welcome needs a phone, daily limit survives deleting hi
     throw err;
   }
 });
+
+test('ID check: new accounts verify an ID before calling, the name comes from the ID and is used on calls', async () => {
+  const U5 = '55555555-5555-4555-8555-555555555555';
+  const A5 = { authorization: `Bearer user-${U5}`, 'content-type': 'application/json' };
+  fakes.tables.profiles!.push({ id: U5, display_name: 'Spammy Name', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0, id_check_required: true, name_verified: false });
+  fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: U5, phone_e164: '+37061234570', status: 'verified', verified_at: new Date().toISOString() });
+  const WHSEC = 'whsec_test_id';
+  const { base, logs } = await startServer({
+    SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '', WELCOME_CREDIT_CENTS: '500',
+    STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API_BASE: fakes.url, STRIPE_WEBHOOK_SECRET: WHSEC,
+  });
+  const sendEvent = async (obj: unknown) => {
+    const body = JSON.stringify(obj);
+    const ts = Math.floor(Date.now() / 1000);
+    const sg = crypto.createHmac('sha256', WHSEC).update(`${ts}.${body}`).digest('hex');
+    return fetch(`${base}/stripe/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${ts},v1=${sg}` }, body });
+  };
+  const req = { request_text: 'Move my dentist appointment to Friday afternoon', to: '+37052123456' };
+  try {
+    let id = await api(base, 'GET', '/identity', undefined, A5);
+    assert.equal(id.json.required, true);
+    assert.equal(id.json.status, 'none');
+
+    // No call card until the ID is verified.
+    const blocked = await api(base, 'POST', '/calls/draft', req, A5);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.json.error, 'id_required');
+
+    // Start: a Stripe Identity session for a passport, ID card or licence, with a live selfie.
+    const st = await api(base, 'POST', '/identity/start', { return_to: 'dialess://id' }, A5);
+    assert.equal(st.status, 201);
+    assert.match(st.json.url, /^https:\/\/verify\.stripe\.test\//);
+    const vs = fakes.idSessions.find((x) => x.id === st.json.id)!;
+    assert.deepEqual(vs.types, ['passport', 'id_card', 'driving_license']);
+    assert.equal(vs.params['options[document][require_matching_selfie]'], 'true');
+    assert.match(vs.params.return_url, /\?idcheck=done&back=dialess%3A%2F%2Fid#\/id$/);
+    // Asking again while it waits reuses the same link.
+    assert.equal((await api(base, 'POST', '/identity/start', {}, A5)).json.id, st.json.id);
+
+    // A failed attempt shows a reason and still blocks calls.
+    vs.last_error = { code: 'selfie_face_mismatch', reason: 'x' };
+    id = await api(base, 'POST', '/identity/sync', undefined, A5);
+    assert.equal(id.json.required, true);
+    assert.match(id.json.error, /selfie did not match/);
+
+    // Verified (webhook): the name on the passport (in capitals) becomes the profile name.
+    vs.status = 'verified'; vs.last_error = null;
+    vs.verified_outputs = { first_name: 'JONAS', last_name: 'PETRAITIS-KAZLAUSKAS' };
+    assert.equal((await sendEvent({ type: 'identity.verification_session.verified', data: { object: { id: vs.id, status: 'verified', metadata: { user_id: U5 }, last_error: null, last_verification_report: null } } })).status, 200);
+    const prof = fakes.tables.profiles!.find((p) => p.id === U5)!;
+    assert.equal(prof.display_name, 'Jonas Petraitis-Kazlauskas');
+    assert.equal(prof.name_verified, true);
+    id = await api(base, 'GET', '/identity', undefined, A5);
+    assert.deepEqual([id.json.required, id.json.verified, id.json.name], [false, true, 'Jonas Petraitis-Kazlauskas']);
+    assert.equal((await api(base, 'POST', '/identity/start', {}, A5)).status, 409);
+
+    // Now calls work, and the AI introduces the user by the verified name.
+    const d = await api(base, 'POST', '/calls/draft', req, A5);
+    assert.equal(d.status, 201);
+    assert.ok(JSON.stringify(fakes.claudeRequests.at(-1)).includes('Jonas Petraitis-Kazlauskas'));
+
+    // Deleting the account asks Stripe to delete the ID data.
+    assert.equal((await api(base, 'DELETE', '/account', undefined, A5)).status, 200);
+    assert.equal(vs.redacted, true);
+    assert.ok(!fakes.tables.identity_checks!.some((r) => r.user_id === U5));
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});

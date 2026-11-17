@@ -13,6 +13,7 @@ export type Fakes = {
   deletedConversations: string[];
   claudeRequests: Row[];
   stripeSessions: Row[];
+  idSessions: Row[];
   elConversations: Row[];
   twilioTranscriptions: { sid: string; params: Record<string, string> }[];
   close: () => Promise<void>;
@@ -46,6 +47,7 @@ function matches(row: Row, q: URLSearchParams): boolean {
     const cell = row[k];
     const s = cell == null ? null : String(cell);
     if (op === 'eq' && s !== val) return false;
+    if (op === 'neq' && s === val) return false;
     if (op === 'not' && val === 'is.null' && s === null) return false;
     if (op === 'like' && !(s !== null && new RegExp('^' + val.split('*').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(s))) return false;
     if (op === 'in' && !parseIn(val).includes(s as string)) return false;
@@ -98,9 +100,9 @@ function claudeAnswer(body: any): any {
 }
 
 export async function startFakes(): Promise<Fakes> {
-  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [] };
+  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [], identity_checks: [] };
   const users: { id: string; email: string; password: string }[] = [];
-  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], elConversations: [], twilioTranscriptions: [] };
+  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], idSessions: [], elConversations: [], twilioTranscriptions: [] };
 
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -274,6 +276,23 @@ export async function startFakes(): Promise<Fakes> {
       const sess = f.stripeSessions.find((x) => x.id === cs[1]);
       if (!sess) return json(404, { error: { message: 'No such checkout.session' } });
       return json(200, { id: sess.id, url: null, status: sess.status, payment_status: sess.payment_status, amount_total: Number(sess.params['line_items[0][price_data][unit_amount]']), client_reference_id: sess.params.client_reference_id, metadata: {} });
+    }
+    // ---- Stripe Identity
+    if (u.pathname === '/v1/identity/verification_sessions' && req.method === 'POST') {
+      const p = new URLSearchParams(raw);
+      const id = 'vs_test_' + crypto.randomBytes(8).toString('hex');
+      const sess: Row = { id, params: Object.fromEntries(p), types: p.getAll('options[document][allowed_types][]'), status: 'requires_input', url: `https://verify.stripe.test/${id}`, metadata: { user_id: p.get('metadata[user_id]') }, client_reference_id: p.get('client_reference_id'), last_error: null, last_verification_report: null, verified_outputs: null };
+      f.idSessions.push(sess);
+      return json(200, sess);
+    }
+    const vs = u.pathname.match(/^\/v1\/identity\/verification_sessions\/(vs_\w+)(\/\w+)?$/);
+    if (vs) {
+      const sess = f.idSessions.find((x) => x.id === vs[1]);
+      if (!sess) return json(404, { error: { message: 'No such verification session' } });
+      if (vs[2] === '/cancel') sess.status = 'canceled';
+      if (vs[2] === '/redact') sess.redacted = true;
+      const { params, types, redacted, ...out } = sess;
+      return json(200, { ...out, url: sess.status === 'requires_input' ? sess.url : null, verified_outputs: u.searchParams.get('expand[]') === 'verified_outputs' ? sess.verified_outputs : undefined });
     }
     // ---- Claude
     if (u.pathname === '/v1/messages') {

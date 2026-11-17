@@ -302,6 +302,7 @@
     console.error(e);
     if (e && e.code === 'unauthorized') { toast(e.message); go('welcome'); return; }
     if (e && e.code === 'insufficient_balance') { loadBilling(); return lowBalanceModal(e.message); }
+    if (e && e.code === 'id_required') { if (S.identity) S.identity.required = true; return go('id'); }
     toast((e && e.message) || 'Something went wrong.');
   }
   async function busy(el, fn) {
@@ -321,6 +322,7 @@
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
     if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
+    if (p[0] === 'id') return { name: 'id' };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
     return { name: 'home' };
   }
@@ -368,6 +370,9 @@
     if (!S.profile) await loadMe();
     else if (S.route.name !== 'balance') loadBilling();
     if (S.route.name === 'setup') { layout('bare'); return renderSetup(); }
+    if (S.route.name === 'id') { layout('bare'); return renderId(); }
+    // New accounts verify an ID before anything else (settings and balance stay open).
+    if (needsId() && ['settings', 'balance'].indexOf(S.route.name) < 0) return go('id');
     layout('shell');
     renderSide();
     if (S.route.name === 'home') return renderHome();
@@ -382,8 +387,9 @@
   }
 
   async function loadMe() {
-    var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls()]);
+    var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls(), Api.identity ? Api.identity().catch(function () { return null; }) : null]);
     S.profile = got[0] || {};
+    S.identity = got[3];
     if (S.profile.app_language) window.DialessI18n && window.DialessI18n.set(S.profile.app_language);
     S.callerId = got[1];
     S.calls = got[2];
@@ -446,8 +452,8 @@
     var html;
     if (step === 'language') {
       var cur = (S.profile && S.profile.app_language) || 'en';
-      var needName = !(S.profile && S.profile.display_name);
-      html = '<div class="small" style="font-weight:700">Step 1 of 2</div>' +
+      var needName = !(S.profile && S.profile.display_name) && !needsId();
+      html = '<div class="small" style="font-weight:700">Step 1 of ' + (needsId() ? 3 : 2) + '</div>' +
         (needName ? '<div class="h2" style="margin-top:6px">What\'s your name?</div><p class="sub" style="margin:8px 0 12px">The AI says it calls on your behalf.</p>' +
           '<label class="field"><span>Your name</span><input id="setup-name" autocomplete="name" placeholder="Amara Okafor"></label><div style="height:22px"></div>' : '') +
         '<div class="h2" style="margin-top:6px">Which language do you read?</div>' +
@@ -458,7 +464,7 @@
         '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
     } else if (step === 'avatar') {
-      html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
+      html = '<div class="small" style="font-weight:700">Step 2 of ' + (needsId() ? 3 : 2) + '</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
         '<p class="sub" style="margin:8px 0 18px">It shows at the top. Click it any time to open your settings.</p>' +
         '<div id="avatar-grid">' + avatarGrid() + '</div>' +
         '<button class="btn primary big block" style="margin-top:22px" data-act="setup-done">Continue</button>';
@@ -471,6 +477,47 @@
     }
     $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + html + '</div></div>';
   }
+  // ---------------------------------------------------------------- ID check (new accounts)
+  function needsId() { return !!(S.identity && S.identity.required); }
+  function renderId() {
+    var id = S.identity || {};
+    var body;
+    if (id.verified) {
+      body = '<div class="h2" style="margin-top:6px">You\'re verified</div>' +
+        '<p class="sub" style="margin:8px 0 18px">The AI introduces you on calls as <b data-no-i18n>' + esc(id.name || '') + '</b>, the name on your ID.</p>' +
+        '<button class="btn primary big block" data-act="id-continue">Continue</button>';
+    } else if (id.status === 'processing') {
+      body = '<div class="h2" style="margin-top:6px">Checking your ID</div>' +
+        '<p class="sub" style="margin:8px 0 18px">This usually takes a minute or two. You can leave this page open.</p>' +
+        '<div class="center" style="padding:10px"><span class="pill live info">Checking</span></div>';
+      clearInterval(timers.verify);
+      timers.verify = setInterval(function () { syncId(false); }, 5000);
+    } else {
+      body = '<div class="small" style="font-weight:700">' + (id.required ? 'Last step' : 'Optional') + '</div>' +
+        '<div class="h2" style="margin-top:6px">Verify your ID</div>' +
+        '<p class="sub" style="margin:8px 0 18px">Dialess only makes calls for real people. Take a photo of your passport, ID card or driving licence, and a quick selfie. It takes about a minute.</p>' +
+        (id.error ? '<div class="notice bad" style="margin-bottom:14px">' + ico('alert') + '<div>' + esc(id.error) + '</div></div>' : '') +
+        '<button class="btn primary big block" data-act="id-start">' + ico('shield') + (id.status === 'requires_input' && !id.error ? 'Continue verifying' : id.error ? 'Try again' : 'Verify my ID') + '</button>' +
+        '<div class="notice info" style="margin-top:16px">' + ico('lock') + '<div>The AI will use the first and last name on your ID, and you can\'t change it later. Your ID photos are checked and kept by Stripe, our verification partner. Dialess only keeps your name. Deleting your account deletes them too.</div></div>' +
+        (!id.required ? '<p class="small center" style="margin-top:16px"><a class="link" href="#/settings">Not now</a></p>' : '<p class="small center" style="margin-top:16px"><a class="link" href="#/settings">Settings</a> · <a class="link" href="#" data-act="signout">Sign out</a></p>');
+    }
+    $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + body + '</div></div>';
+  }
+  async function syncId(loud) {
+    try {
+      var before = S.identity && S.identity.status;
+      S.identity = await Api.syncIdentity();
+      if (S.identity.verified) { S.profile = (await Api.getProfile()) || S.profile; clearInterval(timers.verify); }
+      if (S.route.name === 'id' && (loud || S.identity.status !== before)) renderId();
+    } catch (e) { if (loud) fail(e); }
+  }
+  // Stripe sends the user back to /?idcheck=done#/id. Read the result right away, then tidy the address.
+  async function handleIdReturn() {
+    if (!/[?&]idcheck=/.test(location.search)) return;
+    try { history.replaceState(null, '', location.pathname + (location.hash || '#/id')); } catch (e) {}
+    await syncId(true);
+  }
+
   function verifyForm() {
     return '<form data-form="verify"><label class="field"><span>Your mobile number</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(store.get('dialess-login-phone') || '') + '" required></label>' +
       '<button class="btn primary big block" style="margin-top:14px">' + ico('phone') + 'Call me with a code</button></form>';
@@ -1192,7 +1239,10 @@
     }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
       '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
-      '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
+      (p.name_verified
+        ? '<div class="grow"><b data-no-i18n>' + esc(p.display_name || '') + '</b><div class="small">' + ico('lock', 'sm') + ' Verified from your ID. The AI uses this name on calls.</div></div></div>'
+        : '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
+          (S.identity && S.identity.enabled ? '<div class="list" style="margin-top:10px"><a class="item" href="#/id">' + ico('shield') + '<div class="grow">Verify your ID<div class="small">' + (S.identity.required ? 'Needed before your first call' : 'Optional. Your calls then use the name on your ID') + '</div></div>' + ico('chev', 'sm chev') + '</a></div>' : '')) +
       '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list" id="acct-phone">' + acctPhoneHtml() + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Notifications</div><div class="list"><button class="item" data-act="notif-on">' + ico('bell') + '<div class="grow">Notify me<div class="small">When a business asks you something, and when a call is done. Even when Dialess is closed.</div></div>' +
         '<span class="small" style="font-weight:700;color:var(--text)">' + (!window.Notification ? 'Not supported here' : Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in the browser' : 'Turn on') + '</span></button></div>' +
@@ -1487,6 +1537,13 @@
       if (S.route.name === 'settings') { closeModal(); renderSettings(); renderSide(); }
     },
     'setup-done': function () { go(''); },
+    'id-continue': function () { go(''); },
+    'id-start': async function (el) {
+      await busy(el, async function () {
+        try { var r = await Api.startIdentity(); location.href = r.url; }
+        catch (e) { if (e && e.code === 'already_verified') return syncId(true); if (e && e.code === 'id_processing') { S.identity.status = 'processing'; return renderId(); } fail(e); }
+      });
+    },
     'change-avatar': function () { modal('<div class="h2">Your picture</div><p class="sub" style="margin:8px 0 18px">It shows at the top. Click it to open settings.</p>' + avatarGrid() + '<button class="btn secondary block" style="margin-top:18px" data-close>Close</button>'); },
     privacy: function () {
       modal('<div class="h2">Privacy and safety</div><div class="list" style="margin-top:16px">' +
@@ -1983,12 +2040,13 @@
     // A top-up paid from the phone app: hand the user straight back to the app, which counts the payment itself.
     var back = decodeURIComponent((/[?&]back=([^&#]+)/.exec(location.search) || [])[1] || '');
     if (back && /^(dialess|exp\+?[\w-]*):\/\//.test(back)) {
-      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Payment done</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
+      var idDone = /[?&]idcheck=/.test(location.search);
+      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">' + (idDone ? 'ID sent' : 'Payment done') + '</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
       location.href = back;
       return;
     }
     window.addEventListener('hashchange', function () { onRoute().catch(fail); });
-    return onRoute().then(function () { if (Api.getSession()) return handleTopupReturn(); });
+    return onRoute().then(function () { if (Api.getSession()) return Promise.all([handleTopupReturn(), handleIdReturn()]); });
   }).catch(function (e) {
     console.error(e);
     $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Dialess could not start</div><p class="sub" style="margin-top:8px">' + esc(e.message || '') + '</p><button class="btn primary" style="margin-top:16px" onclick="location.reload()">Reload</button></div></div>';

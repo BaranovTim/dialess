@@ -13,6 +13,7 @@ import { prettyLt, checkCallee } from './numbers.ts';
 import { failureResult, linesFromEvents, writeResult, type TranscriptLine } from './result.ts';
 import { moveTo } from './status.ts';
 import { startOfLocalDayIso, startOfLocalMonthIso } from './time.ts';
+import { redactIdentity, requireIdentity } from './identity.ts';
 
 export async function getProfile(userId: string): Promise<Profile | null> {
   return db.one<Profile>('profiles', { id: eq(userId) });
@@ -104,6 +105,7 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
     throw conflict(msg, 'not_draft');
   }
   if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
+  await requireIdentity(userId);
 
   const caller = await verifiedCallerId(userId, call.caller_id_id);
   if (!caller) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
@@ -406,5 +408,6 @@ export async function deleteHistory(userId: string): Promise<{ deleted: number }
 /** Deletes the account: history (and ElevenLabs conversations) first, then the sign-in; every other row cascades. */
 export async function deleteAccount(userId: string): Promise<void> {
   await deleteHistory(userId); // refuses while a call is live
+  await redactIdentity(userId); // Stripe deletes the ID images and data
   await deleteAuthUser(userId);
 }
