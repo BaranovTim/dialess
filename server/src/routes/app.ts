@@ -381,6 +381,27 @@ export function registerAppRoutes(r: Router) {
     return { json: { ok: true } };
   });
 
+  // ---------------------------------------------------------------- 13 failed → try again on the same call
+  // "Try again" reuses the failed call (same card, same place in history) instead of making a new one.
+  // It goes back to a draft, so nothing is dialled until the user confirms again.
+  r.post('/calls/:id/retry', async (req) => {
+    const user = await requireUser(req);
+    const call = await loadOwnCall(req.params.id!, user.id);
+    if (call.status !== 'finished' || call.outcome !== 'failed') throw conflict('Only a call that failed can be tried again.', 'not_failed');
+    const { retried_from_dialess, clarify, ...notes } = (call.agent_notes || {}) as any; // the questions were already answered
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('finished'), outcome: eq('failed') }, {
+      status: 'draft', outcome: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null,
+      twilio_call_sid: null, twilio_status: null, scheduled_for: null, speaking: 'ai', el_conversation_ids: [], agent_notes: notes,
+    });
+    if (!updated) throw conflict('This call changed meanwhile. Open it again.', 'not_failed');
+    await Promise.all([
+      db.delete('call_events', { call_id: eq(call.id) }),
+      db.delete('results', { call_id: eq(call.id) }),
+      db.delete('call_offers', { call_id: eq(call.id) }),
+    ]).catch(() => {});
+    return { json: { call: updated } };
+  });
+
   // ---------------------------------------------------------------- 12 unsure → the user checked it: all good
   r.post('/calls/:id/mark-done', async (req) => {
     const user = await requireUser(req);

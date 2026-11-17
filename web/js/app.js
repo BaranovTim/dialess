@@ -1656,7 +1656,7 @@
         await refreshList(); go('call/' + c.id);
       });
     },
-    retry: function (el) { var c = cur().call; return busy(el, function () { return draft(c.request_text, c.to_e164, c.business_name); }); },
+    retry: async function () { await Api.retry(S.view.id); refreshList(); await onRoute(); }, // same call, back to its card
     phrase: function () {
       var c = cur().call;
       modal('<div class="h2">What to say</div><p class="sub" style="margin:8px 0 16px">Call ' + esc(pretty(c.to_e164)) + ' and read this out.</p>' +

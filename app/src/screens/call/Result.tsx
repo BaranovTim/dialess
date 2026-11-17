@@ -195,7 +195,7 @@ export function ResultView({ b, reload }: ViewProps) {
     <Screen header={header}>
       <Hero tone="bad" icon="phone-off" pill={r.status_line || 'Not done · nothing changed'} title={r.headline || 'The call didn\'t work'} sub={f.detail || d.summary || 'Nothing changed.'} />
       <H3 style={{ marginBottom: 10, marginLeft: 4 }}>What now?</H3>
-      {opt('refresh', 'Try again', 'Another person may answer', async () => { const nd = await api!.draft(c.request_text, c.to_e164, c.business_name); await refreshCalls(); router.replace(('/call/' + nd.call.id) as any); })}
+      {opt('refresh', 'Try again', 'Another person may answer', async () => { await api!.retry(c.id); refreshCalls(); await reload(); })}
       {opt('msg', 'Get a phrase card to call yourself', 'What to say in Lithuanian', () => setPhrase(true))}
       {opt('copy', 'Copy their number', pretty(c.to_e164), async () => { await Clipboard.setStringAsync(c.to_e164); toast('Number copied'); })}
       {opt('phone', 'Call them yourself', pretty(c.to_e164), () => Linking.openURL('tel:' + c.to_e164))}

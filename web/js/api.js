@@ -235,6 +235,7 @@
       takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'direct' }); },
       handback: function (id) { return srv('POST', '/calls/' + id + '/handback'); },
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
+      retry: async function (id) { return (await srv('POST', '/calls/' + id + '/retry')).call; },
       markDone: async function (id) { return (await srv('POST', '/calls/' + id + '/mark-done')).call; },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
@@ -870,6 +871,13 @@
         set(cid, { speaking: 'ai' });
         ev(cid, { kind: 'takeover', speaker: 'ai', text_user_lang: 'The AI is back on the call', meta: { direction: 'handback' } });
         return later({ ok: true });
+      },
+      retry: function (cid) {
+        var c = calls[cid];
+        if (!c || c.status !== 'finished' || c.outcome !== 'failed') return Promise.reject(ApiError('Only a call that failed can be tried again.', 'not_failed', 409));
+        Object.assign(c, { status: 'draft', outcome: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null, scheduled_for: null });
+        delete results[cid]; events[cid] = []; offers[cid] = [];
+        return later(clone(c));
       },
       markDone: function (cid) {
         var c = calls[cid];

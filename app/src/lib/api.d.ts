@@ -129,6 +129,7 @@ export interface Api {
   handback(id: string): Promise<Json>;
   end(id: string): Promise<Json>;
   markDone(id: string): Promise<Call>;
+  retry(id: string): Promise<Call>;
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteAccount(): Promise<void>;
