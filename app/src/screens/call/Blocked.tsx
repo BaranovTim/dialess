@@ -6,6 +6,7 @@ import { Lang } from '../../lib/api';
 import { callLang, initials, pretty } from '../../lib/format';
 import { Btn, Bubble, Card, H1, H3, Row, Screen, Small, Sub, T, TopBar } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
+import { Glass } from '../../ui/glass';
 import type { ViewProps } from './types';
 
 export function BlockedView({ b }: ViewProps) {
@@ -67,17 +68,17 @@ export function CallingView({ b }: ViewProps) {
       <View style={{ alignItems: 'center', marginTop: 70 }}>
         <View style={{ width: 120, height: 120, alignItems: 'center', justifyContent: 'center' }}>
           <Ring delay={0} /><Ring delay={1100} />
-          <View style={{ width: 104, height: 104, borderRadius: 52, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}>
+          <Glass style={{ width: 104, height: 104, borderRadius: 52, alignItems: 'center', justifyContent: 'center' }}>
             <T w={800} size={32} color={t.text2}>{initials(c.business_name || c.to_e164)}</T>
-          </View>
+          </Glass>
         </View>
         <T w={700} size={13} color={t.muted} style={{ marginTop: 64 }}>{c.status === 'ringing' ? 'Ringing…' : 'Calling…'}</T>
         <H1 style={{ marginTop: 6, textAlign: 'center' }}>{c.business_name || pretty(c.to_e164)}</H1>
         <Sub style={{ marginTop: 6 }}>{pretty(c.to_e164)}</Sub>
-        <Row gap={6} style={{ marginTop: 14, backgroundColor: t.surface2, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}>
+        <Glass style={{ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 }}>
           <Icon name="phone" size={14} color={t.text2} />
           <Small color={t.text2}>From {ownNumber ? 'your number ' + pretty(callerId!.phone_e164) : callerText.toLowerCase()}</Small>
-        </Row>
+        </Glass>
       </View>
       <Card style={{ marginTop: 34 }}>
         <H3 style={{ marginBottom: 8 }}>My first sentence</H3>

@@ -5,8 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useApp, useCallerInfo } from '../../lib/state';
 import { callLang, langName, mmss, nativeName, pretty } from '../../lib/format';
-import { Avatar, Chip, IconBtn, InputBar, Pill, Row, Small, Spinner, T, Wave, shadow, tap } from '../../ui/kit';
+import { Avatar, Card, Chip, IconBtn, InputBar, Pill, Row, Small, Spinner, T, Wave, tap } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
+import { Backdrop, Glass } from '../../ui/glass';
 import { EventRow } from './Transcript';
 import type { ViewProps } from './types';
 
@@ -44,9 +45,10 @@ export function LiveView({ b, reload }: ViewProps) {
   const goalLine = c.goal;
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Backdrop />
       <View style={{ paddingTop: ins.top }}>
         <Row style={{ paddingLeft: 12, paddingRight: 18, paddingTop: 6, paddingBottom: 10 }}>
-          <IconBtn name="back" ghost onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          <IconBtn name="back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
           <Avatar name={c.business_name || c.to_e164} size={34} />
           <View style={{ flex: 1 }}>
             <T w={700} size={16} numberOfLines={1}>{c.business_name || pretty(c.to_e164)}</T>
@@ -54,11 +56,11 @@ export function LiveView({ b, reload }: ViewProps) {
           </View>
           {ended ? <Pill label="Ended" /> : <Pill tone="bad" label="LIVE" live />}
         </Row>
-        <Row gap={10} style={{ marginHorizontal: 16, marginBottom: 6, padding: 11, paddingHorizontal: 14, borderRadius: 16, backgroundColor: t.surface2 }}>
+        <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 6, padding: 11, paddingHorizontal: 14, borderRadius: 20 }}>
           <Icon name="spark" size={15} color={t.text2} />
           <T w={600} size={13} style={{ flex: 1 }} numberOfLines={2}>{goalLine}</T>
           <Icon name="lock" size={14} color={t.muted} />
-        </Row>
+        </Glass>
       </View>
 
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })} showsVerticalScrollIndicator={false}>
@@ -66,7 +68,7 @@ export function LiveView({ b, reload }: ViewProps) {
         {aiTalking ? <Row gap={8} style={{ marginTop: 6, marginLeft: 2 }}><Wave bars={4} height={14} color={t.muted} /><Small>Dialess is answering…</Small></Row> : null}
       </ScrollView>
 
-      <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: Math.max(ins.bottom, 12), borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.bg }}>
+      <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: Math.max(ins.bottom, 12) }}>
         {ended ? (
           <Row style={{ justifyContent: 'center', paddingVertical: 14 }}><Spinner /><T w={600}>The call has ended. Writing the result…</T></Row>
         ) : speaking ? (
@@ -81,7 +83,7 @@ export function LiveView({ b, reload }: ViewProps) {
         ) : q && sentAnswer ? (
           <Row style={{ justifyContent: 'center', paddingVertical: 14 }}><Spinner /><T w={600} style={{ flexShrink: 1 }}>Passing on your answer: “{sentAnswer}”</T></Row>
         ) : q ? (
-          <View style={{ backgroundColor: t.surface, borderRadius: 22, padding: 16, ...shadow(t), borderWidth: 1, borderColor: t.warn }}>
+          <Card ring={t.warn} ringWidth={1.5}>
             <Row>
               <Pill tone="warn" label="I need your answer" icon="help" />
               <View style={{ flex: 1 }} />
@@ -97,9 +99,9 @@ export function LiveView({ b, reload }: ViewProps) {
               <Icon name="bell" size={14} color={t.muted} />
               <Small style={{ flex: 1 }}>Busy? Tap here, or don't answer: I tell them I'll call back, and you answer later.</Small>
             </Pressable>
-          </View>
+          </Card>
         ) : (
-          <InputBar placeholder="Type or say a hint for the AI…" onSend={(text) => api!.hint(c.id, text).then(reload)} />
+          <InputBar glass placeholder="Type or say a hint for the AI…" onSend={(text) => api!.hint(c.id, text).then(reload)} />
         )}
         {!ended ? (
           <Row style={{ justifyContent: 'space-around', marginTop: 14 }}>
@@ -120,10 +122,11 @@ export function LiveView({ b, reload }: ViewProps) {
 function Ctl({ icon, label, onPress, danger, on }: { icon: string; label: string; onPress?: () => any; danger?: boolean; on?: boolean }) {
   const { t, toast } = useApp();
   return (
-    <Pressable disabled={!onPress} onPress={async () => { tap(); try { await onPress?.(); } catch (e: any) { toast(e?.message || 'Something went wrong.'); } }} style={{ alignItems: 'center', gap: 6, width: 86 }}>
-      <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: danger ? t.end : on ? t.text : t.surface, ...(danger || on ? {} : shadow(t)) }}>
+    <Pressable disabled={!onPress} onPress={async () => { tap(); try { await onPress?.(); } catch (e: any) { toast(e?.message || 'Something went wrong.'); } }}
+      style={({ pressed }) => ({ alignItems: 'center', gap: 6, width: 86, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+      <Glass interactive={!!onPress} tint={danger ? t.end : on ? t.text : undefined} style={{ width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' }}>
         {icon === 'volume' ? <Wave bars={4} height={18} color={t.bg} /> : <Icon name={icon} color={danger ? '#fff' : on ? t.bg : t.text} />}
-      </View>
+      </Glass>
       <T w={600} size={12} color={t.text2}>{label}</T>
     </Pressable>
   );

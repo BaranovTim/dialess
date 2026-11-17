@@ -128,7 +128,7 @@ export function ResultView({ b }: ViewProps) {
           const sel = pick === o.offer_id;
           return (
             <Pressable key={o.offer_id} onPress={() => setPick(o.offer_id)}>
-              <Card style={{ marginBottom: 10, borderWidth: 2, borderColor: sel ? t.text : 'transparent' }}>
+              <Card ring={sel ? t.text : null} style={{ marginBottom: 10 }}>
                 <Row>
                   <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: sel ? t.text : t.surface3, alignItems: 'center', justifyContent: 'center' }}>
                     {sel ? <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: t.text }} /> : null}
@@ -192,8 +192,8 @@ export function ResultView({ b }: ViewProps) {
       {opt('phone', 'Call them yourself', pretty(c.to_e164), () => Linking.openURL('tel:' + c.to_e164))}
       {transcript}
       <Modal visible={phrase} transparent animationType="fade" onRequestClose={() => setPhrase(false)}>
-        <Pressable onPress={() => setPhrase(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 20 }}>
-          <Card pad={20}>
+        <Pressable onPress={() => setPhrase(false)} style={{ flex: 1, backgroundColor: t.scrim, justifyContent: 'center', padding: 20 }}>
+          <Card pad={20} kind="thick">
             <H2>What to say</H2>
             <Sub style={{ marginTop: 6, marginBottom: 14 }}>Call {pretty(c.to_e164)} and read this out.</Sub>
             <T w={700} size={18}>Laba diena! {c.goal_lt || ''}</T>

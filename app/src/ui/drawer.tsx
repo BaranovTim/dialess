@@ -13,6 +13,7 @@ import type { Call } from '../lib/api';
 import { Avatar, Btn, H3, Row, Sheet, Small, StatusPill, T, Wordmark, tap } from './kit';
 import { Icon } from './icons';
 import { font } from './theme';
+import { Glass } from './glass';
 
 export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, calls, api, refreshCalls, toast } = useApp();
@@ -64,15 +65,17 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', opacity: dim }}>
+      <Animated.View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: t.scrim, opacity: dim }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} />
       </Animated.View>
-      <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width, backgroundColor: t.bg, transform: [{ translateX: x }], paddingTop: ins.top + 8, paddingBottom: ins.bottom + 8 }}>
+      {/* A floating glass panel, inset from the screen edges. */}
+      <Animated.View style={{ position: 'absolute', top: ins.top + 4, bottom: Math.max(ins.bottom, 10), left: 8, width: width - 8, transform: [{ translateX: x }] }}>
+       <Glass kind="thick" style={{ flex: 1, borderRadius: 32, paddingTop: 16, paddingBottom: 6, overflow: 'hidden' }}>
         <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
           <Pressable onPress={() => { onClose(); router.dismissTo('/'); }}><Wordmark /></Pressable>
         </View>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 20 }}>
-          <Pressable onPress={() => go('/scheduled')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: pressed ? t.surface2 : t.surface, borderWidth: 1, borderColor: t.line })}>
+          <Pressable onPress={() => go('/scheduled')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: pressed ? t.surface2 : t.surface, borderWidth: 1, borderColor: t.dark ? t.line : t.rim })}>
             <Icon name="clock" color={t.text} />
             <View style={{ flex: 1 }}>
               <T w={700}>Scheduled calls</T>
@@ -90,6 +93,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
           ) : null}
           <Small style={{ marginTop: 18, marginLeft: 10 }}>Hold a call to pin, rename, archive or delete it.</Small>
         </ScrollView>
+       </Glass>
       </Animated.View>
 
       <Sheet visible={!!menuFor} onClose={() => setMenuFor(null)} title={menuFor ? titleOf(menuFor) : ''}>
@@ -110,7 +114,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
       </Sheet>
       <Sheet visible={!!renaming} onClose={() => setRenaming(null)} title="Rename">
         <TextInput value={newTitle} onChangeText={setNewTitle} autoFocus maxLength={60} placeholderTextColor={t.muted}
-          style={{ fontFamily: font[600], fontSize: 17, color: t.text, backgroundColor: t.surface, borderRadius: 16, padding: 14 }} />
+          style={{ fontFamily: font[600], fontSize: 17, color: t.text, backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 16, padding: 14 }} />
         <Btn title="Save" style={{ marginTop: 12 }} onPress={() => { if (renaming) update(renaming.id, { title: newTitle.trim() || undefined }); setRenaming(null); }} />
       </Sheet>
     </Modal>
@@ -120,7 +124,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 function MenuRow({ icon, label, onPress, danger }: { icon: string; label: string; onPress: () => void; danger?: boolean }) {
   const { t } = useApp();
   return (
-    <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15, borderRadius: 16, backgroundColor: pressed ? t.surface2 : t.surface })}>
+    <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 15, borderRadius: 18, backgroundColor: pressed ? t.surface2 : t.surface })}>
       <Icon name={icon} color={danger ? t.bad : t.text} />
       <T w={600} color={danger ? t.bad : t.text}>{label}</T>
     </Pressable>

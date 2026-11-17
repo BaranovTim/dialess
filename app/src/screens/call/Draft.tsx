@@ -22,7 +22,7 @@ function TimeInput({ value, onChange }: { value: string; onChange: (v: string) =
   const { t } = useApp();
   return (
     <TextInput value={value} onChangeText={(v) => onChange(v.replace(/[^\d:]/g, '').slice(0, 5))} keyboardType="numbers-and-punctuation" placeholder="13:00" placeholderTextColor={t.muted}
-      style={{ fontFamily: font[600], fontSize: 18, color: t.text, backgroundColor: t.surface, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, minWidth: 90, textAlign: 'center' }} />
+      style={{ fontFamily: font[600], fontSize: 18, color: t.text, backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, minWidth: 90, textAlign: 'center' }} />
   );
 }
 
@@ -307,7 +307,7 @@ export function DraftView(props: ViewProps) {
 function EditField({ label, value, onChange, phone, multiline }: { label: string; value: string; onChange: (v: string) => void; phone?: boolean; multiline?: boolean }) {
   const { t } = useApp();
   return (
-    <View style={{ backgroundColor: t.surface, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11 }}>
+    <View style={{ backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11 }}>
       <T w={600} size={12} color={t.muted}>{label}</T>
       <TextInput value={value} onChangeText={onChange} keyboardType={phone ? 'phone-pad' : 'default'} multiline={multiline} autoFocus
         style={{ fontFamily: font[500], fontSize: 17, color: t.text, paddingVertical: 2, minHeight: multiline ? 80 : undefined }} />

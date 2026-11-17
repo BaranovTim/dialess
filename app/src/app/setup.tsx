@@ -4,7 +4,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../lib/state';
 import { LANGS } from '../lib/format';
 import { getAvatar, setAvatar } from '../lib/avatar';
-import { Btn, Field, H2, Screen, Small, Spinner, Sub, T, UserAvatar, Wordmark, shadow, tap } from '../ui/kit';
+import { Btn, Field, H2, Screen, Small, Spinner, Sub, T, UserAvatar, Wordmark, tap } from '../ui/kit';
+import { Glass } from '../ui/glass';
 import { AvatarGrid } from '../ui/avatar';
 
 // After a new account: name (if missing) + the language you read, then your picture. Your phone
@@ -64,9 +65,11 @@ export default function Setup() {
         {LANGS.map(([c, native, en]) => {
           const sel = c === lang;
           return (
-            <Pressable key={c} onPress={() => { tap(); setLang(c); }} style={{ width: '31%', padding: 12, borderRadius: 16, backgroundColor: sel ? t.text : t.surface, ...shadow(t) }}>
-              <T w={700} color={sel ? t.bg : t.text} numberOfLines={1}>{native}</T>
-              <Small color={sel ? t.surface3 : t.muted} numberOfLines={1}>{en}</Small>
+            <Pressable key={c} onPress={() => { tap(); setLang(c); }} style={({ pressed }) => ({ width: '31%', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+              <Glass interactive tint={sel ? t.text : undefined} style={{ padding: 12, borderRadius: 18 }}>
+                <T w={700} color={sel ? t.bg : t.text} numberOfLines={1}>{native}</T>
+                <Small color={t.muted} numberOfLines={1}>{en}</Small>
+              </Glass>
             </Pressable>
           );
         })}

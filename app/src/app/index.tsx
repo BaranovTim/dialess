@@ -7,7 +7,8 @@ import { useApp } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { pretty, schedText } from '../lib/format';
 import { DEMO_PLACES, VALENTINE, draftGroup } from '../lib/groups';
-import { AppHeader, Avatar, Bubble, H3, ListGroup, ListItem, MicBtn, Pill, Row, Screen, Small, Spinner, StatusPill, T, shadow, tap } from '../ui/kit';
+import { AppHeader, Avatar, Bubble, H3, ListGroup, ListItem, MicBtn, Pill, Row, Screen, Small, Spinner, StatusPill, T, tap } from '../ui/kit';
+import { Glass } from '../ui/glass';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
@@ -123,7 +124,7 @@ export default function Home() {
         </ScrollView>
 
         <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(ins.bottom, 10) }}>
-          <View style={{ backgroundColor: t.surface, borderRadius: 22, borderWidth: 1, borderColor: t.line, paddingVertical: 11, paddingHorizontal: 12, paddingLeft: 16, ...shadow(t) }}>
+          <Glass style={{ borderRadius: 28, paddingVertical: 11, paddingHorizontal: 12, paddingLeft: 16 }}>
             <TextInput value={text} onChangeText={setText} multiline placeholder="Request the call" placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 38, maxHeight: 130, paddingVertical: 4 }} />
             <View style={{ gap: 6, marginTop: 6 }}>
@@ -150,7 +151,7 @@ export default function Home() {
                 {busy ? <Spinner color={t.bg} /> : <Icon name="send" color={t.bg} width={2.2} />}
               </Pressable>
             </Row>
-          </View>
+          </Glass>
         </View>
       </Screen>
       <HistoryDrawer open={menu} onClose={() => setMenu(false)} />

@@ -4,7 +4,7 @@
   "description": "Type what you need. An AI makes the call.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F5F5F5",
+  "background_color": "#ECEEF2",
   "theme_color": "#0A0A0A",
   "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

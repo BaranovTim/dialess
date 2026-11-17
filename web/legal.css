@@ -1,8 +1,16 @@
-/* Privacy policy and terms pages. Monochrome, light and dark. */
-:root { --bg: #F5F5F5; --fg: #0A0A0A; --muted: #5C5C5C; --line: #DCDCDC; --card: #FFFFFF; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0A0A0A; --fg: #F5F5F5; --muted: #A8A8A8; --line: #2A2A2A; --card: #141414; color-scheme: dark; } }
+/* Privacy policy and terms pages. Liquid Glass like the app, light and dark. */
+:root { --bg: #ECEEF2; --fg: #0A0A0A; --muted: #5C5C5C; --line: rgba(0,0,0,.08); --card: rgba(255,255,255,.6);
+  --rim: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(255,255,255,.55); --drop: 0 10px 30px rgba(16,24,40,.08);
+  --blob-1: rgba(140,188,255,.8); --blob-2: rgba(204,186,250,.72); --blob-3: rgba(255,255,255,.95); color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root { --bg: #07080A; --fg: #F5F5F7; --muted: #A8A8AE; --line: rgba(255,255,255,.09); --card: rgba(44,44,50,.5);
+  --rim: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.08); --drop: 0 12px 32px rgba(0,0,0,.35);
+  --blob-1: rgba(40,85,150,.5); --blob-2: rgba(85,55,140,.42); --blob-3: rgba(70,72,84,.4); color-scheme: dark; } }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+html { background: var(--bg); }
+body { margin: 0; background: transparent; color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body::before { content: ''; position: fixed; inset: -18vmax; z-index: -1; pointer-events: none;
+  background: radial-gradient(42vmax 42vmax at 20% 20%, var(--blob-1), transparent 70%), radial-gradient(38vmax 38vmax at 82% 40%, var(--blob-2), transparent 70%),
+    radial-gradient(48vmax 48vmax at 40% 88%, var(--blob-3), transparent 70%); }
 main { max-width: 760px; margin: 0 auto; padding: 40px 16px 80px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 32px; }
 .top a { color: var(--fg); text-decoration: none; font-weight: 700; font-size: 18px; }
@@ -13,7 +21,8 @@ h2 { font-size: 20px; margin: 34px 0 8px; }
 p, li { color: var(--fg); }
 ul { padding-left: 22px; }
 a { color: inherit; }
-.box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin: 18px 0; }
+.box { background: var(--card); border-radius: 22px; padding: 16px 18px; margin: 18px 0; box-shadow: var(--rim), var(--drop);
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; }

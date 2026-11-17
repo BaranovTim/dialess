@@ -93,14 +93,14 @@ export default function GroupScreen() {
   return (
     <Screen header={header}>
       {head ? (
-        <View style={{ backgroundColor: t.surface, borderRadius: 22, padding: 16, borderWidth: 1, borderColor: t.warn, marginBottom: 14 }}>
+        <Card ring={t.warn} ringWidth={1.5} style={{ marginBottom: 14 }}>
           <Row><Pill tone="warn" icon="help" label={'Question 1 of ' + qs.length} /><Small style={{ flex: 1 }}>from <T size={13} w={700}>{head.call.business_name}</T></Small></Row>
           <T w={700} size={18} style={{ marginTop: 10 }}>{head.q!.text_user_lang}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 12 }}>
             {(head.q!.meta.options || []).map((o: string) => <Chip key={o} soft label={o} onPress={() => answer(head.call.id, o)} />)}
           </View>
           <InputBar key={head.q!.id} placeholder="Or type or say your answer…" onSend={(x) => answer(head.call.id, x)} />
-        </View>
+        </Card>
       ) : null}
 
       {phase === 'result' ? (
@@ -145,7 +145,7 @@ export default function GroupScreen() {
         const sub = b.result ? b.result.headline : waiting ? 'Waiting for your answer' : phaseOf(c) === 'calling' ? (c.status === 'ringing' ? 'Ringing…' : 'Calling…') : 'On the call';
         return (
           <Pressable key={c.id} onPress={() => router.push(('/call/' + c.id) as any)}>
-            <Card style={{ marginBottom: 10, borderWidth: waiting ? 1 : 0, borderColor: t.warn }}>
+            <Card ring={waiting ? t.warn : null} ringWidth={1.5} style={{ marginBottom: 10 }}>
               <Row>
                 <Avatar name={c.business_name || c.to_e164} size={34} />
                 <View style={{ flex: 1 }}><T w={700}>{c.business_name || pretty(c.to_e164)}</T><Small numberOfLines={1}>{sub}</Small></View>

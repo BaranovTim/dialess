@@ -10,6 +10,7 @@ import { router, usePathname } from 'expo-router';
 import { useApp, useTheme } from '../lib/state';
 import { font, type Weight } from './theme';
 import { Icon, Mark } from './icons';
+import { Backdrop, Glass, NATIVE_GLASS } from './glass';
 import { initials, STATUS, statusKey, type Tone } from '../lib/format';
 import { getAvatar } from '../lib/avatar';
 import type { Call } from '../lib/api';
@@ -30,8 +31,10 @@ export function H3(p: TextProps) {
 export function Small(p: TextProps & { color?: string }) { const t = useTheme(); return <T size={13} color={p.color || t.muted} {...p} />; }
 export function Sub(p: TextProps) { const t = useTheme(); return <T size={15} color={t.text2} {...p} />; }
 
-export function shadow(t: { shadow: string; dark: boolean }): ViewStyle {
-  return { shadowColor: '#000', shadowOpacity: t.dark ? 0.4 : 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 };
+// Liquid Glass surfaces carry their own depth, so the old drop shadow is gone. Kept as a no-op for
+// screens that still spread it into a style (a shadow on a translucent view would also shadow the text).
+export function shadow(_t?: unknown): ViewStyle {
+  return {};
 }
 
 export function Screen({ children, scroll = true, footer, header, pad = 20, tabs, refKey }: {
@@ -41,6 +44,7 @@ export function Screen({ children, scroll = true, footer, header, pad = 20, tabs
   const ins = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: ins.top }}>
+      <Backdrop />
       {header}
       {scroll ? (
         <ScrollView ref={refKey} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: pad, paddingTop: 6, paddingBottom: 28 }} showsVerticalScrollIndicator={false}>
@@ -63,13 +67,14 @@ export function TopBar({ title, left = 'back', right, onLeft }: { title?: string
   );
 }
 
-export function IconBtn({ name, onPress, ghost, size = 40, color }: { name: string; onPress?: () => void; ghost?: boolean; size?: number; color?: string }) {
+export function IconBtn({ name, onPress, ghost, size = 40, color, label }: { name: string; onPress?: () => void; ghost?: boolean; size?: number; color?: string; label?: string }) {
   const t = useTheme();
+  const box: ViewStyle = { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center' };
   return (
-    <Pressable onPress={() => { tap(); onPress?.(); }} hitSlop={6}
-      style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 },
-        ghost ? null : { backgroundColor: t.surface, ...shadow(t) }]}>
-      <Icon name={name} color={color || t.text} />
+    <Pressable onPress={() => { tap(); onPress?.(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => ({ opacity: ghost && pressed ? 0.6 : 1, transform: [{ scale: pressed && !ghost ? 0.92 : 1 }] })}>
+      {ghost ? <View style={box}><Icon name={name} color={color || t.text} /></View>
+        : <Glass interactive style={box}><Icon name={name} color={color || t.text} /></Glass>}
     </Pressable>
   );
 }
@@ -80,16 +85,19 @@ export function TabBar() {
   const path = usePathname();
   const tabs: [string, string, string][] = [['/', 'phone', 'Call'], ['/history', 'history', 'History'], ['/settings', 'settings', 'Settings']];
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingTop: 8, paddingBottom: Math.max(ins.bottom, 10), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, backgroundColor: t.surface }}>
-      {tabs.map(([href, icon, label]) => {
-        const on = path === href;
-        return (
-          <Pressable key={href} onPress={() => { if (!on) { tap(); router.replace(href as any); } }} style={{ alignItems: 'center', width: 80, gap: 3 }}>
-            <Icon name={icon} color={on ? t.text : t.muted} />
-            <T w={600} size={11} color={on ? t.text : t.muted}>{label}</T>
-          </Pressable>
-        );
-      })}
+    <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: Math.max(ins.bottom, 10) }}>
+      <Glass style={{ flexDirection: 'row', justifyContent: 'space-around', padding: 5, borderRadius: 999 }}>
+        {tabs.map(([href, icon, label]) => {
+          const on = path === href;
+          return (
+            <Pressable key={href} onPress={() => { if (!on) { tap(); router.replace(href as any); } }}
+              style={{ alignItems: 'center', flex: 1, gap: 2, paddingVertical: 7, borderRadius: 999, backgroundColor: on ? t.surface2 : 'transparent' }}>
+              <Icon name={icon} color={on ? t.text : t.muted} />
+              <T w={600} size={11} color={on ? t.text : t.muted}>{label}</T>
+            </Pressable>
+          );
+        })}
+      </Glass>
     </View>
   );
 }
@@ -101,9 +109,22 @@ export function Btn({ title, icon, onPress, kind = 'primary', small, disabled, s
   const t = useTheme();
   const { toast } = useApp();
   const [busy, setBusy] = useState(false);
-  const bg = kind === 'primary' ? t.text : kind === 'danger' ? t.end : kind === 'ghost' ? 'transparent' : t.surface;
-  const fg = kind === 'primary' ? t.bg : kind === 'danger' ? '#fff' : t.text;
+  // Primary and danger are tinted ("prominent") glass; secondary is plain glass; ghost has no surface.
+  // Native glass renders wrongly under opacity < 1, so a disabled glass button drops its tint and
+  // greys its label instead of fading.
+  const off = !!disabled && kind !== 'ghost';
+  const tint = off ? undefined : kind === 'primary' ? t.text : kind === 'danger' ? t.end : undefined;
+  const fg = off ? t.muted : kind === 'primary' ? t.bg : kind === 'danger' ? '#fff' : t.text;
   const working = busy || busyProp;
+  const box: ViewStyle = {
+    height: small ? 40 : 54, borderRadius: 999, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: small ? 16 : 20,
+  };
+  const content = (
+    <>
+      {working ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={small ? 16 : 20} color={fg} /> : null}
+      <T w={700} size={small ? 14 : 16} color={fg}>{title}</T>
+    </>
+  );
   return (
     <Pressable disabled={disabled || working}
       onPress={async () => {
@@ -113,18 +134,24 @@ export function Btn({ title, icon, onPress, kind = 'primary', small, disabled, s
         try { await onPress(); } catch (e: any) { toast(e?.message || 'Something went wrong.'); } finally { setBusy(false); }
       }}
       style={({ pressed }) => [{
-        height: small ? 40 : 54, borderRadius: 999, backgroundColor: bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-        paddingHorizontal: small ? 16 : 20, opacity: disabled ? 0.4 : pressed ? 0.75 : 1, alignSelf: small ? 'flex-start' : 'stretch',
-      }, kind === 'secondary' ? shadow(t) : null, style]}>
-      {working ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={small ? 16 : 20} color={fg} /> : null}
-      <T w={700} size={small ? 14 : 16} color={fg}>{title}</T>
+        opacity: kind === 'ghost' && (disabled || pressed) ? (disabled ? 0.4 : 0.6) : 1, alignSelf: small ? 'flex-start' : 'stretch',
+        transform: [{ scale: pressed && kind !== 'ghost' ? 0.97 : 1 }],
+      }, style]}>
+      {kind === 'ghost' ? <View style={box}>{content}</View> : <Glass key={off ? 'off' : 'on'} interactive tint={tint} style={box}>{content}</Glass>}
     </Pressable>
   );
 }
 
-export function Card({ children, style, pad = 16 }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; pad?: number }) {
-  const t = useTheme();
-  return <View style={[{ backgroundColor: t.surface, borderRadius: 22, padding: pad, ...shadow(t) }, style]}>{children}</View>;
+// A glass card. `ring` draws a coloured outline on top (selected option, waiting for your answer).
+export function Card({ children, style, pad = 16, ring, ringWidth = 2, kind }: {
+  children: React.ReactNode; style?: StyleProp<ViewStyle>; pad?: number; ring?: string | null; ringWidth?: number; kind?: 'regular' | 'thick';
+}) {
+  return (
+    <Glass kind={kind} style={[{ borderRadius: 26, padding: pad }, style]}>
+      {children}
+      {ring ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 26, borderWidth: ringWidth, borderColor: ring }} /> : null}
+    </Glass>
+  );
 }
 
 export function toneColors(t: ReturnType<typeof useTheme>, tone: Tone) {
@@ -177,14 +204,18 @@ export function AiAvatar({ size = 32 }: { size?: number }) {
 
 export function Chip({ label, onPress, selected, icon, soft }: { label: string; onPress?: () => void; selected?: boolean; icon?: string; soft?: boolean }) {
   const t = useTheme();
-  return (
-    <Pressable onPress={() => { tap(); onPress?.(); }}
-      style={({ pressed }) => [{
-        flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999,
-        backgroundColor: selected ? t.text : soft ? t.surface2 : t.surface, borderWidth: soft || selected ? 0 : 1, borderColor: t.line, opacity: pressed ? 0.7 : 1,
-      }]}>
+  const box: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999 };
+  const inner = (
+    <>
       {icon ? <Icon name={icon} size={15} color={selected ? t.bg : t.text} /> : null}
       <T w={600} size={14} color={selected ? t.bg : t.text}>{label}</T>
+    </>
+  );
+  return (
+    <Pressable onPress={() => { tap(); onPress?.(); }} style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.95 : 1 }], opacity: pressed && soft && !selected ? 0.7 : 1 })}>
+      {selected ? <Glass interactive tint={t.text} style={box}>{inner}</Glass>
+        : soft ? <View style={[box, { backgroundColor: t.surface2 }]}>{inner}</View>
+        : <Glass interactive style={box}>{inner}</Glass>}
     </Pressable>
   );
 }
@@ -209,9 +240,9 @@ export function ListGroup({ children, style }: { children: React.ReactNode; styl
   const t = useTheme();
   const items = React.Children.toArray(children).filter(Boolean);
   return (
-    <View style={[{ backgroundColor: t.surface, borderRadius: 22, overflow: 'hidden', ...shadow(t) }, style]}>
-      {items.map((c, i) => <View key={i} style={i ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line } : null}>{c}</View>)}
-    </View>
+    <Glass style={[{ borderRadius: 26, overflow: 'hidden' }, style]}>
+      {items.map((c, i) => <View key={i} style={i ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, marginLeft: 16 } : null}>{c}</View>)}
+    </Glass>
   );
 }
 export function ListItem({ icon, title, sub, right, onPress, danger, left }: { icon?: string; title: string; sub?: string; right?: React.ReactNode; onPress?: () => void; danger?: boolean; left?: React.ReactNode }) {
@@ -226,14 +257,14 @@ export function ListItem({ icon, title, sub, right, onPress, danger, left }: { i
       {right}
     </Row>
   );
-  return onPress ? <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>{body}</Pressable> : body;
+  return onPress ? <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => ({ backgroundColor: pressed ? t.surface2 : 'transparent' })}>{body}</Pressable> : body;
 }
 
 export function Switch({ on }: { on: boolean }) {
   const t = useTheme();
   return (
     <View style={{ width: 50, height: 30, borderRadius: 15, backgroundColor: on ? t.ok : t.surface3, padding: 3, alignItems: on ? 'flex-end' : 'flex-start' }}>
-      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff' }} />
+      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.08)' }} />
     </View>
   );
 }
@@ -246,7 +277,8 @@ export function Seg<V extends string>({ value, options, onChange }: { value: V; 
         const on = v === value;
         return (
           <Pressable key={v} onPress={() => { tap(); onChange(v); }}
-            style={[{ flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }, on ? { backgroundColor: t.surface, ...shadow(t) } : null]}>
+            style={[{ flex: 1, height: 36, borderRadius: 999, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
+              on ? { backgroundColor: t.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: t.line } : null]}>
             {icon ? <Icon name={icon} size={15} color={on ? t.text : t.text2} /> : null}
             <T w={600} size={14} color={on ? t.text : t.text2}>{label}</T>
           </Pressable>
@@ -259,7 +291,7 @@ export function Seg<V extends string>({ value, options, onChange }: { value: V; 
 export function Field({ label, style, ...p }: TextInputProps & { label: string }) {
   const t = useTheme();
   return (
-    <View style={[{ backgroundColor: t.surface, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, ...shadow(t) }, style as any]}>
+    <View style={[{ backgroundColor: t.field, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11, borderWidth: 1, borderColor: t.dark ? t.line : t.rim }, style as any]}>
       <T w={600} size={12} color={t.muted}>{label}</T>
       <TextInput placeholderTextColor={t.muted} {...p} style={{ fontFamily: font[500], fontSize: 17, color: t.text, paddingVertical: 2 }} />
     </View>
@@ -267,7 +299,8 @@ export function Field({ label, style, ...p }: TextInputProps & { label: string }
 }
 
 // A one-line input with a mic and a send button (hints, answers, ready answers).
-export function InputBar({ placeholder, onSend, autoFocus, icon = 'send', clearOnSend = true }: { placeholder: string; onSend: (text: string) => any; autoFocus?: boolean; icon?: string; clearOnSend?: boolean }) {
+// Inside a card it is an inset field; `glass` makes it a floating glass capsule of its own.
+export function InputBar({ placeholder, onSend, autoFocus, icon = 'send', clearOnSend = true, glass }: { placeholder: string; onSend: (text: string) => any; autoFocus?: boolean; icon?: string; clearOnSend?: boolean; glass?: boolean }) {
   const t = useTheme();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
@@ -279,16 +312,19 @@ export function InputBar({ placeholder, onSend, autoFocus, icon = 'send', clearO
     setBusy(true);
     try { await onSend(text); if (clearOnSend) setV(''); } catch (e: any) { toast(e?.message || 'Something went wrong.'); } finally { setBusy(false); }
   };
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: t.surface, borderRadius: 999, paddingLeft: 16, paddingRight: 5, height: 48, borderWidth: 1, borderColor: t.line }}>
+  const row: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingLeft: 16, paddingRight: 5, height: glass ? 52 : 48 };
+  const inner = (
+    <>
       <TextInput value={v} onChangeText={setV} placeholder={placeholder} placeholderTextColor={t.muted} autoFocus={autoFocus} returnKeyType="send" onSubmitEditing={send}
         style={{ flex: 1, fontFamily: font[500], fontSize: 15, color: t.text }} />
       <MicBtn value={v} onText={setV} size={36} />
       <Pressable onPress={send} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: t.text, alignItems: 'center', justifyContent: 'center', opacity: v.trim() ? 1 : 0.35 }}>
         {busy ? <ActivityIndicator color={t.bg} size="small" /> : <Icon name={icon} size={17} color={t.bg} width={2.2} />}
       </Pressable>
-    </View>
+    </>
   );
+  if (glass) return <Glass style={row}>{inner}</Glass>;
+  return <View style={[row, { backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim }]}>{inner}</View>;
 }
 
 export function MicBtn({ value, onText, size = 40 }: { value: string; onText: (s: string) => void; size?: number }) {
@@ -319,16 +355,16 @@ export function Toast() {
   if (!toastMsg) return null;
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 20, right: 20, top: ins.top + 8, alignItems: 'center' }}>
-      <View style={{ backgroundColor: t.text, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 16, ...shadow(t) }}>
-        <T w={600} size={14} color={t.bg} style={{ textAlign: 'center' }}>{toastMsg}</T>
-      </View>
+      <Glass kind="thick" style={{ paddingHorizontal: 18, paddingVertical: 12, borderRadius: 22 }}>
+        <T w={600} size={14} style={{ textAlign: 'center' }}>{toastMsg}</T>
+      </Glass>
     </View>
   );
 }
 
 export function Spinner({ color }: { color?: string }) { const t = useTheme(); return <ActivityIndicator color={color || t.text} />; }
 
-// The breathing Dialess orb on the home screen.
+// The breathing Dialess orb: a dark glass sphere with the mark inside.
 export function Orb({ size = 96, pulse = true }: { size?: number; pulse?: boolean }) {
   const t = useTheme();
   const s = useRef(new Animated.Value(1)).current;
@@ -341,8 +377,12 @@ export function Orb({ size = 96, pulse = true }: { size?: number; pulse?: boolea
     loop.start(); return () => loop.stop();
   }, [s, pulse]);
   return (
-    <Animated.View style={{ transform: [{ scale: s }], width: size, height: size, borderRadius: size / 2, backgroundColor: t.text, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
-      <Mark size={size * 0.56} color={t.bg} />
+    <Animated.View style={{ transform: [{ scale: s }], width: size, height: size }}>
+      <Glass tint={t.text} style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+        {/* The fallback has no real refraction, so it gets a soft specular highlight instead. */}
+        {NATIVE_GLASS ? null : <View pointerEvents="none" style={{ position: 'absolute', top: size * 0.06, left: size * 0.2, width: size * 0.6, height: size * 0.32, borderRadius: size, backgroundColor: 'rgba(255,255,255,0.16)' }} />}
+        <Mark size={size * 0.56} color={t.bg} />
+      </Glass>
     </Animated.View>
   );
 }
@@ -374,19 +414,19 @@ export function Wordmark() {
 export const Bold = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: font[700] }}>{children}</Text>;
 export type { TextStyle };
 
-// A bottom sheet for small edits.
+// A floating glass sheet for small edits.
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
   const t = useTheme();
   const ins = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
-        <Pressable onPress={onClose} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.35)' }} />
-        <View style={{ backgroundColor: t.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: Math.max(ins.bottom, 16) + 6, maxHeight: '88%' }}>
-          <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.surface3, marginBottom: 14 }} />
+        <Pressable onPress={onClose} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: t.scrim }} />
+        <Glass kind="thick" style={{ marginHorizontal: 8, marginBottom: Math.max(ins.bottom - 6, 8), borderRadius: 34, padding: 20, paddingTop: 10, maxHeight: '88%' }}>
+          <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.surface3, marginBottom: 12 }} />
           <Row style={{ marginBottom: 14 }}><H2 style={{ flex: 1 }}>{title}</H2><IconBtn name="x" onPress={onClose} size={34} /></Row>
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>
-        </View>
+        </Glass>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -402,7 +442,7 @@ export function Bubble({ who, text, orig, mine, ai, name, hint, time }: { who: s
       <View style={{ flexShrink: 1, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         <Small style={{ marginBottom: 3, marginHorizontal: 4 }}>{who}{time ? '  ' + time : ''}</Small>
         <View style={[{ backgroundColor: bg, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }, mine ? { borderBottomRightRadius: 6 } : { borderBottomLeftRadius: 6 },
-          ai ? { borderWidth: 1, borderColor: t.line } : null, hint ? { opacity: 0.85 } : null]}>
+          ai ? { borderWidth: 1, borderColor: t.dark ? t.line : t.rim } : null, hint ? { opacity: 0.85 } : null]}>
           <T w={500} color={ink}>{text}</T>
           {orig ? <T size={12.5} color={mine ? '#3a4a5a' : t.muted} style={{ fontStyle: 'italic', marginTop: 4 }}>{orig}</T> : null}
         </View>
@@ -444,9 +484,9 @@ export function AppHeader({ right, onMenu }: { right?: React.ReactNode; onMenu?:
     <Row style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 6, alignItems: 'flex-start' }}>
       <View style={{ flex: 1, gap: 18 }}>
         <Pressable onPress={() => { if (path !== '/') { tap(); router.dismissTo('/'); } }} hitSlop={8}><Wordmark /></Pressable>
-        <Pressable onPress={() => { tap(); onMenu ? onMenu() : router.push('/history'); }} hitSlop={10} style={{ alignSelf: 'flex-start', paddingVertical: 2 }} accessibilityLabel="Scheduled calls and history">
-          <Icon name="menu" size={24} color={t.text} />
-        </Pressable>
+        <View style={{ alignSelf: 'flex-start' }}>
+          <IconBtn name="menu" size={42} label="Scheduled calls and history" onPress={() => (onMenu ? onMenu() : router.push('/history'))} />
+        </View>
       </View>
       {right}
       <Pressable onPress={() => { tap(); router.push('/settings'); }} hitSlop={8} style={{ marginLeft: 10 }}><UserAvatar /></Pressable>

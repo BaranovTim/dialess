@@ -8,7 +8,8 @@ import { useApp } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { whenText } from '../lib/format';
 import type { Billing } from '../lib/api';
-import { Btn, Card, H3, ListGroup, ListItem, Notice, Row, Screen, Small, Spinner, T, TopBar, shadow, tap, Bold } from '../ui/kit';
+import { Btn, Card, H3, ListGroup, ListItem, Notice, Row, Screen, Small, Spinner, T, TopBar, tap, Bold } from '../ui/kit';
+import { Glass } from '../ui/glass';
 import { money } from '../ui/balance';
 
 const KIND_ICON: Record<string, string> = { welcome: 'check', topup: 'plus', call: 'phone', refund: 'back', adjust: 'euro' };
@@ -69,16 +70,17 @@ export default function Balance() {
             <>
               <Row gap={10}>
                 {b.packs_cents.map((c, i) => (
-                  <Pressable key={c} onPress={() => topup(c)} disabled={!!paying}
-                    style={({ pressed }) => [{ flex: 1, alignItems: 'center', paddingVertical: 16, borderRadius: 18, backgroundColor: t.surface, opacity: pressed ? 0.7 : 1, ...shadow(t) },
-                      i === 1 ? { borderWidth: 2, borderColor: t.text } : null]}>
-                    {paying === c ? <Spinner /> : <T w={800} size={20}>{money(c)}</T>}
-                    <Small>about {Math.floor(c / b.price_per_minute_cents)} min</Small>
+                  <Pressable key={c} onPress={() => topup(c)} disabled={!!paying} style={({ pressed }) => ({ flex: 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+                    <Glass interactive style={{ alignItems: 'center', paddingVertical: 16, borderRadius: 22 }}>
+                      {paying === c ? <Spinner /> : <T w={800} size={20}>{money(c)}</T>}
+                      <Small>about {Math.floor(c / b.price_per_minute_cents)} min</Small>
+                      {i === 1 ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 22, borderWidth: 2, borderColor: t.text }} /> : null}
+                    </Glass>
                   </Pressable>
                 ))}
               </Row>
               <Row gap={10} style={{ marginTop: 12 }}>
-                <Row gap={4} style={{ flex: 1, backgroundColor: t.surface, borderRadius: 999, paddingHorizontal: 16, height: 46, ...shadow(t) }}>
+                <Row gap={4} style={{ flex: 1, backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 999, paddingHorizontal: 16, height: 46 }}>
                   <T w={700}>$</T>
                   <TextInput value={custom} onChangeText={(v) => setCustom(v.replace(/[^\d.,]/g, ''))} keyboardType="decimal-pad" placeholder={'Other amount, from $' + ((b.min_topup_cents || 500) / 100)}
                     placeholderTextColor={t.muted} style={{ flex: 1, fontFamily: font[600], fontSize: 16, color: t.text }} />

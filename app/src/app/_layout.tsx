@@ -6,10 +6,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts, Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold } from '@expo-google-fonts/figtree';
 import { AppProvider, useApp } from '../lib/state';
 import { Orb, Toast } from '../ui/kit';
+import { Backdrop } from '../ui/glass';
 
 function Shell() {
   const { ready, t } = useApp();
-  if (!ready) return <View style={{ flex: 1, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}><Orb /></View>;
+  if (!ready) return <View style={{ flex: 1, backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center' }}><Backdrop /><Orb /></View>;
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <StatusBar style={t.dark ? 'light' : 'dark'} />
@@ -25,7 +26,7 @@ function Shell() {
 
 export default function RootLayout() {
   const [loaded] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold });
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: '#F5F5F5' }} />;
+  if (!loaded) return <View style={{ flex: 1, backgroundColor: '#ECEEF2' }} />;
   return (
     <SafeAreaProvider>
       <AppProvider>
