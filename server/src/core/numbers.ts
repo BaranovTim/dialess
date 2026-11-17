@@ -55,6 +55,10 @@ export function checkCallee(
       return { ok: false, code: 'premium_number', reason: 'Premium-rate and service numbers are not called.' };
     }
   }
+  // Moldovan premium-rate lines (90x)
+  if (/^\+37390/.test(e164)) {
+    return { ok: false, code: 'premium_number', reason: 'Premium-rate and service numbers are not called.' };
+  }
   // North American premium-rate lines (900, 976)
   if (/^\+1(900|976)/.test(e164)) {
     return { ok: false, code: 'premium_number', reason: 'Premium-rate and service numbers are not called.' };
@@ -86,7 +90,7 @@ const TZ_BY_PREFIX: [string, string][] = [
   ['+31', 'Europe/Amsterdam'], ['+32', 'Europe/Brussels'], ['+41', 'Europe/Zurich'], ['+43', 'Europe/Vienna'], ['+45', 'Europe/Copenhagen'],
   ['+46', 'Europe/Stockholm'], ['+47', 'Europe/Oslo'], ['+358', 'Europe/Helsinki'], ['+351', 'Europe/Lisbon'], ['+30', 'Europe/Athens'],
   ['+420', 'Europe/Prague'], ['+421', 'Europe/Bratislava'], ['+36', 'Europe/Budapest'], ['+40', 'Europe/Bucharest'], ['+359', 'Europe/Sofia'],
-  ['+380', 'Europe/Kyiv'], ['+375', 'Europe/Minsk'], ['+7', 'Europe/Moscow'], ['+90', 'Europe/Istanbul'], ['+972', 'Asia/Jerusalem'],
+  ['+380', 'Europe/Kyiv'], ['+375', 'Europe/Minsk'], ['+373', 'Europe/Chisinau'], ['+7', 'Europe/Moscow'], ['+90', 'Europe/Istanbul'], ['+972', 'Asia/Jerusalem'],
   ['+971', 'Asia/Dubai'], ['+91', 'Asia/Kolkata'], ['+86', 'Asia/Shanghai'], ['+81', 'Asia/Tokyo'], ['+82', 'Asia/Seoul'],
   ['+84', 'Asia/Ho_Chi_Minh'], ['+61', 'Australia/Sydney'], ['+64', 'Pacific/Auckland'], ['+1', 'America/New_York'], ['+52', 'America/Mexico_City'],
   ['+55', 'America/Sao_Paulo'], ['+54', 'America/Argentina/Buenos_Aires'],

@@ -38,6 +38,15 @@ test('phone numbers normalize to E.164', () => {
   assert.equal(prettyLt('+37052123456'), '+370 5 212 3456');
 });
 
+test('Moldovan numbers (+373) can be called when the country code is allowed', () => {
+  const md = { allowedCountryCodes: ['+370', '+373'], allowlist: [] as string[] };
+  assert.equal(toE164('+373 69 123 456'), '+37369123456');
+  assert.equal(toE164('373 22 123 456'), '+37322123456');
+  assert.deepEqual(checkCallee('+373 69 123 456', md), { ok: true, e164: '+37369123456' });
+  assert.equal((checkCallee('+373 69 123 456', opts) as any).code, 'country_not_allowed');
+  assert.equal((checkCallee('+373 900 12345', md) as any).code, 'premium_number');
+});
+
 test('emergency, short, foreign and premium numbers are refused', () => {
   for (const n of ['112', '101', '102', '103', '+370 112']) {
     const r = checkCallee(n, opts);
