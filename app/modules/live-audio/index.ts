@@ -10,6 +10,9 @@ export interface LiveAudioNative {
   setRinging(on: boolean): void;
   /** track 0 = the business, 1 = Dialess (the AI). payload = base64 8 kHz mu-law, as Twilio sends it. */
   push(track: number, payload: string): void;
+  /** Reads a translated line aloud; who = 'ai' or 'business' (two voices). Missing on builds before 17 Nov evening. */
+  speak?(text: string, lang: string, who: string): void;
+  stopSpeaking?(): void;
 }
 
 export const LiveAudio = requireOptionalNativeModule<LiveAudioNative>('LiveAudio');

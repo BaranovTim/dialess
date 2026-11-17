@@ -1,10 +1,15 @@
 // Live call audio on the website: the ringing tone while the phone rings, then both sides of the call
 // (the business and Dialess) as they speak. The server passes on Twilio's 8 kHz mu-law frames; nothing is recorded.
-// app.js calls DialessListen.update(call, api) on every poll of an open call, and update(null) when it closes.
+// app.js calls DialessListen.update(call, api, events) on every poll of an open call, and update(null) when it closes.
+//
+// MODE 'translate' (default): instead of the raw call audio (two languages talking over each other), each new line
+// of the transcript is read aloud in the user's language, the business and Dialess in two different voices.
+// MODE 'raw': the original audio of both sides.
 (function () {
   'use strict';
 
   var MUTE_KEY = 'dialess-listen-muted';
+  var MODE = 'translate';
   var ULAW = new Float32Array(256);
   (function () {
     for (var i = 0; i < 256; i++) {
@@ -39,6 +44,7 @@
   function unlock() {
     var c = context();
     if (c && c.state === 'suspended') c.resume().then(changed, function () {});
+    if (synth && !unlock.spoke) { unlock.spoke = true; try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } catch (e) { /* ignore */ } }
   }
   document.addEventListener('pointerdown', function () { if (callId) unlock(); }, true);
   document.addEventListener('keydown', function () { if (callId) unlock(); }, true);
@@ -120,16 +126,50 @@
 
   function changed() { listeners.forEach(function (f) { try { f(); } catch (e) { /* ignore */ } }); }
 
+  // ---------------------------------------------------------------- read the translated lines aloud
+  var synth = window.speechSynthesis || null;
+  var spoken = {}, spokenCall = null;
+  function pickVoices(lang) {
+    var all = synth ? synth.getVoices() : [];
+    var mine = all.filter(function (v) { return String(v.lang || '').toLowerCase().indexOf(lang) === 0; });
+    return [mine[0] || null, mine[1] || mine[0] || null];
+  }
+  function say(text, lang, who) {
+    if (!synth || muted || !text) return;
+    var u = new SpeechSynthesisUtterance(text);
+    var v = pickVoices(lang)[who === 'ai' ? 1 : 0];
+    if (v) u.voice = v;
+    u.lang = (v && v.lang) || lang;
+    u.rate = 1.05;
+    u.pitch = who === 'ai' ? 1.15 : 0.9; // two voices you can tell apart, even with one installed voice
+    synth.speak(u);
+  }
+  function speakNew(call, events) {
+    if (!events) return;
+    var first = spokenCall !== call.id;
+    if (first) { spoken = {}; spokenCall = call.id; }
+    var lang = String(call.user_language || 'en').slice(0, 2).toLowerCase();
+    events.forEach(function (e) {
+      if (e.kind !== 'turn' || (e.speaker !== 'business' && e.speaker !== 'ai') || spoken[e.id]) return;
+      if (e.text_user_lang == null) return; // still translating: read it once the translation is there
+      spoken[e.id] = 1;
+      if (!first) say(e.text_user_lang, lang, e.speaker); // lines from before the screen opened are not read
+    });
+  }
+  function stopSpeech() { if (synth) try { synth.cancel(); } catch (e) { /* ignore */ } }
+
   /** The state of the call decides what plays. `call` null = no call screen open. */
-  function update(call, api) {
+  function update(call, api, events) {
     var live = call && (call.status === 'confirmed' || call.status === 'ringing' || call.status === 'in_call' || call.status === 'waiting_for_user');
     var id = live ? call.id : null;
-    if (id !== callId) { disconnect(); setRing(false); callId = id; }
-    if (!id) { wantRing = wantAudio = false; changed(); return; }
+    // The last line can finish after the call ends; leaving the screen or opening another call stops it.
+    if (id !== callId) { disconnect(); setRing(false); if (!call || (id && callId)) stopSpeech(); callId = id; }
+    if (!id) { wantRing = wantAudio = false; spokenCall = null; changed(); return; }
     // While the user speaks themselves (take over), the voice library plays the call: stay quiet.
     paused = call.speaking === 'user';
     wantRing = (call.status === 'confirmed' || call.status === 'ringing') && !paused;
-    wantAudio = !(api && api.simulate);
+    wantAudio = MODE === 'raw' && !(api && api.simulate);
+    if (MODE === 'translate' && !paused) speakNew(call, events);
     if (wantRing || wantAudio) context();
     setRing(wantRing);
     if (wantAudio) connect(api); else disconnect();
@@ -140,6 +180,7 @@
     muted = !!m;
     try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) { /* private mode */ }
     if (out) out.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.02);
+    if (muted) stopSpeech();
     if (!muted) unlock();
     changed();
   }

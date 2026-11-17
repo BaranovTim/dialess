@@ -4,15 +4,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { LiveAudio } from '../../modules/live-audio';
-import type { Api, Call } from './api';
+import type { Api, Call, CallEvent } from './api';
 import { store } from './store';
 
 const MUTE_KEY = 'listen-muted';
 const LIVE = ['confirmed', 'ringing', 'in_call', 'waiting_for_user'];
+// 'translate': each new transcript line is read aloud in the user's language (business and Dialess in two voices),
+// instead of the raw audio where two languages talk over each other. 'raw': the original call audio.
+const MODE: 'translate' | 'raw' = 'translate';
 
 export type CallAudio = { available: boolean; muted: boolean; toggle: () => void };
 
-export function useCallAudio(api: Api | null, call: Call | null | undefined): CallAudio {
+export function useCallAudio(api: Api | null, call: Call | null | undefined, events?: CallEvent[]): CallAudio {
   const [muted, setMuted] = useState<boolean>(() => store.get<boolean>(MUTE_KEY) === true);
   const available = !!LiveAudio; // the ringing plays in demo and simulation too; the call audio only on real calls
   const live = !!call && LIVE.includes(call.status);
@@ -40,7 +43,7 @@ export function useCallAudio(api: Api | null, call: Call | null | undefined): Ca
   const paused = useRef(false);
   paused.current = call?.speaking === 'user';
   useEffect(() => {
-    if (!LiveAudio || !id || !active || !api || api.simulate || !api.accessToken || !api.serverUrl) return;
+    if (MODE !== 'raw' || !LiveAudio || !id || !active || !api || api.simulate || !api.accessToken || !api.serverUrl) return;
     let stop = false, ws: WebSocket | null = null, timer: any = null, tries = 0;
     const open = async () => {
       if (stop) return;
@@ -71,6 +74,23 @@ export function useCallAudio(api: Api | null, call: Call | null | undefined): Ca
     open();
     return () => { stop = true; clearTimeout(timer); try { ws?.close(); } catch {} ws = null; };
   }, [id, active, api]);
+
+  // Read new translated lines aloud. Lines from before the screen opened are skipped.
+  const spoken = useRef<{ call: string | null; ids: Set<string> }>({ call: null, ids: new Set() });
+  useEffect(() => {
+    if (MODE !== 'translate' || !LiveAudio?.speak || !call || !events) return;
+    const first = spoken.current.call !== call.id;
+    if (first) spoken.current = { call: call.id, ids: new Set() };
+    const lang = String(call.user_language || 'en').slice(0, 2).toLowerCase();
+    for (const e of events) {
+      if (e.kind !== 'turn' || (e.speaker !== 'business' && e.speaker !== 'ai') || spoken.current.ids.has(e.id)) continue;
+      if (e.text_user_lang == null) continue; // still translating
+      spoken.current.ids.add(e.id);
+      if (!first && !muted && active && call.speaking !== 'user') LiveAudio.speak(e.text_user_lang, lang, e.speaker);
+    }
+  }, [events, call, muted, active]);
+  const callKey = call?.id;
+  useEffect(() => () => { LiveAudio?.stopSpeaking?.(); }, [callKey]); // leaving the screen or another call
 
   const toggle = useCallback(() => {
     setMuted((m) => { store.set(MUTE_KEY, !m); return !m; });

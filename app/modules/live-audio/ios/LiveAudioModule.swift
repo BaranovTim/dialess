@@ -16,6 +16,7 @@ public class LiveAudioModule: Module {
   private let lock = NSLock()
   private var observers: [NSObjectProtocol] = []
   private lazy var ringBuffer: AVAudioPCMBuffer = makeRing()
+  private let speech = AVSpeechSynthesizer()
 
   private static let ulaw: [Float] = (0..<256).map { i -> Float in
     let u = ~UInt8(i)
@@ -36,12 +37,20 @@ public class LiveAudioModule: Module {
     Function("setMuted") { (on: Bool) in
       self.muted = on
       self.engine.mainMixerNode.outputVolume = on ? 0 : 1
+      if on { self.speech.stopSpeaking(at: .immediate) }
     }
     Function("setRinging") { (on: Bool) in
       self.setRing(on)
     }
     Function("push") { (track: Int, payload: String) in
       self.push(track: track, payload: payload)
+    }
+    // Reads a translated line aloud. who: "ai" or "business" (two different voices).
+    Function("speak") { (text: String, lang: String, who: String) in
+      self.say(text, lang: lang, who: who)
+    }
+    Function("stopSpeaking") {
+      self.speech.stopSpeaking(at: .immediate)
     }
 
     OnDestroy {
@@ -82,6 +91,18 @@ public class LiveAudioModule: Module {
     }
   }
 
+  private func say(_ text: String, lang: String, who: String) {
+    if muted || text.isEmpty { return }
+    if !running { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers]); try? AVAudioSession.sharedInstance().setActive(true) } // sets the .playback session, so the silent switch doesn't mute it
+    let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.lowercased().hasPrefix(lang.lowercased()) }
+    let u = AVSpeechUtterance(string: text)
+    let v = who == "ai" ? (voices.count > 1 ? voices[1] : voices.first) : voices.first
+    u.voice = v ?? AVSpeechSynthesisVoice(language: lang)
+    u.pitchMultiplier = who == "ai" ? 1.15 : 0.9
+    u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.03
+    speech.speak(u)
+  }
+
   private func stopEngine() {
     observers.forEach { NotificationCenter.default.removeObserver($0) }
     observers = []
@@ -92,7 +113,8 @@ public class LiveAudioModule: Module {
     voices.forEach { $0.stop() }
     lock.lock(); queued = [0, 0]; lock.unlock()
     engine.stop()
-    try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    // The last translated line may still be playing after the call ends: let it finish.
+    if !speech.isSpeaking { try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation]) }
   }
 
   // Dictation (speech recognition) or a phone call can reconfigure or interrupt the audio: start again after.

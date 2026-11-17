@@ -51,7 +51,7 @@ export default function CallScreen() {
 
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; clearTimeout(timer.current); }; }, [load]);
 
-  const audio = useCallAudio(api, b?.call); // ringing, then the live call audio
+  const audio = useCallAudio(api, b?.call, b?.events); // ringing, then the live call audio
 
   if (!b) return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
   const ph = phaseOf(b.call);

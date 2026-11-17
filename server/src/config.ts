@@ -117,6 +117,9 @@ export const config = {
       : [500, 1000, 2000],
     // Where Stripe sends the user after paying. Defaults to PUBLIC_URL (the website).
     returnUrl: str('BILLING_RETURN_URL').replace(/\/+$/, ''),
+    // Accounts that are never charged (the owner's own phone numbers, confirmed by SMS), e.g. "+37060937647".
+    // Daily call caps and the monthly budget still apply to them.
+    unlimitedPhones: list('UNLIMITED_PHONES').map((p) => '+' + p.replace(/\D/g, '')).filter((p) => p.length > 6),
   },
 
   stripe: {

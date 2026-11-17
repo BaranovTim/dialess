@@ -586,7 +586,7 @@
     }
     if (S.view !== v) return;
     v.bundle = b;
-    if (window.DialessListen) DialessListen.update(b.call, Api);
+    if (window.DialessListen) DialessListen.update(b.call, Api, b.events);
     var phase = phaseOf(b.call);
     // "Writing the result" keeps the live screen on, so it is not a remount.
     var mountKey = phase === 'writing' && v.phase === 'live' ? 'live' : phase;
@@ -1098,10 +1098,11 @@
 
   // ---------------------------------------------------------------- balance and top-ups
   function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toFixed(2); }
-  function balText() { return S.billing && S.billing.enabled ? money(S.billing.balance_cents) : ''; }
+  function balText() { return S.billing && S.billing.enabled ? (S.billing.unlimited ? '∞' : money(S.billing.balance_cents)) : ''; }
   function costLine() {
     var b = S.billing;
     if (!b || !b.enabled) return '';
+    if (b.unlimited) return '<br><span>Unlimited calls on this account</span>';
     return '<br>' + money(b.price_per_minute_cents) + ' <span>a minute, only while connected · balance</span> ' + money(b.balance_cents);
   }
   function paintBalance() {

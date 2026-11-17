@@ -2,7 +2,7 @@
 // so the same top-up or the same call can never be counted twice.
 // The balance is the sum of the user's ledger rows.
 import { config } from '../config.ts';
-import { db, eq } from '../db.ts';
+import { authUserPhone, db, eq } from '../db.ts';
 import { HttpError } from '../http.ts';
 import { log } from '../log.ts';
 import type { Call } from '../types.ts';
@@ -45,6 +45,21 @@ export async function addLedger(row: { user_id: string; ref: string; kind: Ledge
 }
 
 export type BillingUser = { id: string; phone?: string; phoneConfirmed?: boolean };
+
+// Unlimited accounts (UNLIMITED_PHONES): never charged and never stopped by the balance.
+const unlimitedCache = new Map<string, { yes: boolean; until: number }>();
+export async function isUnlimited(who: string | BillingUser): Promise<boolean> {
+  const list = B().unlimitedPhones;
+  if (!list.length) return false;
+  const user: BillingUser = typeof who === 'string' ? { id: who } : who;
+  if (user.phone && user.phoneConfirmed) return list.includes(user.phone);
+  const hit = unlimitedCache.get(user.id);
+  if (hit && hit.until > Date.now()) return hit.yes;
+  const phone = await authUserPhone(user.id).catch(() => null);
+  const yes = !!phone && list.includes(phone);
+  unlimitedCache.set(user.id, { yes, until: Date.now() + 10 * 60_000 });
+  return yes;
+}
 
 /**
  * Gives the free welcome credit once per phone number confirmed by SMS (not per account),
@@ -100,7 +115,7 @@ export function money(cents: number): string {
  * Returns how many seconds the call may last, so it can never cost more than the balance.
  */
 export async function callAllowance(who: string | BillingUser): Promise<{ balanceCents: number; maxSeconds: number }> {
-  if (!B().enabled) return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
+  if (!B().enabled || (await isUnlimited(who))) return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
   const user: BillingUser = typeof who === 'string' ? { id: who } : who;
   let balanceCents: number;
   let welcome: Awaited<ReturnType<typeof ensureWelcome>> = 'off';
@@ -132,6 +147,7 @@ export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duratio
   if (!B().enabled) return;
   const cents = costForSeconds(call.duration_s ?? 0);
   if (cents <= 0) return;
+  if (await isUnlimited(call.user_id).catch(() => false)) return;
   try {
     await addLedger({
       user_id: call.user_id,

@@ -99,6 +99,14 @@ export async function userFromToken(token: string): Promise<AuthUser | null> {
   return user;
 }
 
+/** A user's confirmed phone number, looked up with the service key (for work without a signed-in request). */
+export async function authUserPhone(userId: string): Promise<string | null> {
+  const res = await fetch(`${config.supabase.url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, { headers: headers() });
+  if (!res.ok) return null;
+  const u = (await res.json()) as { phone?: string; phone_confirmed_at?: string | null };
+  return u.phone && u.phone_confirmed_at ? (u.phone.startsWith('+') ? u.phone : `+${u.phone}`) : null;
+}
+
 /** Forgets cached sign-ins of a user (after the account is deleted). */
 export function forgetUser(userId: string) {
   for (const [k, v] of tokenCache) if (v.user.id === userId) tokenCache.delete(k);

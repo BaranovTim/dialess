@@ -3,7 +3,7 @@ import { config } from '../config.ts';
 import { db, eq } from '../db.ts';
 import { bad, HttpError, type Router } from '../http.ts';
 import { log } from '../log.ts';
-import { addLedger, balanceOf, ensureWelcome, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
+import { addLedger, balanceOf, ensureWelcome, isUnlimited, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
 import { createCheckout, getCheckout, sessionForPaymentIntent, stripeEnabled, verifyWebhook, type CheckoutSession } from '../providers/stripe.ts';
 import { requireUser } from './app.ts';
 
@@ -85,7 +85,7 @@ async function syncPending(userId: string) {
 async function summary(user: BillingUser) {
   const userId = user.id;
   const welcome = await ensureWelcome(user);
-  const [balance, ledger] = await Promise.all([balanceOf(userId), recentLedger(userId)]);
+  const [balance, ledger, unlimited] = await Promise.all([balanceOf(userId), recentLedger(userId), isUnlimited(user)]);
   const b = config.billing;
   return {
     enabled: b.enabled,
@@ -96,7 +96,8 @@ async function summary(user: BillingUser) {
     price_per_minute_cents: b.pricePerMinuteCents,
     min_start_cents: minStartCents(),
     minutes_left: Math.floor(secondsFor(balance) / 60),
-    can_call: !b.enabled || balance >= minStartCents(),
+    can_call: !b.enabled || unlimited || balance >= minStartCents(),
+    unlimited,
     // The free welcome credit waits for a phone number confirmed by SMS.
     welcome_needs_phone: welcome === 'needs_phone',
     welcome_credit_cents: b.welcomeCreditCents,
