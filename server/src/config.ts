@@ -139,6 +139,13 @@ export const config = {
     sensitiveKey: str('STRIPE_IDENTITY_KEY'),
   },
 
+  // Who may open the private stats page (/admin). Phone numbers must be confirmed by SMS.
+  // When both lists are empty, the UNLIMITED_PHONES accounts (the owner) are the admins.
+  admin: {
+    phones: list('ADMIN_PHONES').map((p) => '+' + p.replace(/\D/g, '')).filter((p) => p.length > 6),
+    emails: list('ADMIN_EMAILS').map((e) => e.toLowerCase()),
+  },
+
   // If set, calls may only go to these numbers (E.164, comma separated). Use it at the event.
   callAllowlist: list('CALL_ALLOWLIST'),
   // Only numbers in these country codes may be called.

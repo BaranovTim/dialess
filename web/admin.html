@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Dialess stats</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+  <script>
+    (function () {
+      var t = null;
+      try { t = JSON.parse(localStorage.getItem('dialess-theme')); } catch (e) {}
+      var dark = t === 'dark' || (t === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
+  <style>
+    /* Private stats page. Monochrome black / grey / white, no gradients.
+       Green / yellow / red only for call status (done, needs attention, failed). */
+    :root {
+      --bg: #F4F4F5; --surface: #FFFFFF; --surface-2: #F0F0F2; --line: #E4E4E7;
+      --text: #0A0A0A; --text-2: #48484D; --muted: #86868B;
+      --bar: #0A0A0A; --bar-2: #A1A1AA; --grid: #ECECEE;
+      --ok: #12A150; --warn: #C27A00; --bad: #E0364C; --idle: #A1A1AA;
+      --ok-soft: rgba(18,161,80,.12); --warn-soft: rgba(214,140,0,.14); --bad-soft: rgba(224,54,76,.11);
+      color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      --bg: #0A0A0B; --surface: #161618; --surface-2: #1F1F22; --line: #2A2A2E;
+      --text: #F5F5F7; --text-2: #C2C2C7; --muted: #8A8A90;
+      --bar: #F5F5F7; --bar-2: #6B6B72; --grid: #242428;
+      --ok: #3DD68C; --warn: #F5B544; --bad: #FF6B7D; --idle: #6B6B72;
+      --ok-soft: rgba(61,214,140,.14); --warn-soft: rgba(245,181,68,.14); --bad-soft: rgba(255,107,125,.14);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font: 15px/1.45 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+    a { color: inherit; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
+    header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.02em; margin-right: auto; }
+    .brand img { width: 30px; height: 30px; }
+    :root[data-theme="dark"] .brand img { filter: invert(1); }
+    .seg { display: inline-flex; background: var(--surface-2); border-radius: 999px; padding: 3px; }
+    .seg button { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+    .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+    .icon-btn { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
+    .icon-btn:hover { color: var(--text); }
+    .icon-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .spin svg { animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .grid { display: grid; gap: 12px; }
+    .kpis { grid-template-columns: repeat(6, 1fr); margin-bottom: 12px; }
+    .two { grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
+    .four { grid-template-columns: repeat(4, 1fr); margin-bottom: 12px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; min-width: 0; }
+    .label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+    .big { font-size: 30px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+    .sub { font-size: 13px; color: var(--text-2); }
+    h2 { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: baseline; gap: 8px; }
+    h2 .sub { font-weight: 500; color: var(--muted); }
+
+    .chart { position: relative; height: 190px; }
+    .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+    .tip { position: absolute; pointer-events: none; background: var(--text); color: var(--surface); font-size: 12px; padding: 7px 10px; border-radius: 10px; white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); line-height: 1.5; z-index: 2; }
+    .tip b { font-weight: 700; }
+
+    .rows { display: flex; flex-direction: column; gap: 9px; }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; font-size: 14px; }
+    .row .name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row .val { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+    .row .val small { color: var(--muted); font-weight: 500; margin-left: 4px; }
+    .track { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .track i { display: block; height: 100%; border-radius: 999px; background: var(--bar-2); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+    .money .row { padding: 2px 0; }
+    .money .row + .row { border-top: 1px solid var(--line); padding-top: 9px; }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+    .badge.done { background: var(--ok-soft); color: var(--ok); }
+    .badge.needs_ok, .badge.unsure { background: var(--warn-soft); color: var(--warn); }
+    .badge.failed { background: var(--bad-soft); color: var(--bad); }
+    .table-wrap { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 0 10px 8px 0; white-space: nowrap; }
+    td { padding: 9px 10px 9px 0; border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    td.wide { white-space: normal; min-width: 140px; }
+    td.r, th.r { text-align: right; }
+    .muted { color: var(--muted); }
+
+    .center { min-height: 70vh; display: grid; place-items: center; text-align: center; }
+    .center .card { max-width: 420px; padding: 28px; }
+    .center h1 { font-size: 22px; margin: 12px 0 6px; letter-spacing: -.02em; }
+    .btn { display: inline-block; margin-top: 16px; background: var(--text); color: var(--surface); font-weight: 600; padding: 10px 18px; border-radius: 999px; text-decoration: none; }
+    .warnings { margin-top: 10px; font-size: 13px; color: var(--warn); }
+    footer { margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+    [hidden] { display: none !important; }
+
+    @media (max-width: 1020px) { .kpis { grid-template-columns: repeat(3, 1fr); } .four { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 680px) {
+      .kpis { grid-template-columns: 1fr 1fr; } .two, .four { grid-template-columns: 1fr; }
+      .big { font-size: 26px; } .seg button { padding: 6px 9px; }
+      header .seg { order: 3; width: 100%; justify-content: space-between; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="root">
+    <div class="center"><div class="sub">Loading…</div></div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var root = document.getElementById('root');
+    var PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '1 year'], [0, 'All']];
+    var days = 30;
+    try { var raw = localStorage.getItem('dialess-admin-days'), saved = Number(raw); if (raw !== null && PERIODS.some(function (p) { return p[0] === saved; })) days = saved; } catch (e) {}
+    var cfg = null, data = null, loading = false;
+
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function readSession() { try { return JSON.parse(localStorage.getItem('dialess-session')); } catch (e) { return null; } }
+
+    async function token() {
+      var s = readSession();
+      if (!s || !s.access_token) return null;
+      if (s.expires_at - Date.now() < 60000 && s.refresh_token && cfg && cfg.supabaseUrl) {
+        var r = await fetch(String(cfg.supabaseUrl).replace(/\/+$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST', headers: { apikey: cfg.supabaseAnonKey, 'content-type': 'application/json' }, body: JSON.stringify({ refresh_token: s.refresh_token })
+        }).catch(function () { return null; });
+        if (r && r.ok) {
+          var j = await r.json();
+          s = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000, user: { id: j.user && j.user.id, email: j.user && j.user.email } };
+          try { localStorage.setItem('dialess-session', JSON.stringify(s)); } catch (e) {}
+        } else if (r && r.status >= 400 && r.status < 500) return null;
+      }
+      return s.access_token;
+    }
+
+    function gate(title, text, link) {
+      root.innerHTML = '<div class="center"><div class="card"><img src="/logo.svg" width="40" height="40" alt="" style="opacity:.9">' +
+        '<h1>' + esc(title) + '</h1><div class="sub">' + esc(text) + '</div>' +
+        (link ? '<a class="btn" href="' + esc(link[1]) + '">' + esc(link[0]) + '</a>' : '') + '</div></div>';
+    }
+
+    async function load() {
+      if (loading) return;
+      loading = true;
+      var btn = document.querySelector('[data-refresh]');
+      if (btn) btn.classList.add('spin');
+      try {
+        if (!cfg) cfg = await fetch('/app-config.json').then(function (r) { return r.json(); }).catch(function () { return {}; });
+        var t = await token();
+        if (!t) return gate('Sign in first', 'Sign in on Dialess with the owner account, then open this page again.', ['Sign in', '/']);
+        var r = await fetch('/admin/stats?days=' + days, { headers: { authorization: 'Bearer ' + t } });
+        if (r.status === 401) return gate('Sign in again', 'Your session expired.', ['Sign in', '/']);
+        if (r.status === 403) return gate('Not available', 'This page is only for the Dialess owner.', ['Back to Dialess', '/']);
+        if (!r.ok) throw new Error((await r.json().catch(function () { return {}; })).message || 'Could not load the stats.');
+        data = await r.json();
+        render();
+      } catch (e) {
+        gate('Could not load the stats', e.message || 'Try again in a moment.', ['Try again', location.pathname]);
+      } finally {
+        loading = false;
+        var b = document.querySelector('[data-refresh]');
+        if (b) b.classList.remove('spin');
+      }
+    }
+
+    // ---------- formatting
+    function n(v) { return v == null ? '–' : Number(v).toLocaleString('en-US'); }
+    function money(cents, cur) {
+      try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: cur || data.currency || 'USD' }).format((cents || 0) / 100); }
+      catch (e) { return ((cents || 0) / 100).toFixed(2) + ' ' + (cur || ''); }
+    }
+    function pct(v) { return v == null ? '–' : Math.round(v * 100) + '%'; }
+    function dur(s) { if (s == null) return '–'; s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's' : s + 's'; }
+    var TZ = 'Europe/Vilnius';
+    function when(iso) {
+      if (!iso) return '–';
+      var d = new Date(iso);
+      return d.toLocaleString('en-GB', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+    function dayLabel(day) { var p = day.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+    var OUT = { done: ['Done', 'var(--ok)'], needs_ok: ['Needs OK', 'var(--warn)'], unsure: ['Unsure', 'var(--warn)'], failed: ['Failed', 'var(--bad)'], in_progress: ['In progress', 'var(--idle)'] };
+    var LANG = { lt: 'Lithuanian', en: 'English', ru: 'Russian', uk: 'Ukrainian', lv: 'Latvian', et: 'Estonian', pl: 'Polish', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', tr: 'Turkish', ar: 'Arabic', hi: 'Hindi', zh: 'Chinese', ja: 'Japanese', ko: 'Korean', vi: 'Vietnamese' };
+
+    function kpi(label, big, sub) { return '<div class="card"><div class="label">' + esc(label) + '</div><div class="big">' + big + '</div><div class="sub">' + sub + '</div></div>'; }
+
+    function listCard(title, items, fmtKey) {
+      var max = items.reduce(function (m, i) { return Math.max(m, i.count); }, 0) || 1;
+      return '<div class="card"><h2>' + esc(title) + '</h2>' + (items.length ? '<div class="rows">' + items.map(function (i) {
+        return '<div class="row"><div class="name">' + esc(fmtKey ? fmtKey(i.key) : i.key) + '</div><div class="val">' + n(i.count) + '</div>' +
+          '<div class="track"><i style="width:' + Math.max(3, (i.count / max) * 100) + '%"></i></div></div>';
+      }).join('') + '</div>' : '<div class="sub muted">Nothing yet</div>') + '</div>';
+    }
+
+    function render() {
+      var d = data, u = d.users, c = d.calls, m = d.money;
+      var periodName = days ? 'last ' + PERIODS.filter(function (p) { return p[0] === days; })[0][1] : 'all time';
+      var finished = c.finished;
+      var outRows = ['done', 'needs_ok', 'unsure', 'failed', 'in_progress'].map(function (k) {
+        var v = c.outcomes[k] || 0, total = c.placed || 1;
+        return '<div class="row"><div class="name"><span class="dot" style="background:' + OUT[k][1] + '"></span>' + OUT[k][0] + '</div>' +
+          '<div class="val">' + n(v) + '<small>' + Math.round((v / total) * 100) + '%</small></div>' +
+          '<div class="track"><i style="width:' + (v ? Math.max(2, (v / total) * 100) : 0) + '%;background:' + OUT[k][1] + '"></i></div></div>';
+      }).join('');
+      var cur = d.currency;
+      var tw = m.twilio_this_month;
+      var margin = m.charged_cents / 100 - m.est_cost_usd;
+
+      root.innerHTML =
+        '<header><div class="brand"><img src="/logo.svg" alt="">Dialess stats</div>' +
+        '<div class="seg" role="tablist">' + PERIODS.map(function (p) { return '<button data-days="' + p[0] + '" class="' + (p[0] === days ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>' +
+        '<button class="icon-btn" data-theme-toggle title="Light / dark"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>' +
+        '<button class="icon-btn" data-refresh title="Refresh"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button></header>' +
+
+        '<div class="grid kpis">' +
+          kpi('Users', n(u.total), '+' + n(u.new) + ' new, ' + periodName) +
+          kpi('Active callers', n(u.active), (c.calls_per_active_user != null ? c.calls_per_active_user + ' calls each' : 'made a call') + ', ' + periodName) +
+          kpi('Calls', n(c.placed), n(c.total_all_time) + ' all time' + (c.blocked ? ', ' + n(c.blocked) + ' blocked' : '')) +
+          kpi('Success rate', pct(c.success_rate), n(c.outcomes.done) + ' done of ' + n(finished) + ' finished') +
+          kpi('Call minutes', n(c.minutes), 'avg ' + dur(c.avg_seconds) + ' per answered call') +
+          kpi('Revenue', money(m.revenue_cents, cur), n(m.topups) + ' top-ups, ' + money(m.revenue_all_time_cents, cur) + ' all time') +
+        '</div>' +
+
+        '<div class="grid two">' +
+          '<div class="card"><h2>Calls per day <span class="sub">' + esc(periodName) + '</span></h2><div class="chart" data-chart="calls"></div></div>' +
+          '<div class="card"><h2>Sign-ups per day <span class="sub">' + esc(periodName) + '</span></h2><div class="chart" data-chart="signups"></div></div>' +
+        '</div>' +
+
+        '<div class="grid two">' +
+          '<div class="card"><h2>Call outcomes <span class="sub">' + n(c.placed) + ' calls, ' + n(c.answered) + ' answered</span></h2><div class="rows">' + outRows + '</div></div>' +
+          '<div class="card money"><h2>Money <span class="sub">' + esc(periodName) + '</span></h2><div class="rows">' +
+            row('Top-ups paid (Stripe)', money(m.revenue_cents, cur)) +
+            row('Charged for calls', money(m.charged_cents, cur), money(m.price_per_minute_cents, cur) + '/min') +
+            row('Free welcome credit given', money(m.welcome_cents, cur)) +
+            (m.refunds_cents ? row('Refunds and disputes', money(m.refunds_cents, cur)) : '') +
+            row('Balances left in accounts', money(m.balances_cents, cur), 'now') +
+            row('Estimated call cost', '$' + m.est_cost_usd.toFixed(2), '$' + m.cost_per_minute_usd + '/min') +
+            row('Twilio spend this month', tw ? (tw.currency === 'USD' ? '$' : '') + tw.usd.toFixed(2) + (tw.currency === 'USD' ? '' : ' ' + tw.currency) : '–', tw ? 'from Twilio' : 'not available') +
+          '</div></div>' +
+        '</div>' +
+
+        '<div class="grid four">' +
+          listCard('Countries called', d.breakdown.countries_called) +
+          listCard('Call languages', d.breakdown.call_languages, function (k) { return LANG[k] || k; }) +
+          listCard('App languages (all users)', d.breakdown.app_languages, function (k) { return LANG[k] || k; }) +
+          listCard('Most called businesses', d.breakdown.top_businesses) +
+        '</div>' +
+
+        '<div class="card" style="margin-bottom:12px"><h2>Recent calls <span class="sub">latest 25, ' + esc(periodName) + '</span></h2><div class="table-wrap"><table><thead><tr>' +
+          '<th>When</th><th>User</th><th>Business</th><th>Number</th><th>Language</th><th class="r">Length</th><th>Result</th></tr></thead><tbody>' +
+          (d.recent_calls.length ? d.recent_calls.map(function (r) {
+            var k = r.outcome || (r.status === 'finished' ? '' : 'in_progress');
+            return '<tr><td>' + esc(when(r.at)) + '</td><td>' + esc(r.user) + '</td><td class="wide">' + esc(r.business || '–') + '</td><td class="muted">' + esc(r.to) + '</td>' +
+              '<td>' + esc(LANG[r.language] || r.language || '') + '</td><td class="r">' + esc(dur(r.duration_s)) + '</td>' +
+              '<td><span class="badge ' + esc(k) + '">' + esc(OUT[k] ? OUT[k][0] : (r.status || '')) + '</span></td></tr>';
+          }).join('') : '<tr><td colspan="7" class="muted">No calls in this period</td></tr>') +
+        '</tbody></table></div></div>' +
+
+        '<div class="card"><h2>Newest users <span class="sub">' + n(u.id_verified) + ' ID verified, ' + n(u.paying) + ' paying' + (u.phone_confirmed != null ? ', ' + n(u.phone_confirmed) + ' with phone' : '') + '</span></h2><div class="table-wrap"><table><thead><tr>' +
+          '<th>Joined</th><th>Account</th><th>Language</th><th>ID</th><th class="r">Calls</th><th class="r">Balance</th><th>Last sign-in</th></tr></thead><tbody>' +
+          (d.recent_users.length ? d.recent_users.map(function (r) {
+            return '<tr><td>' + esc(when(r.joined)) + '</td><td>' + esc(r.who) + (r.paid ? ' <span class="badge">paid</span>' : '') + '</td><td>' + esc(LANG[r.language] || r.language || '–') + '</td>' +
+              '<td>' + (r.id_verified ? '<span class="badge done">Verified</span>' : '<span class="muted">–</span>') + '</td><td class="r">' + n(r.calls) + '</td>' +
+              '<td class="r">' + (r.balance_cents == null ? '–' : esc(money(r.balance_cents, cur))) + '</td><td class="muted">' + esc(when(r.last_sign_in)) + '</td></tr>';
+          }).join('') : '<tr><td colspan="7" class="muted">No users yet</td></tr>') +
+        '</tbody></table></div></div>' +
+
+        (d.warnings && d.warnings.length ? '<div class="warnings">' + d.warnings.map(esc).join(' · ') + '</div>' : '') +
+        '<footer>Updated ' + esc(when(d.generated_at)) + ', Vilnius time' + (d.mode === 'simulate' ? ' · simulation mode' : '') +
+          '. Phone numbers are partly hidden. Estimated cost uses $' + m.cost_per_minute_usd + ' per call minute (Twilio and ElevenLabs).' +
+          (m.charged_cents ? ' Charged minus estimated cost: ' + (margin < 0 ? '−' : '') + '$' + Math.abs(margin).toFixed(2) + ' (if prices are in USD).' : '') + '</footer>';
+
+      drawCharts();
+    }
+
+    function row(name, val, note) {
+      return '<div class="row"><div class="name">' + esc(name) + '</div><div class="val">' + esc(val) + (note ? '<small>' + esc(note) + '</small>' : '') + '</div></div>';
+    }
+
+    // ---------- bar charts (one series each, ink bars, hover tooltip)
+    function niceMax(v) { if (v <= 4) return 4; var p = Math.pow(10, Math.floor(Math.log10(v))); var s = [1, 2, 2.5, 5, 10]; for (var i = 0; i < s.length; i++) if (s[i] * p >= v) return s[i] * p; return 10 * p; }
+    function drawCharts() {
+      document.querySelectorAll('[data-chart]').forEach(function (el) {
+        var kind = el.getAttribute('data-chart');
+        var s = data.series;
+        var vals = s.map(function (x) { return kind === 'calls' ? x.calls : x.signups; });
+        var W = el.clientWidth, H = el.clientHeight, L = 28, B = 22, T = 6;
+        var max = niceMax(Math.max.apply(null, vals.concat([1])));
+        var pw = W - L, ph = H - B - T, step = pw / s.length;
+        var gap = step > 6 ? 2 : step > 3 ? 1 : 0, bw = Math.max(1, step - gap);
+        var out = '';
+        [0, .5, 1].forEach(function (f) {
+          var y = T + ph - f * ph;
+          out += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>';
+          out += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(max * f) + '</text>';
+        });
+        vals.forEach(function (v, i) {
+          if (!v) return;
+          var h = Math.max(2, (v / max) * ph), x = L + i * step + gap / 2, y = T + ph - h, r = Math.min(4, bw / 2, h);
+          out += '<path fill="var(--bar)" d="M' + x + ',' + (T + ph) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + y + ' ' + (x + bw) + ',' + (y + r) + 'V' + (T + ph) + 'Z"/>';
+        });
+        var ticks = s.length <= 1 ? [0] : [0, Math.floor((s.length - 1) / 2), s.length - 1];
+        ticks.forEach(function (i, j) {
+          var x = L + i * step + step / 2;
+          out += '<text x="' + x + '" y="' + (H - 4) + '" text-anchor="' + (j === 0 && ticks.length > 1 ? 'start' : j === ticks.length - 1 && ticks.length > 1 ? 'end' : 'middle') + '">' + esc(dayLabel(s[i].day)) + '</text>';
+        });
+        out += '<rect data-hit x="' + L + '" y="0" width="' + pw + '" height="' + (T + ph) + '" fill="transparent"/>';
+        el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (kind === 'calls' ? 'Calls' : 'Sign-ups') + ' per day"><g data-hl></g>' + out + '</svg><div class="tip" hidden></div>';
+        var tip = el.querySelector('.tip'), hl = el.querySelector('[data-hl]');
+        function move(ev) {
+          var rect = el.getBoundingClientRect();
+          var px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+          var i = Math.max(0, Math.min(s.length - 1, Math.floor((px - L) / step)));
+          var x = s[i];
+          hl.innerHTML = '<rect x="' + (L + i * step) + '" y="' + T + '" width="' + step + '" height="' + ph + '" fill="var(--surface-2)"/>';
+          tip.hidden = false;
+          tip.innerHTML = '<b>' + esc(dayLabel(x.day)) + '</b><br>' + (kind === 'calls'
+            ? n(x.calls) + ' calls · ' + n(x.done) + ' done · ' + n(x.failed) + ' failed<br>' + n(x.minutes) + ' min' + (x.revenue_cents ? ' · ' + esc(money(x.revenue_cents)) + ' top-ups' : '')
+            : n(x.signups) + ' sign-ups');
+          var tx = Math.max(70, Math.min(rect.width - 70, L + i * step + step / 2));
+          var v = vals[i], top = T + ph - (v / max) * ph;
+          tip.style.left = tx + 'px'; tip.style.top = Math.max(30, top) + 'px';
+        }
+        function leave() { tip.hidden = true; hl.innerHTML = ''; }
+        var hit = el.querySelector('[data-hit]');
+        hit.addEventListener('mousemove', move); hit.addEventListener('mouseleave', leave);
+        hit.addEventListener('touchstart', move, { passive: true }); hit.addEventListener('touchmove', move, { passive: true }); hit.addEventListener('touchend', leave);
+      });
+    }
+
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-days')) {
+        days = Number(b.getAttribute('data-days'));
+        try { localStorage.setItem('dialess-admin-days', String(days)); } catch (er) {}
+        document.querySelectorAll('[data-days]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        load();
+      } else if (b.hasAttribute('data-refresh')) load();
+      else if (b.hasAttribute('data-theme-toggle')) {
+        var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        try { localStorage.setItem('dialess-theme', JSON.stringify(dark ? 'dark' : 'light')); } catch (er) {}
+      }
+    });
+    var rt;
+    window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (data) drawCharts(); }, 120); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && data) load(); });
+    load();
+  })();
+  </script>
+</body>
+</html>

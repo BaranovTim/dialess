@@ -2,6 +2,7 @@
 import { checkConfig, config } from './config.ts';
 import { createServer, Router } from './http.ts';
 import { log } from './log.ts';
+import { registerAdminRoutes } from './routes/admin.ts';
 import { registerAppRoutes } from './routes/app.ts';
 import { registerBillingRoutes } from './routes/billing.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
@@ -32,6 +33,7 @@ router.get('/app-config.json', () => ({
 }));
 registerAppRoutes(router);
 registerBillingRoutes(router);
+registerAdminRoutes(router);
 registerTwilioRoutes(router);
 registerElevenLabsRoutes(router);
 

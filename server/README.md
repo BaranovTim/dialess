@@ -131,6 +131,13 @@ To switch on top-ups (Stripe test mode, no real money):
 
 Test card: `4242 4242 4242 4242`, any future date, any CVC.
 
+## 3c. Private stats page
+
+`https://<server>/admin` (also `/stats`) shows users, calls, minutes, success rate, revenue and costs for 7 days to all time.
+Sign in on the website first with the owner account. Only accounts in `ADMIN_PHONES` (confirmed by SMS) or `ADMIN_EMAILS`
+can read the numbers (`GET /admin/stats?days=7|30|90|365|0`); when both are empty, the `UNLIMITED_PHONES` accounts are the admins.
+Phone numbers are partly hidden on the page. No SQL is needed: it reads the existing tables with the service key.
+
 ## 4. Safety promises and where they are enforced
 
 | Promise | Enforced by |

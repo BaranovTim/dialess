@@ -654,3 +654,40 @@ test('ID check: new accounts verify an ID before calling, the name comes from th
     throw err;
   }
 });
+
+test('stats page: only the owner can read the numbers', async () => {
+  const OWNER = '66666666-6666-4666-8666-666666666666';
+  const OTHER = '77777777-7777-4777-8777-777777777777';
+  // The fake auth gives every user a phone derived from their id (see fakes.ts).
+  const digits = String(parseInt(crypto.createHash('sha256').update(OWNER).digest('hex').slice(0, 7), 16)).padStart(8, '0').slice(0, 8);
+  const ownerPhone = '+3706' + digits.slice(1);
+  const now = new Date().toISOString();
+  fakes.tables.profiles!.push({ id: OWNER, created_at: now, app_language: 'ru' }, { id: OTHER, created_at: now, app_language: 'en' });
+  fakes.tables.calls!.push(
+    { id: crypto.randomUUID(), user_id: OTHER, business_name: 'Dentist', to_e164: '+37052123456', call_language: 'lt', status: 'finished', outcome: 'done', duration_s: 90, created_at: now, confirmed_at: now },
+    { id: crypto.randomUUID(), user_id: OTHER, business_name: 'Salon', to_e164: '+37052123457', call_language: 'lt', status: 'finished', outcome: 'failed', duration_s: 30, created_at: now, confirmed_at: now },
+    { id: crypto.randomUUID(), user_id: OTHER, business_name: 'Draft', to_e164: '+37052123458', call_language: 'lt', status: 'draft', outcome: null, duration_s: null, created_at: now, confirmed_at: null },
+  );
+  fakes.tables.topups!.push({ stripe_session_id: 'cs_stats', user_id: OTHER, amount_cents: 1000, currency: 'usd', status: 'paid', created_at: now, paid_at: now });
+  const { base, logs } = await startServer({ SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '', ADMIN_PHONES: ownerPhone });
+  try {
+    const page = await fetch(`${base}/admin`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Dialess stats/);
+    assert.equal((await api(base, 'GET', '/admin/stats', undefined, {})).status, 401);
+    assert.equal((await api(base, 'GET', '/admin/stats', undefined, { authorization: `Bearer user-${OTHER}` })).status, 403);
+    assert.equal((await api(base, 'GET', '/admin/me', undefined, { authorization: `Bearer user-${OTHER}` })).json.admin, false);
+    const s = await api(base, 'GET', '/admin/stats?days=7', undefined, { authorization: `Bearer user-${OWNER}` });
+    assert.equal(s.status, 200);
+    assert.ok(s.json.users.total >= 2);
+    assert.ok(s.json.calls.placed >= 2);
+    assert.ok(s.json.calls.outcomes.done >= 1 && s.json.calls.outcomes.failed >= 1);
+    assert.ok(s.json.money.revenue_cents >= 1000);
+    assert.ok(s.json.series.length >= 7);
+    assert.ok(!s.json.recent_calls.some((c: any) => c.business === 'Draft'));
+    assert.ok(!JSON.stringify(s.json).includes('+37052123456'), 'numbers are masked');
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});
