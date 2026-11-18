@@ -1,7 +1,7 @@
 // App-wide state: the backend (live server or demo), the signed-in user, settings and theme.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import { init, type Api, type Call, type CallerId, type Profile } from './api';
+import { init, type Api, type Call, type CallerId, type Identity, type Profile } from './api';
 import { loadStore, store } from './store';
 import { dark, light, type Theme } from '../ui/theme';
 
@@ -27,6 +27,8 @@ interface Ctx {
   calls: Call[];
   refreshCalls(): Promise<void>;
   loadMe(): Promise<void>;
+  identity: Identity | null;
+  setIdentity(i: Identity | null): void;
   signedIn: boolean;
   setSignedIn(v: boolean): void;
   t: Theme;
@@ -46,6 +48,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(defaults());
   const [profile, setProfile] = useState<Profile | null>(null);
   const [callerId, setCallerId] = useState<CallerId | null>(null);
+  const [identity, setIdentity] = useState<Identity | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
   const [signedIn, setSignedIn] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const boot = useCallback(async (s: Settings) => {
     setBootError(null);
-    setProfile(null); setCallerId(null); setCalls([]);
+    setProfile(null); setCallerId(null); setCalls([]); setIdentity(null);
     try {
       const a = await init({ demo: s.mode === 'demo', serverUrl: s.serverUrl, askTimeout: s.askTimeout });
       setApi(a);
@@ -92,7 +95,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadMe = useCallback(async () => {
     if (!api) return;
-    const [p, c, list] = await Promise.all([api.getProfile(), api.getCallerId(), api.listCalls()]);
+    const [p, c, list, idc] = await Promise.all([api.getProfile(), api.getCallerId(), api.listCalls(), api.identity().catch(() => null)]);
+    setIdentity(idc);
     setProfile(p || ({} as Profile));
     setCallerId(c);
     setCalls(list);
@@ -108,8 +112,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     ready, bootError, api, settings, saveSettings, profile, setProfile, callerId, setCallerId, calls, refreshCalls, loadMe,
-    signedIn, setSignedIn, t, toast, toastMsg, extra,
-  }), [ready, bootError, api, settings, saveSettings, profile, callerId, calls, refreshCalls, loadMe, signedIn, t, toast, toastMsg, extra]);
+    identity, setIdentity, signedIn, setSignedIn, t, toast, toastMsg, extra,
+  }), [ready, bootError, api, settings, saveSettings, profile, callerId, calls, refreshCalls, loadMe, identity, signedIn, t, toast, toastMsg, extra]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

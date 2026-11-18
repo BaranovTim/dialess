@@ -128,6 +128,17 @@ export const config = {
     apiBase: str('STRIPE_API_BASE', 'https://api.stripe.com').replace(/\/+$/, ''),
   },
 
+  // ID check at sign-up (Stripe Identity). New accounts scan a passport, ID card or driving licence
+  // before their first call; the AI then uses the name on the document, which the user cannot change.
+  // ID images stay with Stripe. We keep only the name, the status and a keyed hash of the document number.
+  identity: {
+    enabled: bool('ID_VERIFICATION', true), // also needs STRIPE_SECRET_KEY
+    requireSelfie: bool('ID_REQUIRE_SELFIE', true), // a live selfie matched to the document photo
+    // Optional restricted key (rk_...) with "Identity verification reports: sensitive read" access.
+    // With it, one document can only verify one account. Without it, that check is skipped.
+    sensitiveKey: str('STRIPE_IDENTITY_KEY'),
+  },
+
   // If set, calls may only go to these numbers (E.164, comma separated). Use it at the event.
   callAllowlist: list('CALL_ALLOWLIST'),
   // Only numbers in these country codes may be called.

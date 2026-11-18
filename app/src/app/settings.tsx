@@ -13,7 +13,7 @@ import { font } from '../ui/theme';
 
 export default function Settings() {
   const s = useSession();
-  const { api, profile, setProfile, setCallerId, callerId, settings, saveSettings, setSignedIn, toast, refreshCalls, t } = useApp();
+  const { api, profile, setProfile, setCallerId, callerId, settings, saveSettings, setSignedIn, toast, refreshCalls, identity, t } = useApp();
   const { ownNumber } = useCallerInfo();
   const [acct, setAcct] = useState<{ phone: string | null; confirmed: boolean } | null>(null);
   useFocusEffect(React.useCallback(() => { api?.accountPhone().then(setAcct).catch(() => {}); }, [api]));
@@ -36,12 +36,27 @@ export default function Settings() {
         <Card>
           <Row>
             <Pressable onPress={() => setSheet('avatar')}><UserAvatar size={52} /></Pressable>
-            <TextInput value={name} onChangeText={setName} placeholder="Your name" placeholderTextColor={t.muted} style={inputStyle} returnKeyType="done"
-              onSubmitEditing={() => name.trim() && up({ display_name: name.trim() }, 'Name saved')} />
-            {name.trim() !== (profile.display_name || '') ? <Btn small kind="secondary" title="Save" onPress={() => up({ display_name: name.trim() }, 'Name saved')} /> : null}
+            {profile.name_verified ? (
+              <View style={{ flex: 1 }}>
+                <T w={700} size={16}>{profile.display_name}</T>
+                <Row gap={4} style={{ marginTop: 2 }}><Icon name="lock" size={13} color={t.muted} /><Small>Verified from your ID. The AI uses this name on calls.</Small></Row>
+              </View>
+            ) : (
+              <>
+                <TextInput value={name} onChangeText={setName} placeholder="Your name" placeholderTextColor={t.muted} style={inputStyle} returnKeyType="done"
+                  onSubmitEditing={() => name.trim() && up({ display_name: name.trim() }, 'Name saved')} />
+                {name.trim() !== (profile.display_name || '') ? <Btn small kind="secondary" title="Save" onPress={() => up({ display_name: name.trim() }, 'Name saved')} /> : null}
+              </>
+            )}
           </Row>
           <Pressable onPress={() => setSheet('avatar')} style={{ marginTop: 10 }}><Small>Tap the picture to change it</Small></Pressable>
         </Card>
+
+        {identity?.enabled && !profile.name_verified ? (
+          <ListGroup style={{ marginTop: 12 }}>
+            <ListItem icon="shield" title="Verify your ID" sub={identity.required ? 'Needed before your first call' : 'Optional. Your calls then use the name on your ID'} right={chev} onPress={() => router.push('/id')} />
+          </ListGroup>
+        ) : null}
 
         {head('Phone number')}
         <ListGroup>
