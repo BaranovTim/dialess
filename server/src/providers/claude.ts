@@ -55,12 +55,14 @@ export async function claudeJson<T>(opts: {
 }
 
 /** Plain text answer (used for short line-by-line translation during the call). */
-export async function claudeText(opts: { model: string; system: string; user: string; maxTokens?: number }): Promise<string> {
+export async function claudeText(opts: { model: string; system: string; user: string; maxTokens?: number; effort?: 'low' | 'medium' | 'high' }): Promise<string> {
   const r = await messages({
     model: opts.model,
     max_tokens: opts.maxTokens ?? 300,
     system: opts.system,
     messages: [{ role: 'user', content: opts.user }],
+    // Low effort skips long thinking: cheaper and faster for one-line jobs like translating a spoken line.
+    ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
   });
   return (r.content || [])
     .filter((b: any) => b.type === 'text')

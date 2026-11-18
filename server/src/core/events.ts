@@ -54,6 +54,7 @@ export async function translateLine(text: string, toLang: string, fromLang = 'lt
   return claudeText({
     model: config.claude.fastModel,
     maxTokens: 300,
+    effort: 'low',
     system:
       `You translate single lines from a live phone call between an AI assistant and a business. ` +
       `Translate from ${languageName(fromLang)} into ${languageName(toLang)}. ` +
