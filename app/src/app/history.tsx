@@ -23,7 +23,7 @@ export default function History() {
           <H3 style={{ marginTop: 20, marginBottom: 10, marginLeft: 4 }}>{label}</H3>
           <ListGroup>
             {list.map((c) => (
-              <ListItem key={c.id} left={<Avatar name={c.business_name || c.to_e164} size={34} />} title={c.business_name || pretty(c.to_e164)}
+              <ListItem key={c.id} left={<Avatar name={c.business_name || c.to_e164} size={34} />} title={(c.agent_notes as any)?.title || c.business_name || pretty(c.to_e164)}
                 sub={(c.headline || c.goal || c.request_text || '') + '\n' + (c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at))}
                 right={<StatusPill call={c} />} onPress={() => router.push(('/call/' + c.id) as any)} />
             ))}

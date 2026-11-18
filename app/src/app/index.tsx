@@ -7,7 +7,12 @@ import { useApp } from '../lib/state';
 import { useSession } from '../lib/useSession';
 import { pretty, schedText } from '../lib/format';
 import { DEMO_PLACES, VALENTINE, draftGroup } from '../lib/groups';
-import { AppHeader, Avatar, Bubble, H3, ListGroup, ListItem, MicBtn, Pill, Row, Screen, Small, Spinner, StatusPill, T, tap } from '../ui/kit';
+import { AppHeader, Avatar, Bubble, H3, ListGroup, ListItem, MicBtn, Pill, Row, Screen, Sheet, Small, Spinner, StatusPill, T, tap } from '../ui/kit';
+import { pickable, removeContact } from '../lib/contacts';
+import * as Clipboard from 'expo-clipboard';
+
+// Number fields take digits and one leading +.
+const cleanNum = (v: string) => String(v || '').replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
 import { Glass } from '../ui/glass';
 import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
@@ -16,7 +21,7 @@ import { BalancePill } from '../ui/balance';
 
 export default function Home() {
   const s = useSession();
-  const { api, calls, refreshCalls, profile, toast, extra, t } = useApp();
+  const { api, calls, refreshCalls, profile, identity, toast, extra, t } = useApp();
   const ins = useSafeAreaInsets();
   const params = useLocalSearchParams<{ schedule?: string; fresh?: string }>();
   const scheduleMode = params.schedule === '1';
@@ -30,6 +35,8 @@ export default function Home() {
   const multi = more.length > 0;
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState('');
+  const [picker, setPicker] = useState(false);
+  const [, bump] = useState(0);
 
   useFocusEffect(React.useCallback(() => { refreshCalls(); }, [refreshCalls]));
   useEffect(() => { if (demo) { setTo('+370 5 212 3456'); setBiz('Baltic Smile Dental'); } }, [demo]);
@@ -42,6 +49,8 @@ export default function Home() {
 
   if (s === 'welcome') return <Redirect href="/welcome" />;
   if (s === 'loading') return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
+  // New accounts verify an ID before their first call.
+  if (identity?.required) return <Redirect href="/id" />;
 
   const addPlace = () => {
     if (more.length >= 2) return;
@@ -76,7 +85,7 @@ export default function Home() {
         if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
         setText(''); await refreshCalls(); return router.push(('/call/' + d.call.id + (scheduleMode ? '?schedule=1' : '')) as any);
       }
-      if (!to.trim()) return toast('Add the number to call.');
+      // No number: the AI finds the place and its number on the server.
       const d = await api.draft(req, to.trim(), biz.trim(), undefined, lastLang);
       if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
       setText('');
@@ -92,8 +101,16 @@ export default function Home() {
   const numField = (value: string, onChange: (v: string) => void, icon: string, placeholder: string, phone?: boolean) => (
     <Row gap={6} style={{ flex: 1, backgroundColor: t.surface2, borderRadius: 999, paddingHorizontal: 12, height: 36 }}>
       <Icon name={icon} size={15} color={t.muted} />
-      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={t.muted} keyboardType={phone ? 'phone-pad' : 'default'}
+      <TextInput value={value} onChangeText={(v) => onChange(phone ? cleanNum(v) : v)} placeholder={placeholder} placeholderTextColor={t.muted} keyboardType={phone ? 'phone-pad' : 'default'}
         style={{ flex: 1, fontFamily: font[500], fontSize: 14, color: t.text }} />
+      {phone ? (
+        <Pressable onPress={async () => {
+          tap();
+          const got = cleanNum(await Clipboard.getStringAsync().catch(() => ''));
+          if (!got.replace(/\D/g, '')) return toast('There is no phone number to paste.');
+          onChange(got);
+        }} hitSlop={8} accessibilityLabel="Paste"><Icon name="paste" size={15} color={t.text2} /></Pressable>
+      ) : null}
     </Row>
   );
 
@@ -104,7 +121,7 @@ export default function Home() {
           {busy && pending ? (
             <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingVertical: 28 }}>
               <Bubble who="You" text={pending} mine />
-              <Row gap={10} style={{ marginLeft: 4 }}><Spinner /><T w={600} color={t.text2}>Writing the call card…</T></Row>
+              <Row gap={10} style={{ marginLeft: 4 }}><Spinner /><T w={600} color={t.text2}>{!multi && !to.replace(/[^0-9]/g, '') ? 'Finding the place and its number…' : 'Writing the call card…'}</T></Row>
             </View>
           ) : null}
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280, display: busy && pending ? 'none' : 'flex' }}>
@@ -134,7 +151,14 @@ export default function Home() {
             <TextInput value={text} onChangeText={setText} multiline placeholder="Request the call" placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 38, maxHeight: 130, paddingVertical: 4 }} />
             <View style={{ gap: 6, marginTop: 6 }}>
-              <Row gap={6}>{numField(to, setTo, 'phone', 'Number', true)}</Row>
+              <Row gap={6}>
+                {numField(to, setTo, 'phone', 'Number (optional)', true)}
+                {pickable(calls).length ? (
+                  <Pressable onPress={() => { tap(); setPicker(true); }} hitSlop={8} style={{ padding: 6 }} accessibilityLabel="Saved numbers">
+                    <Icon name="users" size={17} color={t.text2} />
+                  </Pressable>
+                ) : null}
+              </Row>
               {more.map((p, i) => (
                 <Row key={i} gap={6}>
                   {numField(p.to, (v) => setMore(more.map((x, j) => (j === i ? { ...x, to: v } : x))), 'phone', 'Another number', true)}
@@ -161,6 +185,25 @@ export default function Home() {
         </View>
       </Screen>
       <HistoryDrawer open={menu} onClose={() => setMenu(false)} />
+      <Sheet visible={picker} onClose={() => setPicker(false)} title="Who to call">
+        {(() => {
+          const list = pickable(calls);
+          const saved = list.filter((x) => x.saved), rec = list.filter((x) => !x.saved);
+          const row = (x: (typeof list)[number]) => (
+            <ListItem key={x.number} left={<Avatar name={x.name || x.number} size={32} />} title={x.name || pretty(x.number)} sub={pretty(x.number)}
+              right={x.saved ? (
+                <Pressable onPress={() => { tap(); removeContact(x.number); bump((n) => n + 1); }} hitSlop={8} accessibilityLabel="Remove from saved"><Icon name="x" size={16} color={t.muted} /></Pressable>
+              ) : undefined}
+              onPress={() => { tap(); setTo(pretty(x.number) || x.number); setBiz(x.name || ''); setPicker(false); }} />
+          );
+          return (
+            <View style={{ gap: 10, paddingBottom: 8 }}>
+              {saved.length ? <><H3>Saved</H3><ListGroup>{saved.map(row)}</ListGroup></> : <Small>Save a number with “Add to contacts” after a call.</Small>}
+              {rec.length ? <><H3 style={{ marginTop: 8 }}>Recent</H3><ListGroup>{rec.map(row)}</ListGroup></> : null}
+            </View>
+          );
+        })()}
+      </Sheet>
     </KeyboardAvoidingView>
   );
 }

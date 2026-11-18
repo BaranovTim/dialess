@@ -30,6 +30,7 @@
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     chevd: '<path d="M6 9l6 6 6-6"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -302,6 +303,7 @@
     console.error(e);
     if (e && e.code === 'unauthorized') { toast(e.message); go('welcome'); return; }
     if (e && e.code === 'insufficient_balance') { loadBilling(); return lowBalanceModal(e.message); }
+    if (e && e.code === 'id_required') { if (S.identity) S.identity.required = true; return go('id'); }
     toast((e && e.message) || 'Something went wrong.');
   }
   async function busy(el, fn) {
@@ -321,6 +323,7 @@
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
     if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
+    if (p[0] === 'id') return { name: 'id' };
     if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
     return { name: 'home' };
   }
@@ -368,6 +371,9 @@
     if (!S.profile) await loadMe();
     else if (S.route.name !== 'balance') loadBilling();
     if (S.route.name === 'setup') { layout('bare'); return renderSetup(); }
+    if (S.route.name === 'id') { layout('bare'); return renderId(); }
+    // New accounts verify an ID before anything else (settings and balance stay open).
+    if (needsId() && ['settings', 'balance'].indexOf(S.route.name) < 0) return go('id');
     layout('shell');
     renderSide();
     if (S.route.name === 'home') return renderHome();
@@ -382,8 +388,9 @@
   }
 
   async function loadMe() {
-    var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls()]);
+    var got = await Promise.all([Api.getProfile(), Api.getCallerId(), Api.listCalls(), Api.identity ? Api.identity().catch(function () { return null; }) : null]);
     S.profile = got[0] || {};
+    S.identity = got[3];
     if (S.profile.app_language) window.DialessI18n && window.DialessI18n.set(S.profile.app_language);
     S.callerId = got[1];
     S.calls = got[2];
@@ -422,7 +429,7 @@
     } else {
       form = '<div class="h2">Get started</div>' +
         '<p class="sub" style="margin:8px 0 20px">Enter your phone number. We text you a code, and you\'re in.</p>' +
-        '<form data-form="phone-start"><label class="field"><span>Your phone number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(L.phone || '') + '" required autofocus></label>' +
+        '<form data-form="phone-start">' + phoneField('Your phone number', L.phone || '', true) +
         '<button class="btn primary big block" style="margin-top:16px">' + ico('msg') + 'Send me a code</button></form>' +
         '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="login-step" data-step="email">Use email instead</a></p>';
     }
@@ -446,8 +453,8 @@
     var html;
     if (step === 'language') {
       var cur = (S.profile && S.profile.app_language) || 'en';
-      var needName = !(S.profile && S.profile.display_name);
-      html = '<div class="small" style="font-weight:700">Step 1 of 2</div>' +
+      var needName = !(S.profile && S.profile.display_name) && !needsId();
+      html = '<div class="small" style="font-weight:700">Step 1 of ' + (needsId() ? 3 : 2) + '</div>' +
         (needName ? '<div class="h2" style="margin-top:6px">What\'s your name?</div><p class="sub" style="margin:8px 0 12px">The AI says it calls on your behalf.</p>' +
           '<label class="field"><span>Your name</span><input id="setup-name" autocomplete="name" placeholder="Amara Okafor"></label><div style="height:22px"></div>' : '') +
         '<div class="h2" style="margin-top:6px">Which language do you read?</div>' +
@@ -458,7 +465,7 @@
         '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
     } else if (step === 'avatar') {
-      html = '<div class="small" style="font-weight:700">Step 2 of 2</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
+      html = '<div class="small" style="font-weight:700">Step 2 of ' + (needsId() ? 3 : 2) + '</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
         '<p class="sub" style="margin:8px 0 18px">It shows at the top. Click it any time to open your settings.</p>' +
         '<div id="avatar-grid">' + avatarGrid() + '</div>' +
         '<button class="btn primary big block" style="margin-top:22px" data-act="setup-done">Continue</button>';
@@ -471,8 +478,49 @@
     }
     $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + html + '</div></div>';
   }
+  // ---------------------------------------------------------------- ID check (new accounts)
+  function needsId() { return !!(S.identity && S.identity.required); }
+  function renderId() {
+    var id = S.identity || {};
+    var body;
+    if (id.verified) {
+      body = '<div class="h2" style="margin-top:6px">You\'re verified</div>' +
+        '<p class="sub" style="margin:8px 0 18px">The AI introduces you on calls as <b data-no-i18n>' + esc(id.name || '') + '</b>, the name on your ID.</p>' +
+        '<button class="btn primary big block" data-act="id-continue">Continue</button>';
+    } else if (id.status === 'processing') {
+      body = '<div class="h2" style="margin-top:6px">Checking your ID</div>' +
+        '<p class="sub" style="margin:8px 0 18px">This usually takes a minute or two. You can leave this page open.</p>' +
+        '<div class="center" style="padding:10px"><span class="pill live info">Checking</span></div>';
+      clearInterval(timers.verify);
+      timers.verify = setInterval(function () { syncId(false); }, 5000);
+    } else {
+      body = '<div class="small" style="font-weight:700">' + (id.required ? 'Last step' : 'Optional') + '</div>' +
+        '<div class="h2" style="margin-top:6px">Verify your ID</div>' +
+        '<p class="sub" style="margin:8px 0 18px">Dialess only makes calls for real people. Take a photo of your passport, ID card or driving licence, and a quick selfie. It takes about a minute.</p>' +
+        (id.error ? '<div class="notice bad" style="margin-bottom:14px">' + ico('alert') + '<div>' + esc(id.error) + '</div></div>' : '') +
+        '<button class="btn primary big block" data-act="id-start">' + ico('shield') + (id.status === 'requires_input' && !id.error ? 'Continue verifying' : id.error ? 'Try again' : 'Verify my ID') + '</button>' +
+        '<div class="notice info" style="margin-top:16px">' + ico('lock') + '<div>The AI will use the first and last name on your ID, and you can\'t change it later. Your ID photos are checked and kept by Stripe, our verification partner. Dialess only keeps your name. Deleting your account deletes them too.</div></div>' +
+        (!id.required ? '<p class="small center" style="margin-top:16px"><a class="link" href="#/settings">Not now</a></p>' : '<p class="small center" style="margin-top:16px"><a class="link" href="#/settings">Settings</a> · <a class="link" href="#" data-act="signout">Sign out</a></p>');
+    }
+    $('#main').innerHTML = '<div class="onboard"><div class="onboard-box"><div class="wordmark" style="margin-bottom:28px;padding:0"><span class="mark"></span>Dialess</div>' + body + '</div></div>';
+  }
+  async function syncId(loud) {
+    try {
+      var before = S.identity && S.identity.status;
+      S.identity = await Api.syncIdentity();
+      if (S.identity.verified) { S.profile = (await Api.getProfile()) || S.profile; clearInterval(timers.verify); }
+      if (S.route.name === 'id' && (loud || S.identity.status !== before)) renderId();
+    } catch (e) { if (loud) fail(e); }
+  }
+  // Stripe sends the user back to /?idcheck=done#/id. Read the result right away, then tidy the address.
+  async function handleIdReturn() {
+    if (!/[?&]idcheck=/.test(location.search)) return;
+    try { history.replaceState(null, '', location.pathname + (location.hash || '#/id')); } catch (e) {}
+    await syncId(true);
+  }
+
   function verifyForm() {
-    return '<form data-form="verify"><label class="field"><span>Your mobile number</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" value="' + esc(store.get('dialess-login-phone') || '') + '" required></label>' +
+    return '<form data-form="verify">' + phoneField('Your mobile number', store.get('dialess-login-phone') || '') +
       '<button class="btn primary big block" style="margin-top:14px">' + ico('phone') + 'Call me with a code</button></form>';
   }
   function verifyWaiting(code) {
@@ -519,6 +567,94 @@
       '<span class="small">' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : 'Calls from the Dialess number') + '</span></span></a></div>';
   }
 
+
+  // ---------------------------------------------------------------- phone number field with a country pop-up
+  var COUNTRIES = [['LT','Lithuania','370'],['LV','Latvia','371'],['EE','Estonia','372'],['MD','Moldova','373'],['UA','Ukraine','380'],['PL','Poland','48'],
+    ['BY','Belarus','375'],['GE','Georgia','995'],['AM','Armenia','374'],['AZ','Azerbaijan','994'],['KZ','Kazakhstan','7'],['RU','Russia','7'],['UZ','Uzbekistan','998'],
+    ['KG','Kyrgyzstan','996'],['TJ','Tajikistan','992'],['DE','Germany','49'],['GB','United Kingdom','44'],['IE','Ireland','353'],['FR','France','33'],['ES','Spain','34'],
+    ['PT','Portugal','351'],['IT','Italy','39'],['NL','Netherlands','31'],['BE','Belgium','32'],['AT','Austria','43'],['CH','Switzerland','41'],['DK','Denmark','45'],
+    ['SE','Sweden','46'],['NO','Norway','47'],['FI','Finland','358'],['CZ','Czechia','420'],['SK','Slovakia','421'],['HU','Hungary','36'],['RO','Romania','40'],
+    ['BG','Bulgaria','359'],['GR','Greece','30'],['HR','Croatia','385'],['RS','Serbia','381'],['SI','Slovenia','386'],['TR','Turkey','90'],['IL','Israel','972'],
+    ['AE','United Arab Emirates','971'],['IN','India','91'],['PK','Pakistan','92'],['BD','Bangladesh','880'],['PH','Philippines','63'],['VN','Vietnam','84'],
+    ['ID','Indonesia','62'],['CN','China','86'],['JP','Japan','81'],['KR','South Korea','82'],['NG','Nigeria','234'],['GH','Ghana','233'],['KE','Kenya','254'],
+    ['ZA','South Africa','27'],['EG','Egypt','20'],['US','United States','1'],['CA','Canada','1'],['MX','Mexico','52'],['BR','Brazil','55'],['AR','Argentina','54'],['AU','Australia','61']];
+  function ccByIso(iso) { return COUNTRIES.filter(function (c) { return c[0] === iso; })[0]; }
+  function defaultCountry() {
+    var saved = store.get('dialess-cc'); if (saved && ccByIso(saved)) return ccByIso(saved);
+    var reg = (navigator.language || '').split('-')[1];
+    return ccByIso((reg || '').toUpperCase()) || COUNTRIES[0];
+  }
+  // "+37369123456" → Moldova + "69123456". Longest matching code wins.
+  function splitPhone(raw) {
+    var v = String(raw || '').replace(/[^\d+]/g, '');
+    if (v.indexOf('00') === 0) v = '+' + v.slice(2);
+    if (v.charAt(0) === '+') {
+      var d = v.slice(1), best = null;
+      COUNTRIES.forEach(function (c) { if (d.indexOf(c[2]) === 0 && (!best || c[2].length > best[2].length)) best = c; });
+      if (best) { var pref = defaultCountry(); if (pref[2] === best[2]) best = pref; return { c: best, local: d.slice(best[2].length) }; }
+    }
+    return { c: defaultCountry(), local: v.replace(/\D/g, '') };
+  }
+  function joinPhone(code, local) {
+    var d = String(local || '').replace(/\D/g, '');
+    if (code !== '39') d = d.replace(/^0+/, ''); // drop the national 0 (Italy keeps it)
+    if (code === '370' && /^8\d{8}$/.test(d)) d = d.slice(1); // Lithuanian 8 6xx…
+    return d ? '+' + code + d : '';
+  }
+  function phoneField(label, value, autofocus) {
+    var p = splitPhone(value);
+    return '<div class="field phonefield"><span>' + esc(label) + '</span><div class="pf-row">' +
+      '<button type="button" class="pf-cc" data-act="cc-pick" data-iso="' + p.c[0] + '" aria-label="Country code">+' + p.c[2] + ' ' + ico('chevd', 'sm') + '</button>' +
+      '<input class="pf-local" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="612 34 567" value="' + esc(p.local) + '" required' + (autofocus ? ' autofocus' : '') + '>' +
+      '<button type="button" class="icon-btn ghost" data-act="paste-phone" title="Paste" aria-label="Paste">' + ico('paste', 'sm') + '</button>' +
+      '<input type="hidden" name="phone" value="' + esc(joinPhone(p.c[2], p.local)) + '"></div></div>';
+  }
+  function pfSync(pf) {
+    var iso = pf.querySelector('.pf-cc').dataset.iso, c = ccByIso(iso) || COUNTRIES[0];
+    pf.querySelector('[name=phone]').value = joinPhone(c[2], pf.querySelector('.pf-local').value);
+  }
+  function pfSetCountry(pf, c) {
+    var b = pf.querySelector('.pf-cc');
+    b.dataset.iso = c[0]; b.innerHTML = '+' + c[2] + ' ' + ico('chevd', 'sm');
+    store.set('dialess-cc', c[0]);
+    pfSync(pf);
+  }
+  // Pasted text: a full international number also picks the country; anything else keeps only digits.
+  function pfFill(pf, text) {
+    var t = String(text || '').trim(), v = t.replace(/[^\d+]/g, '');
+    if (/^(\+|00)/.test(v)) { var p = splitPhone(v); pfSetCountry(pf, p.c); pf.querySelector('.pf-local').value = p.local; }
+    else pf.querySelector('.pf-local').value = v.replace(/\D/g, '');
+    pfSync(pf);
+  }
+  function ccModal(pf) {
+    S.ccTarget = pf;
+    var list = function (q) {
+      q = String(q || '').toLowerCase().replace(/^\+/, '');
+      return COUNTRIES.filter(function (c) { return !q || c[1].toLowerCase().indexOf(q) >= 0 || c[2].indexOf(q) === 0 || c[0].toLowerCase() === q; }).map(function (c) {
+        return '<button class="option" data-act="cc-set" data-iso="' + c[0] + '"><div class="grow"><b>' + esc(c[1]) + '</b></div><span class="small">+' + c[2] + '</span></button>';
+      }).join('') || '<p class="sub">No country found.</p>';
+    };
+    modal('<div class="h2">Country code</div><label class="field" style="margin:14px 0 10px"><span>Search</span><input id="cc-q" autocomplete="off" placeholder="Country or code"></label><div id="cc-list" class="cc-list">' + list('') + '</div>');
+    var q = $('#cc-q');
+    if (q) { q.addEventListener('input', function () { $('#cc-list').innerHTML = list(q.value); }); setTimeout(function () { q.focus(); }, 50); }
+  }
+  async function readClipboard() {
+    try { return await navigator.clipboard.readText(); } catch (e) { toast('Allow paste, or long-press the field and tap Paste.'); return ''; }
+  }
+  // Phone fields take digits only (and a leading + on the number-to-call fields).
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (!el || !el.matches) return;
+    if (el.matches('.pf-local')) { var c = el.value.replace(/\D/g, ''); if (c !== el.value) el.value = c; pfSync(el.closest('.phonefield')); }
+    else if (el.matches('input[inputmode=tel]')) { var v = el.value, k = v.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, ''); if (k !== v) el.value = k; }
+  });
+  document.addEventListener('paste', function (e) {
+    var el = e.target;
+    if (!el || !el.matches || !el.matches('.pf-local')) return;
+    e.preventDefault();
+    pfFill(el.closest('.phonefield'), (e.clipboardData || window.clipboardData).getData('text'));
+  });
+
   // ---------------------------------------------------------------- home
   var EXAMPLES = ['Move my dentist visit on Wednesday to Friday afternoon. Any dentist is fine, but no extra fees.',
     'Book a table for two for Valentine’s Day dinner.',
@@ -542,7 +678,9 @@
     var n = S.placeCount || 1;
     var places = multi
       ? '<div class="places">' + [0, 1, 2].slice(0, n).map(function (i) { var d = (S.multiPrefill || [])[i] || []; return placeRow(i, d[0], d[1]); }).join('') + '</div>'
-      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number" value="' + esc(S.firstNumber != null ? S.firstNumber : (demo ? '+370 5 212 3456' : '')) + '" required></label>' +
+      : '<label class="numfield" title="Number to call">' + ico('phone', 'sm') + '<input name="to" inputmode="tel" placeholder="Number (optional)" value="' + esc(S.firstNumber != null ? S.firstNumber : (demo ? '+370 5 212 3456' : '')) + '"></label>' +
+        '<button type="button" class="icon-btn ghost" data-act="paste-to" title="Paste" aria-label="Paste">' + ico('paste', 'sm') + '</button>' +
+        (pickable().length ? '<button type="button" class="icon-btn ghost" data-act="pick-contact" title="Saved numbers" aria-label="Saved numbers">' + ico('users', 'sm') + '</button>' : '') +
         '<input type="hidden" name="business" value="' + esc(S.firstBusiness != null ? S.firstBusiness : (demo ? 'Baltic Smile Dental' : '')) + '">';
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     $('#main').innerHTML = '<div class="home">' +
@@ -682,7 +820,7 @@
       '<form class="editor" data-form="schedule"><input class="inp" type="date" name="d" value="' + esc(def.slice(0, 10)) + '" required><input class="inp" type="time" name="t" value="' + esc(def.slice(11, 16)) + '" required>' +
       '<button class="btn primary small">Schedule</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></form>' +
       (e ? '<div class="notice warn" style="margin-top:10px">' + ico('alert') + '<div>' + esc(e.message) + (e.suggestion ? ' <button class="link" data-act="schedule-at" data-at="' + esc(e.suggestion) + '">Schedule for ' + esc(fmtLocal(e.suggestion)) + ' instead</button>' : '') + '</div></div>' : '') +
-      '<p class="small" style="margin-top:10px">' + ico('clock', 'sm') + ' I only call in business hours: Mon–Fri 8:00–18:00, Sat 10:00–14:00.</p></div>';
+      '</div>';
   }
 
   function viewDraft(b) {
@@ -931,8 +1069,6 @@
     return m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(h);
   }
 
-  // Directions: the address if the call got one, else the business name (no city guessed).
-  function mapsQuery(d, c) { return String(d.address || d.business || c.business_name || '').trim(); }
   function calTimes(d) {
     var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(d.start_local || '');
     if (!m) return null;
@@ -956,8 +1092,7 @@
       left = '<div class="hero"><div class="badge-ic ok">' + ico('check') + '</div><span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' +
         '<div class="bigresult">' + bigHeadline(r.headline) + '</div><div class="sub">' + sub + '</div></div>' +
         '<div class="btn-row" style="justify-content:center">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
-        (mapsQuery(d, c) ? '<a class="btn secondary small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(mapsQuery(d, c)) + '">' + ico('pin', 'sm') + 'Directions</a>' : '') +
-        '<button class="btn secondary small" data-act="copy-result">' + ico('copy', 'sm') + 'Copy</button></div>' +
+        (hasContact(c.to_e164) ? '<span class="btn secondary small" aria-disabled="true">' + ico('check', 'sm') + 'In your contacts</span>' : '<button class="btn secondary small" data-act="add-contact">' + ico('user', 'sm') + 'Add to contacts</button>') + '</div>' +
         (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
         ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
         '<a class="btn primary big block" style="margin-top:18px" href="#/">Done</a>';
@@ -1020,7 +1155,39 @@
   // Pin, rename and archive are kept in this browser. Hold a call (or right-click it) for the menu.
   function callMeta() { return store.get('dialess-call-meta') || {}; }
   function setCallMeta(id, patch) { var m = callMeta(); m[id] = Object.assign({}, m[id], patch); store.set('dialess-call-meta', m); }
-  function callTitle(c) { var m = callMeta()[c.id] || {}; return m.title || c.business_name || pretty(c.to_e164) || 'New call'; }
+  function callTitle(c) { var m = callMeta()[c.id] || {}; return m.title || (c.agent_notes && c.agent_notes.title) || c.business_name || pretty(c.to_e164) || 'New call'; }
+  // Saved numbers (kept on this device): added from a result with "Add to contacts".
+  function contacts() { return store.get('dialess-contacts') || []; }
+  function digits(n) { return String(n || '').replace(/[^0-9]/g, ''); }
+  function hasContact(num) { var d = digits(num); return contacts().some(function (x) { return digits(x.number) === d; }); }
+  function addContact(name, num) {
+    var list = contacts().filter(function (x) { return digits(x.number) !== digits(num); });
+    list.unshift({ name: String(name || '').trim() || pretty(num), number: num });
+    store.set('dialess-contacts', list.slice(0, 100));
+  }
+  function removeContact(num) { store.set('dialess-contacts', contacts().filter(function (x) { return digits(x.number) !== digits(num); })); }
+  // Saved numbers first, then numbers called recently that are not saved.
+  function pickable() {
+    var seen = {}, out = [];
+    contacts().forEach(function (x) { seen[digits(x.number)] = 1; out.push({ name: x.name, number: x.number, saved: true }); });
+    S.calls.forEach(function (c) {
+      var d = digits(c.to_e164);
+      if (!d || seen[d] || out.length >= 40) return;
+      seen[d] = 1; out.push({ name: c.business_name || '', number: c.to_e164, saved: false });
+    });
+    return out;
+  }
+  function contactsModal() {
+    var list = pickable(), saved = list.filter(function (x) { return x.saved; }), recent = list.filter(function (x) { return !x.saved; });
+    var row = function (x) {
+      return '<div class="row contact-row"><button class="option grow" data-act="use-contact" data-num="' + esc(x.number) + '" data-name="' + esc(x.name) + '"><div class="avatar sm">' + esc(initials(x.name || x.number)) + '</div><div class="grow"><b>' + esc(x.name || pretty(x.number)) + '</b><div class="small">' + esc(pretty(x.number)) + '</div></div></button>' +
+        (x.saved ? '<button class="icon-btn ghost" data-act="forget-contact" data-num="' + esc(x.number) + '" aria-label="Remove from saved">' + ico('x', 'sm') + '</button>' : '') + '</div>';
+    };
+    modal('<div class="h2">Who to call</div>' +
+      (saved.length ? '<div class="h3" style="margin:16px 0 8px">Saved</div>' + saved.map(row).join('') : '<p class="sub" style="margin:8px 0 0">Save a number with “Add to contacts” after a call.</p>') +
+      (recent.length ? '<div class="h3" style="margin:16px 0 8px">Recent</div>' + recent.map(row).join('') : '') +
+      '<button class="btn secondary block" style="margin-top:16px" data-act="modal-close">Close</button>');
+  }
   function drawerHtml() {
     var meta = callMeta(), showArch = !!S.drawerArchived;
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
@@ -1076,7 +1243,7 @@
     $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Scheduled calls</div></div>' +
       (list.length ? '<div class="list">' + list.map(function (c) {
         return '<a class="item" href="#/call/' + esc(c.id) + '">' + ico('clock') + '<div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(c.goal || '') + '</div></div><span class="pill info">' + esc(schedText(c.scheduled_for)) + '</span></a>';
-      }).join('') + '</div>' : '<div class="card center" style="padding:28px"><p class="sub">No calls planned yet.</p><p class="small" style="margin-top:6px">Plan a call and I make it at that time, inside your limits. Only in business hours.</p></div>') +
+      }).join('') + '</div>' : '<div class="card center" style="padding:28px"><p class="sub">No calls planned yet.</p><p class="small" style="margin-top:6px">Plan a call and I make it at that time, inside your limits.</p></div>') +
       '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-new">' + ico('clock') + 'Schedule a call</button></div>';
   }
 
@@ -1087,7 +1254,7 @@
     var body = groups.map(function (g) {
       if (!g[1].length) return '';
       return '<div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
-        return '<a class="item" href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b>' +
+        return '<a class="item" href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(callTitle(c)) + '</b>' +
           '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
       }).join('') + '</div>';
     }).join('');
@@ -1180,7 +1347,7 @@
           '<form data-form="phone-confirm"><label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required autofocus></label><button class="btn primary big block" style="margin-top:14px">Confirm</button></form>' +
           '<p class="small center" style="margin-top:14px"><a class="link" href="#" data-act="phone-resend">Send a new code</a> · <a class="link" href="#" data-act="phone-change">Change number</a></p>'
         : '<p class="sub" style="margin:0 0 16px">We text you a code to confirm it\'s yours. No call needed.</p>' +
-          '<form data-form="phone-add"><label class="field"><span>Your mobile number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+370 612 34 567" required autofocus></label><button class="btn primary big block" style="margin-top:14px">' + ico('msg') + 'Send me a code</button></form>') +
+          '<form data-form="phone-add">' + phoneField('Your mobile number', '', true) + '<button class="btn primary big block" style="margin-top:14px">' + ico('msg') + 'Send me a code</button></form>') +
       '</div>';
   }
   function renderSettings() {
@@ -1192,7 +1359,10 @@
     }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">Settings</div>' +
       '<div class="card row" style="margin-top:22px"><button data-act="change-avatar" title="Change picture">' + userAvatar() + '</button>' +
-      '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
+      (p.name_verified
+        ? '<div class="grow"><b data-no-i18n>' + esc(p.display_name || '') + '</b><div class="small">' + ico('lock', 'sm') + ' Verified from your ID. The AI uses this name on calls.</div></div></div>'
+        : '<form class="grow row" data-form="name"><input class="inp grow" name="name" maxlength="80" value="' + esc(p.display_name || '') + '" placeholder="Your name" aria-label="Your name" required><button class="btn secondary small">Save</button></form></div>' +
+          (S.identity && S.identity.enabled ? '<div class="list" style="margin-top:10px"><a class="item" href="#/id">' + ico('shield') + '<div class="grow">Verify your ID<div class="small">' + (S.identity.required ? 'Needed before your first call' : 'Optional. Your calls then use the name on your ID') + '</div></div>' + ico('chev', 'sm chev') + '</a></div>' : '')) +
       '<div class="h3" style="margin:24px 0 10px 4px">Phone number</div><div class="list" id="acct-phone">' + acctPhoneHtml() + '</div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Notifications</div><div class="list"><button class="item" data-act="notif-on">' + ico('bell') + '<div class="grow">Notify me<div class="small">When a business asks you something, and when a call is done. Even when Dialess is closed.</div></div>' +
         '<span class="small" style="font-weight:700;color:var(--text)">' + (!window.Notification ? 'Not supported here' : Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in the browser' : 'Turn on') + '</span></button></div>' +
@@ -1487,6 +1657,13 @@
       if (S.route.name === 'settings') { closeModal(); renderSettings(); renderSide(); }
     },
     'setup-done': function () { go(''); },
+    'id-continue': function () { go(''); },
+    'id-start': async function (el) {
+      await busy(el, async function () {
+        try { var r = await Api.startIdentity(); location.href = r.url; }
+        catch (e) { if (e && e.code === 'already_verified') return syncId(true); if (e && e.code === 'id_processing') { S.identity.status = 'processing'; return renderId(); } fail(e); }
+      });
+    },
     'change-avatar': function () { modal('<div class="h2">Your picture</div><p class="sub" style="margin:8px 0 18px">It shows at the top. Click it to open settings.</p>' + avatarGrid() + '<button class="btn secondary block" style="margin-top:18px" data-close>Close</button>'); },
     privacy: function () {
       modal('<div class="h2">Privacy and safety</div><div class="list" style="margin-top:16px">' +
@@ -1634,6 +1811,7 @@
       return busy(el, async function () {
         var t = await Api.takeover(S.view.id);
         if (t.token) startVoice(t).catch(function (e) { fail(e); Api.handback(S.view.id).catch(function () {}); });
+        else if (t.via_phone) toast('Dialess is calling your phone. Answer it to talk to them yourself.');
       });
     },
     handback: function (el) {
@@ -1667,10 +1845,38 @@
         '<button class="btn primary block" style="margin-top:16px" data-close>Close</button>');
     },
     'copy-number': function () { copyText(cur().call.to_e164, 'Number copied'); },
-    'copy-result': function () {
-      var b = cur(), d = b.result.details || {};
-      copyText([b.result.headline, [d.provider, d.business || b.call.business_name].filter(Boolean).join(' · '), d.note].filter(Boolean).join('\n'), 'Result copied');
+    'add-contact': function () {
+      var b = cur(), d = (b.result && b.result.details) || {};
+      addContact(d.business || b.call.business_name, b.call.to_e164);
+      toast('Saved to your contacts');
+      remount();
     },
+    'pick-contact': function () { contactsModal(); },
+    'cc-pick': function (el) { ccModal(el.closest('.phonefield')); },
+    'cc-set': function (el) {
+      var pf = S.ccTarget; closeModal();
+      if (!pf || !document.body.contains(pf)) return;
+      pfSetCountry(pf, ccByIso(el.dataset.iso) || COUNTRIES[0]);
+      pf.querySelector('.pf-local').focus();
+    },
+    'paste-phone': async function (el) { var pf = el.closest('.phonefield'), t = await readClipboard(); if (t) pfFill(pf, t); },
+    'paste-to': async function () {
+      var f = $('form[data-form=draft]'), t = await readClipboard();
+      if (!f || !f.to || !t) return;
+      var v = t.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
+      if (!v.replace(/\D/g, '')) return toast('There is no phone number to paste.');
+      f.to.value = v; S.firstNumber = v;
+    },
+    'use-contact': function (el) {
+      var f = $('form[data-form=draft]');
+      closeModal();
+      if (!f) return;
+      if (f.to) f.to.value = pretty(el.dataset.num) || el.dataset.num;
+      if (f.business) f.business.value = el.dataset.name || '';
+      S.firstNumber = f.to ? f.to.value : null; S.firstBusiness = el.dataset.name || '';
+      if (f.text) f.text.focus();
+    },
+    'forget-contact': function (el) { removeContact(el.dataset.num); contactsModal(); },
     ics: function () {
       var b = cur(), d = b.result.details || {};
       var t = calTimes(d);
@@ -1739,15 +1945,15 @@
       }
     });
   }
-  function showDrafting(text, n) {
+  function showDrafting(text, n, finding) {
     var m = $('#main');
     if (!m) return;
     m.innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call' + (n > 1 ? ' ' + n + ' places' : '') + '</div></div>' +
       '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(text) + '</div></div></div>' +
-      '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble"><span class="spinner" style="vertical-align:-3px;margin-right:8px"></span>Writing the call card…</div></div></div></div>';
+      '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble"><span class="spinner" style="vertical-align:-3px;margin-right:8px"></span>' + (finding ? 'Finding the place and its number…' : 'Writing the call card…') + '</div></div></div></div>';
   }
   async function draft(text, to, business, replaces) {
-    if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1);
+    if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1, !digits(to));
     var d;
     try { d = await Api.draft(text, to, business, replaces, lastCallLang()); }
     catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
@@ -1929,6 +2135,36 @@
     hold.t = setTimeout(function () { hold.fired = true; if (navigator.vibrate) navigator.vibrate(15); callMenu(it.dataset.call); }, 480);
   });
   ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(function (ev) { document.addEventListener(ev, function () { clearTimeout(hold.t); }, true); });
+  // Swipe a chat left or right (phones): the same actions as holding it.
+  var sw = null;
+  document.addEventListener('touchstart', function (e) {
+    var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
+    sw = it && e.touches.length === 1 ? { it: it, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!sw) return;
+    var dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
+    if (!sw.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } // a scroll, not a swipe
+      if (Math.abs(dx) < 12) return;
+      sw.on = true; clearTimeout(hold.t);
+    }
+    sw.dx = dx;
+    sw.it.style.transition = 'none';
+    sw.it.style.transform = 'translateX(' + Math.max(-110, Math.min(110, dx)) + 'px)';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', function () {
+    if (!sw) return;
+    var s = sw; sw = null;
+    if (!s.on) return;
+    s.it.style.transition = 'transform .2s'; s.it.style.transform = '';
+    hold.fired = true; // the click that follows a swipe must not open the chat
+    setTimeout(function () { hold.fired = false; }, 400);
+    if (Math.abs(s.dx) > 64) { if (navigator.vibrate) navigator.vibrate(10); callMenu(s.it.dataset.call); }
+  });
+  // Holding a chat must not start selecting text (iOS / Android browsers).
+  document.addEventListener('selectstart', function (e) { if (e.target.closest && e.target.closest('.drawer, .side-item, .drawer-item')) e.preventDefault(); });
   document.addEventListener('contextmenu', function (e) {
     var it = e.target.closest && e.target.closest('.drawer-item, .side-item[data-call]');
     if (it) { e.preventDefault(); callMenu(it.dataset.call); }
@@ -1983,12 +2219,13 @@
     // A top-up paid from the phone app: hand the user straight back to the app, which counts the payment itself.
     var back = decodeURIComponent((/[?&]back=([^&#]+)/.exec(location.search) || [])[1] || '');
     if (back && /^(dialess|exp\+?[\w-]*):\/\//.test(back)) {
-      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Payment done</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
+      var idDone = /[?&]idcheck=/.test(location.search);
+      $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">' + (idDone ? 'ID sent' : 'Payment done') + '</div><p class="sub" style="margin-top:8px">Going back to the Dialess app…</p><a class="btn primary" style="margin-top:16px" href="' + esc(back) + '">Open Dialess</a></div></div>';
       location.href = back;
       return;
     }
     window.addEventListener('hashchange', function () { onRoute().catch(fail); });
-    return onRoute().then(function () { if (Api.getSession()) return handleTopupReturn(); });
+    return onRoute().then(function () { if (Api.getSession()) return Promise.all([handleTopupReturn(), handleIdReturn()]); });
   }).catch(function (e) {
     console.error(e);
     $('#app').innerHTML = '<div class="onboard"><div class="card center"><div class="h2">Dialess could not start</div><p class="sub" style="margin-top:8px">' + esc(e.message || '') + '</p><button class="btn primary" style="margin-top:16px" onclick="location.reload()">Reload</button></div></div>';

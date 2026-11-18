@@ -31,6 +31,11 @@ export type AgentNotes = {
   opening_lt?: string;
   missing_info?: string[];
   clarify?: Clarify[];
+  /** Short chat title in the user's language, e.g. "Dentist: move to Friday". */
+  title?: string;
+  /** Set when the AI looked the place up on the web because the user gave no number. */
+  address?: string;
+  found_by_ai?: boolean;
 };
 
 /** A short question asked BEFORE the call card, when the request misses something the call needs. */

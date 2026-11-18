@@ -73,7 +73,12 @@ const platformSettings = {
 };
 
 const builtIns = {
-  end_call: { type: 'system', name: 'end_call', description: '', params: { system_tool_type: 'end_call' } },
+  end_call: {
+    type: 'system',
+    name: 'end_call',
+    description: 'Hang up. Use it as soon as the goodbyes are said (theirs, or about 3 seconds after yours), and for voicemail or a menu you cannot get through.',
+    params: { system_tool_type: 'end_call' },
+  },
   play_keypad_touch_tone: {
     type: 'system',
     name: 'play_keypad_touch_tone',

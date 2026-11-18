@@ -90,3 +90,43 @@ const DISCLOSURE: Record<string, string> = {
 export function disclosureLine(lang: string, name: string): string {
   return (DISCLOSURE[lang] || DISCLOSURE.en!).replace('{name}', name);
 }
+
+// Said to the business when the user ends the call from the app (Twilio <Say>, then hang up).
+const USER_ENDED: Record<string, string> = {
+  lt: '{name} baigė pokalbį. Ačiū, viso gero!',
+  en: '{name} has ended the call. Thank you, goodbye!',
+  lv: '{name} beidza sarunu. Paldies, uz redzēšanos!',
+  et: '{name} lõpetas kõne. Aitäh, head aega!',
+  pl: '{name} zakończył rozmowę. Dziękuję, do widzenia!',
+  uk: '{name} завершив розмову. Дякую, до побачення!',
+  ru: '{name} завершил разговор. Спасибо, до свидания!',
+  de: '{name} hat das Gespräch beendet. Vielen Dank, auf Wiederhören!',
+  fr: '{name} a mis fin à l’appel. Merci, au revoir !',
+  es: '{name} ha terminado la llamada. Gracias, ¡adiós!',
+  it: '{name} ha chiuso la chiamata. Grazie, arrivederci!',
+  pt: '{name} terminou a chamada. Obrigado, adeus!',
+  tr: '{name} görüşmeyi sonlandırdı. Teşekkürler, iyi günler!',
+};
+export function userEndedLine(lang: string, name: string): string {
+  return (USER_ENDED[lang] || USER_ENDED.en!).replace('{name}', name);
+}
+
+// The AI's first words when it comes back after the user spoke directly: no new introduction.
+const BACK: Record<string, string> = {
+  lt: 'Aš vėl čia. Kuo galiu padėti toliau?',
+  en: "I'm back on the line. Where were we?",
+  lv: 'Es atkal esmu šeit. Kur mēs palikām?',
+  et: 'Olen jälle siin. Kus me pooleli jäime?',
+  pl: 'Jestem z powrotem. Na czym skończyliśmy?',
+  uk: 'Я знову на зв’язку. На чому ми зупинилися?',
+  ru: 'Я снова на связи. На чём мы остановились?',
+  de: 'Ich bin wieder da. Wo waren wir stehen geblieben?',
+  fr: 'Je suis de retour. Où en étions-nous ?',
+  es: 'Ya estoy de vuelta. ¿Dónde nos quedamos?',
+  it: 'Eccomi di nuovo. Dove eravamo rimasti?',
+  pt: 'Estou de volta. Onde é que ficámos?',
+  tr: 'Tekrar buradayım. Nerede kalmıştık?',
+};
+export function backLine(lang: string): string {
+  return BACK[lang] || BACK.en!;
+}

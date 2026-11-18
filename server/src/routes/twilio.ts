@@ -11,6 +11,7 @@ import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, retryFromDia
 import { addEvent, addTurn, listEvents } from '../core/events.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import { streamStart } from '../core/listen.ts';
+import { setUserLeg, userLeg } from '../core/live.ts';
 
 function checkSig(req: Req) {
   const ok = twilio.verifyTwilio(req.url, req.form, req.headers['x-twilio-signature'] as string | undefined);
@@ -114,6 +115,9 @@ export function registerTwilioRoutes(r: Router) {
     } else if (status === 'in-progress') {
       await moveTo(call.id, 'in_call', call.started_at ? {} : { started_at: new Date().toISOString() });
     } else if (status === 'completed') {
+      // Never rang and never answered: carriers often drop calls from abroad that show a local
+      // mobile number. If the user's own number was shown, try again from the Dialess number.
+      if (!call.started_at && call.status !== 'ringing' && (await retryFromDialess(call).catch(() => false))) return xml('<Response/>');
       if (!call.started_at) {
         await endAsFailed(call, 'no_answer', 'Nobody answered. Nothing changed.');
       } else {
@@ -126,7 +130,9 @@ export function registerTwilioRoutes(r: Router) {
       }
     } else {
       const reason = failureReasonForTwilio(status);
-      if (reason === 'failed' && (await retryFromDialess(call).catch((e) => { log.warn('retry from the Dialess number failed', e?.message); return false; }))) {
+      // A call that failed, or was refused before it ever rang, is retried once from the Dialess number.
+      const neverRang = call.status !== 'ringing' && !call.started_at;
+      if (reason && (reason === 'failed' || neverRang) && (await retryFromDialess(call).catch((e) => { log.warn('retry from the Dialess number failed', e?.message); return false; }))) {
         return xml('<Response/>');
       }
       if (reason) {
@@ -183,6 +189,38 @@ export function registerTwilioRoutes(r: Router) {
         ? { status: 'verified', twilio_caller_id_sid: req.form.OutgoingCallerIdSid || null, verified_at: new Date().toISOString() }
         : { status: 'failed' },
     );
+    return xml('<Response/>');
+  });
+
+  // Take over by phone: the user answered the call Dialess placed to their own phone.
+  // Now the business leaves the AI and joins a room with the user.
+  r.post('/twilio/join/:callId', async (req) => {
+    checkSig(req);
+    const call = await loadCall(req.params.callId!);
+    if (!call || !isLive(call.status) || !call.twilio_call_sid || userLeg(call.id) !== req.form.CallSid) return xml(twilio.twimlHangup());
+    await twilio.updateCallTwiml(call.twilio_call_sid, twilio.twimlBusinessToConference(call.id));
+    await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
+    await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak to them directly on your phone', meta: { mode: 'phone', direction: 'takeover' } });
+    return xml(twilio.twimlUserToConference(call.id));
+  });
+
+  // The user's phone leg ended (or never answered): the AI carries on.
+  r.post('/twilio/join-status/:callId', async (req) => {
+    checkSig(req);
+    const status = req.form.CallStatus || '';
+    if (!['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(status)) return xml('<Response/>');
+    const call = await loadCall(req.params.callId!);
+    if (!call || userLeg(call.id) !== req.form.CallSid) return xml('<Response/>'); // already handed back or ended
+    setUserLeg(call.id, null);
+    if (!isLive(call.status) || !call.twilio_call_sid) return xml('<Response/>');
+    if (call.speaking === 'user') {
+      // They hung up their phone: hand the call back to the AI.
+      await db.update('calls', { id: eq(call.id) }, { speaking: 'ai' });
+      await twilio.redirectCall(call.twilio_call_sid, `${config.publicUrl}/twilio/voice/${call.id}?resume=1`).catch((e) => log.warn('hand back failed', e?.message));
+      await addEvent(call, { kind: 'takeover', speaker: 'ai', text_user_lang: 'The AI is back on the call', meta: { direction: 'handback' } });
+    } else {
+      await addEvent(call, { kind: 'system', text_user_lang: "You didn't pick up, so the AI carries on.", meta: { type: 'takeover_missed' } });
+    }
     return xml('<Response/>');
   });
 

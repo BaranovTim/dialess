@@ -246,7 +246,7 @@ test('business hours and scheduling checks', async () => {
   assert.equal(localToIso('2026-11-16T09:00'), '2026-11-16T07:00:00.000Z'); // Vilnius is UTC+2 in winter
   const now = new Date('2026-11-13T10:00:00Z');
   assert.deepEqual(checkScheduleTime('2026-11-16T09:00', now), { ok: true, at: '2026-11-16T07:00:00.000Z' });
-  assert.equal((checkScheduleTime('2026-11-22T11:00', now) as any).suggestion, '2026-11-23T08:00');
+  assert.equal(checkScheduleTime('2026-11-22T23:30', now).ok, true); // any hour, even Sunday night
   assert.equal((checkScheduleTime('2026-11-12T11:00', now) as any).code, 'in_past');
   assert.equal((checkScheduleTime('2027-02-01T11:00', now) as any).code, 'too_far');
 });
@@ -284,4 +284,13 @@ test('time: start of the local month', async () => {
   const { startOfLocalMonthIso } = await import('../src/core/time.ts');
   // 16 Nov 2026 in Vilnius (UTC+2) → 1 Nov 00:00 local = 31 Oct 22:00 UTC
   assert.equal(startOfLocalMonthIso(new Date('2026-11-16T10:00:00Z')), '2026-10-31T22:00:00.000Z');
+});
+
+test('tidyName: capitals from a passport become a normal name; mixed case is kept', async () => {
+  const { tidyName } = await import('../src/core/identity.ts');
+  assert.equal(tidyName('JONAS'), 'Jonas');
+  assert.equal(tidyName('  ANNA-MARIA  O\'NEIL '), "Anna-Maria O'Neil");
+  assert.equal(tidyName('ŽYDRŪNAS'), 'Žydrūnas');
+  assert.equal(tidyName('McDonald'), 'McDonald');
+  assert.equal(tidyName(null), '');
 });

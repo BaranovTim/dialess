@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useApp } from '../lib/state';
 import { store } from '../lib/store';
 import { Btn, Field, H2, Screen, Small, Sub, T, TopBar } from '../ui/kit';
+import { PhoneField } from '../ui/phonefield';
 
 // Add a phone number to an account made with email: we text a 6-digit code, you type it in.
 // (Accounts made with a phone number are already confirmed by the sign-in code.)
@@ -40,7 +41,7 @@ export default function NumberScreen() {
           <>
             <H2>Add your phone number</H2>
             <Sub style={{ marginTop: 8, marginBottom: 18 }}>We text you a code to confirm it's yours. No call needed.</Sub>
-            <Field label="Your mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" placeholder="+370 612 34 567" />
+            <PhoneField label="Your mobile number" value={phone} onChange={setPhone} />
             <Btn title="Send me a code" icon="msg" onPress={send} disabled={phone.replace(/\D/g, '').length < 8} style={{ marginTop: 14 }} />
           </>
         )}

@@ -226,7 +226,8 @@ import { store } from './store';
       confirm: function (id) { return srv('POST', '/calls/' + id + '/confirm'); },
       answer: function (id, text) { return srv('POST', '/calls/' + id + '/answer', { answer: text }); },
       hint: function (id, text) { return srv('POST', '/calls/' + id + '/hint', { text: text }); },
-      takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'direct' }); },
+      // The app has no in-app voice line: Dialess rings the user's own phone and puts them on the call.
+      takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'phone' }); },
       handback: function (id) { return srv('POST', '/calls/' + id + '/handback'); },
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
       retry: async function (id) { return (await srv('POST', '/calls/' + id + '/retry')).call; },
@@ -239,6 +240,9 @@ import { store } from './store';
       billing: function () { return srv('GET', '/billing'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
+      identity: function () { return srv('GET', '/identity'); },
+      startIdentity: function (returnTo) { return srv('POST', '/identity/start', { return_to: returnTo }); },
+      syncIdentity: function () { return srv('POST', '/identity/sync'); },
       load: async function (id) {
         var got = await Promise.all([
           rest('calls?id=eq.' + id + '&user_id=eq.' + uid() + '&select=*'),
@@ -259,7 +263,7 @@ import { store } from './store';
       },
       listCalls: async function () {
         var got = await Promise.all([
-          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at&order=created_at.desc&limit=60'),
+          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at,agent_notes&order=created_at.desc&limit=60'),
           rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&limit=200')
         ]);
         var byId = {};
@@ -780,6 +784,8 @@ import { store } from './store';
       checkVerify: function () { return later(this._pending ? this._pending.status : 'failed'); },
       draft: function (text, to, business, replaces, callLanguage) {
         if (replaces && calls[replaces] && calls[replaces].status === 'draft') { delete calls[replaces]; delete events[replaces]; delete offers[replaces]; }
+        // No number: in demo mode the "AI" finds a made-up place for the request.
+        if (!String(to || '').replace(/[^0-9]/g, '')) { to = '+370 5 210 1500'; business = business || (/pizz|pica/i.test(text) ? 'Pizzeria Napoli' : 'Vilnius city info'); }
         var num = e164(to);
         var masked = maskCards(text);
         if (num.emergency) {
@@ -801,7 +807,6 @@ import { store } from './store';
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('Only a call that has not started can be scheduled.', 'not_draft', 409));
         if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at || '')) return Promise.reject(ApiError('Pick a date and a time.', 'bad_time', 400));
         if (at <= localNow()) return Promise.reject(ApiError('Pick a time in the future.', 'in_past', 400));
-        if (!openAt(at)) { var e = ApiError('Businesses are usually closed then (Mon–Fri 8:00–18:00, Sat 10:00–14:00).', 'closed', 400); e.suggestion = nextOpen(at); return Promise.reject(e); }
         var m = at.split(/[-T:]/), when = new Date(+m[0], +m[1] - 1, +m[2], +m[3], +m[4]);
         set(cid, { scheduled_for: when.toISOString() });
         ev(cid, { kind: 'system', text_user_lang: 'Scheduled for ' + fmt(at), meta: { type: 'scheduled', at: at } });
@@ -927,6 +932,9 @@ import { store } from './store';
         return later({ id: null, url: null, demo: true });
       },
       syncTopup: function () { return later({ paid: true, added: false, billing: clone(billingNow()) }); },
+      identity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
+      startIdentity: function () { return later({ id: null, url: null }); },
+      syncIdentity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
       load: function (cid) {
         var c = calls[cid];
         if (!c) return Promise.reject(ApiError('Call not found', 'not_found', 404));

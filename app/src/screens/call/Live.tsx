@@ -110,7 +110,7 @@ export function LiveView({ b, reload, audio }: ViewProps) {
               : <Ctl icon="volume" label={speaking ? 'You' : 'Listening'} on />}
             {!speaking ? <Ctl icon="mic" label="Take over" onPress={async () => {
               const r = await api!.takeover(c.id);
-              if (r.token) { toast('Taking over by voice works on the website for now. The AI keeps talking.'); await api!.handback(c.id); }
+              if (r.via_phone) toast('Dialess is calling your phone. Answer it to talk to them yourself.');
               reload();
             }} /> : <Ctl icon="spark" label="Hand back" onPress={() => api!.handback(c.id).then(reload)} />}
             <Ctl icon="phone-off" label="End" danger onPress={() => api!.end(c.id).then(reload)} />

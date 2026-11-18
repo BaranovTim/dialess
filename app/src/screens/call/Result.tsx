@@ -7,6 +7,7 @@ import { durText, pendingQuestion, pretty, whenText } from '../../lib/format';
 import { Bold, Btn, Card, Chip, H2, H3, IconBtn, InputBar, Notice, Pill, Row, Screen, Small, Sub, T, TopBar, toneColors } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
 import { EventRow } from './Transcript';
+import { addContact, hasContact } from '../../lib/contacts';
 import type { ViewProps } from './types';
 
 function Badge({ tone, icon }: { tone: 'ok' | 'warn' | 'bad'; icon: string }) {
@@ -68,12 +69,7 @@ export function ResultView({ b, reload }: ViewProps) {
           {calendarUrl(d, c.business_name) ? <Btn small kind="secondary" icon="cal" title="Add to calendar" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => {
             Linking.openURL(calendarUrl(d, c.business_name)!).catch(() => toast('Could not open the calendar'));
           }} /> : null}
-          {mapsQuery(d, c.business_name) ? <Btn small kind="secondary" icon="pin" title="Directions" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => {
-            const q = encodeURIComponent(mapsQuery(d, c.business_name));
-            const url = Platform.OS === 'ios' ? 'https://maps.apple.com/?q=' + q : 'https://www.google.com/maps/search/?api=1&query=' + q;
-            Linking.openURL(url).catch(() => toast('Could not open maps'));
-          }} /> : null}
-          <IconBtn name="copy" onPress={async () => { await Clipboard.setStringAsync([r.headline, sub].filter(Boolean).join('\n')); toast('Result copied'); }} />
+          <AddContactBtn name={d.business || c.business_name || ''} number={c.to_e164} />
         </Row>
         {d.summary ? <Sub style={{ textAlign: 'center', marginTop: 18 }}>{d.summary}</Sub> : null}
         {r.limit_checks?.length ? <Card style={{ marginTop: 18 }}><H3 style={{ marginBottom: 12 }}>Checked against your limits</H3><Checks list={r.limit_checks} /></Card> : null}
@@ -218,9 +214,14 @@ export function ResultView({ b, reload }: ViewProps) {
   );
 }
 
-// Directions: the address if the call got one, else the business name (no city guessed).
-function mapsQuery(d: any, businessName?: string | null): string {
-  return String(d?.address || d?.business || businessName || '').trim();
+// Saves who was called to the Dialess saved numbers, to pick on the next call.
+function AddContactBtn({ name, number }: { name: string; number: string }) {
+  const { toast } = useApp();
+  const [saved, setSaved] = useState(() => hasContact(number));
+  if (!number) return null;
+  return saved
+    ? <Btn small kind="secondary" icon="check" title="In your contacts" style={{ flex: 1, alignSelf: 'auto' }} disabled />
+    : <Btn small kind="secondary" icon="user" title="Add to contacts" style={{ flex: 1, alignSelf: 'auto' }} onPress={() => { addContact(name, number); setSaved(true); toast('Saved to your contacts'); }} />;
 }
 
 // Opens Google Calendar's "new event" page prefilled (works without calendar permissions),

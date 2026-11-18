@@ -3,7 +3,8 @@
 // History, results and settings are read straight from Supabase (row-level security), so they need no endpoint.
 import * as push from '../core/push.ts';
 import { config } from '../config.ts';
-import { db, eq, userFromToken, type AuthUser } from '../db.ts';
+import { authUserPhone, db, eq, userFromToken, type AuthUser } from '../db.ts';
+import { findPlace } from '../providers/claude.ts';
 import { limit } from '../core/ratelimit.ts';
 import { startOfLocalDayIso } from '../core/time.ts';
 import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
@@ -23,13 +24,16 @@ import {
   getProfile,
   loadOwnCall,
   verifiedCallerId,
+  dialessCallerId,
 } from '../core/calls.ts';
 import { addEvent, translateLine } from '../core/events.ts';
 import { cleanLimits, fmt } from '../core/limits.ts';
-import { deliverAnswer, pendingQuestion, pushHint } from '../core/live.ts';
+import { deliverAnswer, pendingQuestion, pushHint, setUserLeg, userLeg } from '../core/live.ts';
+import { userEndedLine } from '../core/lang.ts';
 import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
 import { maskSensitive } from '../core/safety.ts';
 import { isLive } from '../core/status.ts';
+import { requireIdentity } from '../core/identity.ts';
 
 export async function requireUser(req: Req): Promise<AuthUser> {
   const h = String(req.headers.authorization || '');
@@ -131,10 +135,12 @@ export function registerAppRoutes(r: Router) {
   // ---------------------------------------------------------------- 03 → 04 / 05 draft the call card
   r.post('/calls/draft', async (req) => {
     const user = await requireUser(req);
+    await requireIdentity(user.id);
     limit(`draft:${user.id}`, 30, 3600_000, 'Too many call cards in the last hour. Please wait a bit.');
     const rawText = reqString(req.body.request_text, 'request_text', 1000);
-    const toRaw = reqString(req.body.to, 'to (phone number)', 80);
-    const businessHint = optString(req.body.business_name, 'business_name', 120);
+    let toRaw = optString(req.body.to, 'to (phone number)', 80) || '';
+    let businessHint = optString(req.body.business_name, 'business_name', 120);
+    let placeAddress = '';
     // A redraft after the user answered the clarifying questions replaces the earlier draft.
     const replaces = optString(req.body.replaces, 'replaces', 64);
     if (replaces) await db.delete('calls', { id: eq(replaces), user_id: eq(user.id), status: eq('draft') }).catch(() => {});
@@ -144,6 +150,20 @@ export function registerAppRoutes(r: Router) {
     const userName = profile?.display_name || 'the user';
     const userLanguage = profile?.app_language || 'en';
     const caller = await verifiedCallerId(user.id);
+
+    // No number given: the AI looks up the place on the web (e.g. "order a pizza") and finds its number.
+    if (!toRaw.replace(/[^0-9]/g, '')) {
+      limit(`find:${user.id}`, 15, 3600_000, 'Too many look-ups in the last hour. Please add the number yourself.');
+      const phone = caller?.phone_e164 || (await authUserPhone(user.id).catch(() => null)) || '';
+      const place = await findPlace({ request: masked.text, country: countryOf(phone), language: userLanguage }).catch((e) => {
+        log.warn(`findPlace failed: ${String(e?.message || e)}`);
+        return null;
+      });
+      if (!place?.found) throw bad("I couldn't find a phone number for this. Add the number, or say which place and city.", 'number_not_found');
+      toRaw = place.phone;
+      businessHint = businessHint || place.business_name;
+      placeAddress = place.address;
+    }
 
     const numberCheck = checkCallee(toRaw, { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
     const base = {
@@ -220,6 +240,8 @@ export function registerAppRoutes(r: Router) {
         opening_lt: card.opening_lt,
         missing_info: card.missing_info,
         clarify: card.clarify,
+        title: card.title,
+        ...(placeAddress ? { address: placeAddress, found_by_ai: true } : {}),
       },
       status: 'draft',
     });
@@ -360,6 +382,28 @@ export function registerAppRoutes(r: Router) {
     }
     if (!call.twilio_call_sid) throw conflict('The call is not connected yet.', 'call_not_connected');
 
+    // By phone (the iPhone app, or when the browser voice library isn't set up): Dialess rings the user's own
+    // phone. The AI keeps talking until they answer; then the business and the user are put on one line.
+    const sdkReady = !!(config.twilio.apiKeySid && config.twilio.apiKeySecret && config.twilio.twimlAppSid);
+    if (req.body.mode === 'phone' || !sdkReady) {
+      if (userLeg(call.id)) return { json: { mode: 'phone', token: null, via_phone: true, already: true } };
+      const own = user.phoneConfirmed && user.phone ? user.phone : (await verifiedCallerId(user.id))?.phone_e164;
+      const mine = own && own !== (await dialessCallerId(user.id))?.phone_e164 ? own : null;
+      if (!mine) throw conflict('Add and confirm your phone number in Settings first, so I can put you on the line.', 'no_phone');
+      const from = (await dialessCallerId(user.id))?.phone_e164;
+      if (!from) throw new HttpError(503, 'no_dialess_number', 'Taking over is not available right now.');
+      const tw = await twilio.createCall({
+        to: mine,
+        from,
+        url: `${config.publicUrl}/twilio/join/${call.id}`,
+        statusCallback: `${config.publicUrl}/twilio/join-status/${call.id}`,
+        timeLimitS: config.limits.maxCallSeconds,
+      });
+      setUserLeg(call.id, tw.sid);
+      await addEvent(call, { kind: 'system', text_user_lang: `Calling your phone ${prettyLt(mine)}. Answer it to talk to them yourself. The AI keeps going until you do.`, meta: { type: 'takeover_ringing' } });
+      return { json: { mode: 'phone', token: null, via_phone: true } };
+    }
+
     const token = twilio.voiceAccessToken(user.id);
     await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
     await twilio.updateCallTwiml(call.twilio_call_sid, twilio.twimlBusinessToConference(call.id));
@@ -372,6 +416,9 @@ export function registerAppRoutes(r: Router) {
     const user = await requireUser(req);
     const call = await loadOwnCall(req.params.id!, user.id);
     if (!isLive(call.status)) throw conflict('The call has ended.', 'call_not_live');
+    const leg = userLeg(call.id);
+    setUserLeg(call.id, null);
+    if (leg && !config.simulateCalls) await twilio.hangUp(leg).catch(() => {}); // the user's phone leaves the line
     if (call.speaking !== 'user') return { json: { ok: true, already: true } };
     await db.update('calls', { id: eq(call.id) }, { speaking: 'ai' });
     if (!config.simulateCalls && call.twilio_call_sid) {
@@ -422,7 +469,20 @@ export function registerAppRoutes(r: Router) {
       const { stopSimulatedCall } = await import('../core/simulator.ts');
       stopSimulatedCall(call.id);
     } else if (call.twilio_call_sid) {
-      await twilio.hangUp(call.twilio_call_sid); // the status webhook writes the ending
+      const leg = userLeg(call.id);
+      setUserLeg(call.id, null);
+      if (leg) await twilio.hangUp(leg).catch(() => {});
+      if (call.started_at && ['in_call', 'waiting_for_user'].includes(call.status)) {
+        // Connected: the business hears that the user ended the call, then the line closes.
+        const profile = await getProfile(user.id);
+        const name = (profile?.display_name || '').trim().split(' ')[0] || 'The caller';
+        const lang = call.call_language || 'lt';
+        await twilio.updateCallTwiml(call.twilio_call_sid, twilio.twimlSayHangup(userEndedLine(lang, name), lang))
+          .catch(() => twilio.hangUp(call.twilio_call_sid!));
+      } else {
+        await twilio.hangUp(call.twilio_call_sid); // still ringing: just stop
+      }
+      // the status webhook writes the ending
     } else {
       await endAsFailed(call, 'canceled', 'You cancelled the call before it connected.');
     }
@@ -522,4 +582,16 @@ export function registerAppRoutes(r: Router) {
     log.info(`deleted ${out.deleted} calls for a user`);
     return { json: out };
   });
+}
+
+/** Rough country of the user from their phone number, used when the AI looks up a place for them. */
+function countryOf(phone: string): string {
+  const map: [string, string][] = [
+    ['+370', 'Lithuania (Vilnius unless the request says otherwise)'],
+    ['+371', 'Latvia'], ['+372', 'Estonia'], ['+375', 'Belarus'], ['+380', 'Ukraine'],
+    ['+48', 'Poland'], ['+49', 'Germany'], ['+44', 'United Kingdom'], ['+33', 'France'],
+    ['+7', 'Russia or Kazakhstan'], ['+1', 'the United States or Canada'],
+  ];
+  const hit = map.find(([p]) => phone.startsWith(p));
+  return hit ? hit[1] : 'Lithuania (Vilnius unless the request says otherwise)';
 }

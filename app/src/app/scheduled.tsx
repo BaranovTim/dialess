@@ -22,7 +22,7 @@ export default function Scheduled() {
       ) : (
         <Card style={{ alignItems: 'center', padding: 28, marginTop: 10 }}>
           <Sub style={{ textAlign: 'center' }}>No calls planned yet.</Sub>
-          <Small style={{ textAlign: 'center', marginTop: 6 }}>Plan a call and I make it at that time, inside your limits. Only in business hours.</Small>
+          <Small style={{ textAlign: 'center', marginTop: 6 }}>Plan a call and I make it at that time, inside your limits.</Small>
         </Card>
       )}
     </Screen>

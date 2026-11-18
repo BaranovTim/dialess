@@ -113,6 +113,18 @@ export function hangUp(callSid: string) {
 
 // ---------- TwiML builders ----------
 
+/** Twilio's text to speech language for a call language. */
+export function sayAttrs(lang: string): string {
+  const locale = sttLocale(lang === 'lt' ? 'lt' : lang) || 'en-GB';
+  const loc = lang === 'lt' ? 'lt-LT' : lang === 'zh' ? 'cmn-CN' : locale;
+  return `language="${xmlEscape(loc)}"`; // Twilio picks its default voice for the language, as the hang-up line does
+}
+
+/** Says one line in the call language, then hangs up. */
+export function twimlSayHangup(text: string, lang: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say ${sayAttrs(lang)}>${xmlEscape(text)}</Say><Pause length="1"/><Hangup/></Response>`;
+}
+
 export function twimlHangup(sayText?: string): string {
   const say = sayText ? `<Say language="lt-LT">${xmlEscape(sayText)}</Say>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${say}<Hangup/></Response>`;

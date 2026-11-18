@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { DEFAULT_SERVER, useApp } from '../lib/state';
 import { store } from '../lib/store';
 import { Btn, Card, Field, H1, H2, Notice, Screen, Small, Sub, T, Wordmark, Orb } from '../ui/kit';
+import { PhoneField } from '../ui/phonefield';
 
 // First screen. Phone first: number → Next → SMS code → you're in. Email + password is a fallback.
 export default function Welcome() {
@@ -80,7 +81,7 @@ export default function Welcome() {
           <Card style={{ marginTop: 22, gap: 12 }} pad={18}>
             <H2>Get started</H2>
             <Sub>Enter your phone number. We text you a code, and you're in.</Sub>
-            <Field label="Your phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" placeholder="+370 612 34 567" />
+            <PhoneField label="Your phone number" value={phone} onChange={setPhone} />
             <Btn title="Send me a code" icon="msg" onPress={sendCode} disabled={phone.replace(/\D/g, '').length < 8} />
             <Pressable onPress={() => setStep('email')} style={{ alignItems: 'center' }}><Small>Use email instead</Small></Pressable>
           </Card>

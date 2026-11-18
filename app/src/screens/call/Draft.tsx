@@ -313,7 +313,6 @@ export function DraftView(props: ViewProps) {
             {schErr.suggestion ? <Pressable onPress={() => schedule(schErr.suggestion!)}><T size={13.5} w={700} style={{ marginTop: 6, textDecorationLine: 'underline' }}>Schedule for {fmtLocal(schErr.suggestion)} instead</T></Pressable> : null}
           </Notice>
         ) : null}
-        <Small style={{ marginTop: 12 }}>I only call in business hours: Mon–Fri 8:00–18:00, Sat 10:00–14:00.</Small>
         <Btn title="Schedule" icon="clock" style={{ marginTop: 14 }} onPress={() => (isTime(sch.t) ? schedule(sch.d + 'T' + sch.t) : toast('Write the time like 15:30.'))} />
       </Sheet>
     </Screen>
@@ -325,7 +324,7 @@ function EditField({ label, value, onChange, phone, multiline }: { label: string
   return (
     <View style={{ backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 11 }}>
       <T w={600} size={12} color={t.muted}>{label}</T>
-      <TextInput value={value} onChangeText={onChange} keyboardType={phone ? 'phone-pad' : 'default'} multiline={multiline} autoFocus
+      <TextInput value={value} onChangeText={(v) => onChange(phone ? v.replace(/[^\d+ ]/g, '').replace(/(?!^)\+/g, '') : v)} keyboardType={phone ? 'phone-pad' : 'default'} multiline={multiline} autoFocus
         style={{ fontFamily: font[500], fontSize: 17, color: t.text, paddingVertical: 2, minHeight: multiline ? 80 : undefined }} />
     </View>
   );

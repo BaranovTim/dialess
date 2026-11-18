@@ -61,15 +61,12 @@ export function localToIso(local: string, tz = config.timezone): string {
 
 export type ScheduleCheck = { ok: true; at: string } | { ok: false; code: string; reason: string; suggestion?: string };
 
-/** Checks a requested call time: well-formed, in the future, within 30 days, inside business hours. */
+/** Checks a requested call time: well-formed, in the future, within 30 days. */
 export function checkScheduleTime(local: string, now = new Date()): ScheduleCheck {
   if (!LOCAL_RE.test(local)) return { ok: false, code: 'bad_time', reason: 'Pick a date and a time.' };
   const nowL = nowLocal(now).local;
   if (local <= nowL) return { ok: false, code: 'in_past', reason: 'Pick a time in the future.' };
   if (local > nowLocal(new Date(now.getTime() + 30 * 864e5)).local) return { ok: false, code: 'too_far', reason: 'Calls can be scheduled up to 30 days ahead.' };
-  if (!isOpen(local)) {
-    const suggestion = nextOpen(local);
-    return { ok: false, code: 'closed', reason: 'Businesses are usually closed then (Mon–Fri 8:00–18:00, Sat 10:00–14:00).', suggestion };
-  }
+  // Any hour is allowed: the user knows when the person or place they call picks up.
   return { ok: true, at: localToIso(local) };
 }

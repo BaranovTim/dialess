@@ -570,3 +570,14 @@ html.kb-open .toast { bottom: 16px; }
 .unsure-pick .btn { flex: 1; }
 .btn.status-ok { background: var(--ok); color: #fff; }
 .btn.status-warn { background: var(--warn-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--warn); }
+
+/* Chats in the history: no text selection or iOS callout on long-press, horizontal swipe handled by app.js. */
+.drawer-item, .drawer-item *, .side-item, .side-item * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.drawer-item, .side-item { touch-action: pan-y; }
+/* Phone number field: country code pop-up + digits + paste */
+.phonefield .pf-row { display: flex; align-items: center; gap: 8px; }
+.phonefield .pf-cc { flex: none; display: inline-flex; align-items: center; gap: 2px; font-size: 16px; font-weight: 600; color: var(--text); background: var(--surface-2); border-radius: 10px; padding: 4px 8px; }
+.phonefield .pf-cc .i { width: 14px; height: 14px; }
+.phonefield .pf-local { flex: 1; min-width: 0; }
+.phonefield .icon-btn { flex: none; width: 32px; height: 32px; }
+.cc-list { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }

@@ -2,7 +2,7 @@
 // scripts/setup-elevenlabs.ts uploads FIRST_MESSAGE and AGENT_PROMPT; the server fills the variables.
 import { prettyLt } from './numbers.ts';
 import { limitsText } from './limits.ts';
-import { disclosureLine, languageName } from './lang.ts';
+import { backLine, disclosureLine, languageName } from './lang.ts';
 import { nowLocal } from './time.ts';
 import { toolToken } from '../providers/elevenlabs.ts';
 import type { Call, Profile } from '../types.ts';
@@ -39,7 +39,7 @@ Your first message may already have stated the request. If it did, do not repeat
 7. Before hanging up, read the agreed result back (day, date, time, person, price) and wait for a clear yes. If the line is unclear, ask them to repeat. Never guess numbers.
 8. If you reach a voicemail or a phone menu you cannot get through, end the call.
 9. Every tool result may include "user_hints": short messages typed by {{user_name}} during the call. Follow them if they fit the rules above.
-10. When the goal is done or cannot be done, thank them and end the call.
+10. When the goal is done or cannot be done, thank them and say goodbye. Then end the call yourself with the end_call tool: right after they say goodbye too, or about 3 seconds after your goodbye if they say nothing. Never stay on the line after the goodbyes, and never wait for them to hang up.
 11. Some calls are personal: to chat, catch up, say hello, check in or pass on a message for {{user_name}}. That is a normal, welcome use of Dialess: never say you only call about important things. Be warm and relaxed, listen and respond kindly. Rules 5 and 6 still apply; check_offer is only needed if you agree to a date, time or price. End warmly when the conversation winds down, and do not drag it out.
 12. Do exactly what {{user_name}} asked, nothing more. Ask every question and pass on every message that is in {{user_name}}'s own words above, with the same meaning, and make sure each one is answered before you end the call. Never invent messages, feelings, memories, greetings or facts on {{user_name}}'s behalf (e.g. never say "{{user_name}} remembers you" or "sends regards" unless the request says so). If you don't know something, say you will ask {{user_name}}, or use ask_user.`;
 
@@ -65,12 +65,12 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     call_language: languageName(lang),
     // The fixed disclosure, then the request itself, so the business doesn't have to ask what the call is about.
     // Not after a hand-back: the AI is rejoining a call that is already under way.
-    first_message: [
-      disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name),
-      opts.resumeSummary ? '' : (call.agent_notes?.opening_lt || '').trim(),
-    ]
-      .filter(Boolean)
-      .join(' '),
+    // After a hand-back the AI only says it is back: the business already heard who it is.
+    first_message: opts.resumeSummary !== undefined
+      ? backLine(lang)
+      : [disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name), (call.agent_notes?.opening_lt || '').trim()]
+          .filter(Boolean)
+          .join(' '),
     user_language: languageName(call.user_language),
     business_name: call.business_name || prettyLt(call.to_e164),
     goal_lt: call.goal_lt || call.goal,
@@ -81,8 +81,8 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     limits_text: limitsText(call.limits),
     fallback_answers: fallbackText(profile),
     today: lang === 'lt' ? `${now.text}; in Lithuanian: ${now.weekdayLt}, ${now.date}` : now.text,
-    resume_context: opts.resumeSummary
-      ? `You are back on the call after ${name} spoke to the business directly. Do not start over and do not repeat what was already agreed. The call so far: ${opts.resumeSummary}`
+    resume_context: opts.resumeSummary !== undefined
+      ? `You are back on the call after ${name} spoke to the business directly. Do not start over and do not repeat what was already agreed. Do not introduce yourself again and do not repeat the AI disclosure. The call so far: ${opts.resumeSummary || '(nothing transcribed)'}`
       : 'This is the start of the call.',
   };
 }

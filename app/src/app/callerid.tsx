@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useApp } from '../lib/state';
 import { store } from '../lib/store';
 import { Btn, Card, Field, H2, Notice, Pill, Row, Screen, Small, Sub, T, TopBar } from '../ui/kit';
+import { PhoneField } from '../ui/phonefield';
 
 // Optional: show your own number when the AI calls. Twilio calls you once and you type a code
 // on the keypad, so it knows the number is yours. Without this, calls show the Dialess number.
@@ -49,7 +50,7 @@ export default function CallerIdScreen() {
           </Card>
         ) : (
           <>
-            <Field label="Your mobile number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" placeholder="+370 612 34 567" />
+            <PhoneField label="Your mobile number" value={phone} onChange={setPhone} />
             <Btn title="Call me with a code" icon="phone" onPress={start} disabled={phone.replace(/\D/g, '').length < 8} style={{ marginTop: 14 }} />
           </>
         )}

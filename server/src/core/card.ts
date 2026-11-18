@@ -23,6 +23,7 @@ export type CallCard = {
   current_booking: string;
   missing_info: string[]; // questions to ask the user before calling, if any
   clarify: Clarify[]; // the same questions with tap-able answers
+  title?: string; // short chat title in the user's language
 };
 
 const SCHEMA = {
@@ -38,6 +39,10 @@ const SCHEMA = {
       type: 'array',
       items: { type: 'string' },
       description: "If blocked: 1-3 safe calls Dialess could make instead, in the user's language (e.g. ask how much is owed and how to pay online).",
+    },
+    title: {
+      type: 'string',
+      description: "A short chat title (2-5 words) in the user's language that says who and what, e.g. \"Dentist: move to Friday\", \"Pizza for 2 tonight\", \"Chat with grandma\". No quotes, no full stop.",
     },
     business_name: { type: 'string', description: 'Who is being called, as best as can be told from the request. e.g. "Baltic Smile Dental". Empty if unknown.' },
     goal: { type: 'string', description: "The goal in one sentence, in the user's language, with exact days and dates, e.g. \"Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon\"." },
@@ -98,7 +103,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['blocked', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
+  required: ['blocked', 'title', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
 };
 
 const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses, offices or people on behalf of the user, in the language they speak (the call language).
@@ -176,6 +181,7 @@ export async function draftCard(input: {
     user_name_genitive_lt: String(out.user_name_genitive_lt || input.userName).slice(0, 120),
     current_booking: String(out.current_booking || '').slice(0, 300),
     ...clarifyFrom(out.missing_info),
+    title: String(out.title || '').replace(/["«»“”.]+$/g, '').trim().slice(0, 60),
   };
 }
 
@@ -237,5 +243,6 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
     current_booking: 'Wed 18 Nov, 10:00',
     missing_info: [],
     clarify: [],
+    title: 'Dentist: move to Friday',
   };
 }

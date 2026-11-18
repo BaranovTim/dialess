@@ -52,7 +52,18 @@ export function takeHints(callId: string): string[] {
   return list;
 }
 
+// Take over by phone: the call Dialess placed to the user's own phone (Twilio call SID), per call.
+const userLegs = new Map<string, string>();
+export function setUserLeg(callId: string, sid: string | null) {
+  if (sid) userLegs.set(callId, sid);
+  else userLegs.delete(callId);
+}
+export function userLeg(callId: string): string | null {
+  return userLegs.get(callId) ?? null;
+}
+
 export function clearLive(callId: string) {
+  userLegs.delete(callId);
   cancelWait(callId);
   hints.delete(callId);
 }

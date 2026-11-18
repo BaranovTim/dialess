@@ -2,7 +2,7 @@
 // It covers 80% of the screen from the left; the rest is dimmed. Hold a call to pin, rename,
 // archive or delete it.
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Dimensions, Easing, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Animated, Dimensions, Easing, Modal, PanResponder, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -42,13 +42,14 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
   const scheduled = calls.filter((c) => c.status === 'draft' && c.scheduled_for);
   const rest = calls.filter((c) => !(c.status === 'draft' && c.scheduled_for));
-  const titleOf = (c: Call) => meta[c.id]?.title || c.business_name || pretty(c.to_e164) || 'New call';
+  const titleOf = (c: Call) => meta[c.id]?.title || (c.agent_notes as any)?.title || c.business_name || pretty(c.to_e164) || 'New call';
   const visibleCalls = rest.filter((c) => !!meta[c.id]?.archived === showArchived)
     .sort((a, b) => (meta[b.id]?.pinned ? 1 : 0) - (meta[a.id]?.pinned ? 1 : 0));
   const archivedCount = rest.filter((c) => meta[c.id]?.archived).length;
 
   const row = (c: Call) => (
-    <Pressable key={c.id} onPress={() => go('/call/' + c.id)}
+    <SwipeRow key={c.id} onSwipe={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); setMenuFor(c); }}>
+    <Pressable onPress={() => go('/call/' + c.id)}
       onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setMenuFor(c); }} delayLongPress={350}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: pressed ? t.surface2 : 'transparent' })}>
       <Avatar name={titleOf(c)} size={34} />
@@ -61,6 +62,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
       </View>
       <StatusPill call={c} />
     </Pressable>
+    </SwipeRow>
   );
 
   return (
@@ -129,4 +131,21 @@ function MenuRow({ icon, label, onPress, danger }: { icon: string; label: string
       <T w={600} color={danger ? t.bad : t.text}>{label}</T>
     </Pressable>
   );
+}
+
+// Swipe a chat left or right: the same actions as holding it.
+function SwipeRow({ children, onSwipe }: { children: React.ReactNode; onSwipe: () => void }) {
+  const x = useRef(new Animated.Value(0)).current;
+  const cb = useRef(onSwipe); cb.current = onSwipe;
+  const pan = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_, g) => x.setValue(Math.max(-110, Math.min(110, g.dx))),
+    onPanResponderRelease: (_, g) => {
+      Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
+      if (Math.abs(g.dx) > 64) cb.current();
+    },
+    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start(),
+  })).current;
+  return <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>;
 }

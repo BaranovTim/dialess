@@ -68,3 +68,56 @@ export async function claudeText(opts: { model: string; system: string; user: st
     .join('')
     .trim();
 }
+
+export type FoundPlace = { found: boolean; business_name: string; phone: string; address: string };
+
+/**
+ * Finds the business the user wants to call (e.g. "order a pizza") and its phone number,
+ * using Claude's web search server tool. Returns found=false when nothing reliable turned up.
+ */
+export async function findPlace(opts: { request: string; country: string; city?: string; language: string }): Promise<FoundPlace> {
+  const started = Date.now();
+  const tools = [
+    { type: 'web_search_20260209', name: 'web_search', max_uses: 5 },
+    {
+      name: 'place',
+      description: 'Report the place to call and its phone number.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          found: { type: 'boolean', description: 'true only if a real phone number was found on the web.' },
+          business_name: { type: 'string' },
+          phone: { type: 'string', description: 'Phone number in international format, e.g. +370 5 123 4567. Empty if not found.' },
+          address: { type: 'string' },
+        },
+        required: ['found', 'business_name', 'phone', 'address'],
+      },
+    },
+  ];
+  const system =
+    `You find the phone number of the business or place a user wants to call. The user is in ${opts.country}${opts.city ? ` (${opts.city})` : ''}. ` +
+    'Search the web, pick one well-rated, currently open business that matches the request and is near the user, and report it with the place tool. ' +
+    'Use only a phone number you actually saw on the web. Never invent one. Never return emergency numbers. ' +
+    'If the request names a specific place, find that place. If nothing fits, call place with found=false. ' +
+    'Always finish by calling the place tool.';
+  const msgs: any[] = [{ role: 'user', content: opts.request }];
+  for (let i = 0; i < 4; i++) {
+    const r = await messages({
+      model: config.claude.fastModel,
+      max_tokens: 3000,
+      system,
+      messages: msgs,
+      tools,
+      tool_choice: { type: 'auto' },
+    });
+    const block = (r.content || []).find((b: any) => b.type === 'tool_use' && b.name === 'place');
+    if (block) {
+      log.info(`claude findPlace ${Date.now() - started}ms found=${block.input?.found}`);
+      const p = block.input || {};
+      return { found: !!p.found && !!p.phone, business_name: String(p.business_name || ''), phone: String(p.phone || ''), address: String(p.address || '') };
+    }
+    msgs.push({ role: 'assistant', content: r.content });
+    if (r.stop_reason !== 'pause_turn') msgs.push({ role: 'user', content: 'Now call the place tool with what you found.' });
+  }
+  return { found: false, business_name: '', phone: '', address: '' };
+}
