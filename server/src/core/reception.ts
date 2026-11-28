@@ -11,7 +11,7 @@ import { claudeJson } from '../providers/claude.ts';
 import { fetchCallTranscript, registerCall, toolToken } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import {
-  canTransfer, chargeMonthly, chargeReceptionCall, hoursText, isOpenAt, isOpenNow, localNow, notifyOwner, ownerLanguage, receptionCanAnswer,
+  canTransfer, chargeMonthly, chargeReceptionCall, hoursText, isOpenAt, isOpenNow, localNow, notifyOwner, ownerLanguage, receptionCanAnswer, transferLimitS,
   type Business, type ReceptionCall, type ReceptionRequest,
 } from './business.ts';
 import { languageName } from './lang.ts';
@@ -229,14 +229,15 @@ export async function answerIncoming(b: Business | null, form: Record<string, st
   if (!rc) return twilio.twimlHangup(); // Twilio retried a webhook we already answered
   live.set(rc.id, { callSid: form.CallSid || '', lines: new Map() });
 
-  const reachable = config.reception.enabled && b.receptionist_on && !!config.reception.agentId && (await receptionCanAnswer(b.user_id));
+  const hasBalance = await receptionCanAnswer(b.user_id);
+  const reachable = config.reception.enabled && b.receptionist_on && !!config.reception.agentId && hasBalance;
   if (!reachable) {
-    // Off (or no balance): straight to a person if there is one, otherwise a polite "call later".
+    // Off: straight to a person if there is one (and the balance pays for it), otherwise a polite "call later".
     const t = canTransfer(b);
-    if (b.transfer_phone && t.ok && b.phone_e164) {
+    if (b.transfer_phone && t.ok && b.phone_e164 && (await transferLimitS(b)) >= 60) {
       await db.update('reception_calls', { id: eq(rc.id) }, { status: 'transferring', transferred_to: b.transfer_phone, transfer_reason: 'Receptionist off' });
       live.get(rc.id)!.transferStartedAt = Date.now();
-      return transferTwiml(b, rc.id);
+      return await transferTwiml(b, rc.id);
     }
     await db.update('reception_calls', { id: eq(rc.id) }, { status: 'ended', outcome: 'missed', summary: b.receptionist_on ? 'Missed: the balance is empty, so the receptionist could not answer.' : 'Missed: the receptionist is switched off.' });
     if (b.receptionist_on) {
@@ -257,24 +258,26 @@ export async function answerIncoming(b: Business | null, form: Record<string, st
     });
   } catch (e: any) {
     log.error('receptionist register-call failed', e?.message);
-    if (b.transfer_phone && canTransfer(b).ok) {
+    if (b.transfer_phone && canTransfer(b).ok && (await transferLimitS(b)) >= 60) {
       await db.update('reception_calls', { id: eq(rc.id) }, { status: 'transferring', transferred_to: b.transfer_phone, transfer_reason: 'The AI could not connect' });
       live.get(rc.id)!.transferStartedAt = Date.now();
-      return transferTwiml(b, rc.id);
+      return await transferTwiml(b, rc.id);
     }
     await db.update('reception_calls', { id: eq(rc.id) }, { status: 'ended', outcome: 'missed', summary: 'Missed: the AI voice could not connect.' });
     return twilio.twimlSayHangup(unavailableLine(b), b.languages[0] || 'lt');
   }
 }
 
-function transferTwiml(b: Business, rcId: string, sayFirst?: { text: string; lang: string }): string {
+async function transferTwiml(b: Business, rcId: string, sayFirst?: { text: string; lang: string }): Promise<string> {
+  // The transfer is an outgoing call to the staff phone, paid from the balance: it lasts at most what the balance covers.
+  const limitS = await transferLimitS(b);
   return twilio.twimlTransfer({
     to: b.transfer_phone!,
     callerId: b.phone_e164!, // the business's own Dialess number (Twilio only lets us show numbers we own or the caller's)
     action: `${config.publicUrl}/twilio/reception/after-transfer/${rcId}`,
     whisperUrl: `${config.publicUrl}/twilio/reception/whisper/${rcId}`,
     ringS: config.reception.transferRingS,
-    timeLimitS: Math.max(60, config.reception.maxCallSeconds),
+    timeLimitS: Math.max(60, limitS),
     sayFirst,
   });
 }
@@ -313,6 +316,9 @@ export async function toolRequestBooking(rc: ReceptionCall, b: Business, args: a
 
 export async function toolTransfer(rc: ReceptionCall, b: Business, args: any) {
   const t = canTransfer(b);
+  if (t.ok && b.phone_e164 && (await transferLimitS(b)) < 60) {
+    return { result: 'unavailable', instruction: 'Nobody can be put through right now. Offer to take a message.' };
+  }
   if (!t.ok || !b.phone_e164) {
     return { result: 'unavailable', instruction: t.ok ? 'Nobody can pick up.' : t.why === 'closed' ? 'Nobody is in right now: the business is closed. Offer to take a message.' : 'Nobody can be put through. Offer to take a message.' };
   }
@@ -327,7 +333,7 @@ export async function toolTransfer(rc: ReceptionCall, b: Business, args: any) {
   setTimeout(async () => {
     try {
       if (l) l.transferStartedAt = Date.now();
-      await twilio.updateCallTwiml(callSid, transferTwiml(b, rc.id));
+      await twilio.updateCallTwiml(callSid, await transferTwiml(b, rc.id));
     } catch (e: any) {
       log.warn('transfer failed', e?.message);
     }

@@ -2,10 +2,13 @@
 // so the same top-up or the same call can never be counted twice.
 // The balance is the sum of the user's ledger rows.
 import { config } from '../config.ts';
-import { authUserPhone, db, eq } from '../db.ts';
+import { authUserPhone, db, eq, inList } from '../db.ts';
 import { HttpError } from '../http.ts';
 import { log } from '../log.ts';
 import type { Call } from '../types.ts';
+import crypto from 'node:crypto';
+import { welcomeIdentityKey } from './identity.ts';
+import { chargeCents, lowestPriceCents, pricePerMinuteCents, secondsCovered } from './pricing.ts';
 
 export type LedgerKind = 'welcome' | 'topup' | 'call' | 'refund' | 'adjust';
 export type LedgerRow = {
@@ -21,21 +24,29 @@ export type LedgerRow = {
 
 const B = () => config.billing;
 
-/** Price of one minute, and the least a balance must hold before a call can start. */
-export function minStartCents(): number {
-  return B().minStartCents > 0 ? B().minStartCents : B().pricePerMinuteCents;
+/** The least a balance must hold before a call can start: one minute of that call (or MIN_START_CENTS). */
+export function minStartCents(perMinuteCents = lowestPriceCents()): number {
+  return Math.max(B().minStartCents, perMinuteCents);
 }
 
-/** What a call of `seconds` costs: per second, rounded up to the cent. */
-export function costForSeconds(seconds: number): number {
-  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
-  return Math.ceil((seconds * B().pricePerMinuteCents) / 60);
+/** What a call of `seconds` costs at `perMinuteCents` (rounded up to the billing step). */
+export function costForSeconds(seconds: number, perMinuteCents = B().pricePerMinuteCents): number {
+  return chargeCents(seconds, perMinuteCents);
 }
 
 /** How many seconds of calling `cents` pays for. */
-export function secondsFor(cents: number): number {
-  if (cents <= 0 || B().pricePerMinuteCents <= 0) return 0;
-  return Math.floor((cents * 60) / B().pricePerMinuteCents);
+export function secondsFor(cents: number, perMinuteCents = lowestPriceCents()): number {
+  return secondsCovered(cents, perMinuteCents);
+}
+
+/** The price per minute of this call: by the number called and the number it shows. */
+export async function callPriceCents(call: Pick<Call, 'to_e164' | 'caller_id_id'>, fromPhone?: string | null): Promise<number> {
+  let from = fromPhone ?? null;
+  if (from === null && call.caller_id_id) {
+    const c = await db.one<{ phone_e164: string }>('caller_ids', { id: eq(call.caller_id_id), select: 'phone_e164' }).catch(() => null);
+    from = c?.phone_e164 ?? null;
+  }
+  return pricePerMinuteCents(call.to_e164 || '', from);
 }
 
 /** Adds one ledger row. Returns false when a row with this ref already exists (nothing changes). */
@@ -61,16 +72,40 @@ export async function isUnlimited(who: string | BillingUser): Promise<boolean> {
   return yes;
 }
 
+const claimKey = (kind: string, value: string) =>
+  `${kind}:` + crypto.createHmac('sha256', config.toolSecret || config.supabase.serviceKey || 'dialess').update(`welcome:${kind}:${value}`).digest('hex');
+
 /**
- * Gives the free welcome credit once per phone number confirmed by SMS (not per account),
- * so making new email accounts does not give more free calls.
- * Returns 'needs_phone' when the user could get it by confirming a phone number.
+ * Gives the free welcome credit once per person: once per phone number confirmed by SMS and,
+ * when ID checks are on, once per verified ID. The claims live in welcome_claims, which has no
+ * link to the account, so deleting the account and signing up again does not give it twice.
+ * Returns 'needs_phone' when the user could get it by confirming a phone number, and 'needs_id'
+ * while the account still has to verify its ID.
  */
-export async function ensureWelcome(user: BillingUser): Promise<'given' | 'had' | 'needs_phone' | 'off'> {
+export async function ensureWelcome(user: BillingUser): Promise<'given' | 'had' | 'needs_phone' | 'needs_id' | 'off'> {
   if (B().welcomeCreditCents <= 0) return 'off';
   const had = await db.one<LedgerRow>('balance_ledger', { user_id: eq(user.id), kind: eq('welcome'), select: 'id' });
   if (had) return 'had';
   if (!user.phoneConfirmed || !user.phone) return 'needs_phone';
+  const idKey = await welcomeIdentityKey(user.id).catch(() => null);
+  if (idKey === 'wait') return 'needs_id';
+  const keys = [claimKey('phone', user.phone), ...(idKey ? [claimKey('id', idKey)] : [])];
+  let claimed: { key: string }[];
+  try {
+    claimed = await db.select<{ key: string }>('welcome_claims', { key: inList(keys), select: 'key' });
+  } catch (e: any) {
+    // supabase/pricing.sql not run yet: no free credit rather than free credit for every new account.
+    log.error('welcome_claims table missing: no welcome credit until supabase/pricing.sql is run', e?.message || e);
+    return 'had';
+  }
+  if (claimed.length) return 'had';
+  // The phone claim is the lock: of two accounts racing with the same phone, only one inserts it.
+  const won = await db.insertIgnore('welcome_claims', { key: keys[0] }, 'key');
+  if (!won.length) return 'had';
+  if (keys[1]) {
+    const idWon = await db.insertIgnore('welcome_claims', { key: keys[1] }, 'key');
+    if (!idWon.length) return 'had';
+  }
   const added = await addLedger({ user_id: user.id, ref: `welcome:phone:${user.phone}`, kind: 'welcome', amount_cents: B().welcomeCreditCents, note: 'Welcome credit' });
   return added ? 'given' : 'had';
 }
@@ -114,7 +149,7 @@ export function money(cents: number): string {
  * Checked on Confirm. Throws 402 when the balance is too low to start a call.
  * Returns how many seconds the call may last, so it can never cost more than the balance.
  */
-export async function callAllowance(who: string | BillingUser): Promise<{ balanceCents: number; maxSeconds: number }> {
+export async function callAllowance(who: string | BillingUser, perMinuteCents = lowestPriceCents()): Promise<{ balanceCents: number; maxSeconds: number }> {
   if (!B().enabled || (await isUnlimited(who))) return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
   const user: BillingUser = typeof who === 'string' ? { id: who } : who;
   let balanceCents: number;
@@ -128,36 +163,77 @@ export async function callAllowance(who: string | BillingUser): Promise<{ balanc
     log.warn('balance unavailable, call allowed:', e?.message || e);
     return { balanceCents: 0, maxSeconds: config.limits.maxCallSeconds };
   }
-  const need = minStartCents();
+  const need = minStartCents(perMinuteCents);
   if (balanceCents < need) {
     const msg = welcome === 'needs_phone'
-      ? `Confirm your phone number in Settings to get ${money(B().welcomeCreditCents)} of free calls, or add money (calls cost ${money(B().pricePerMinuteCents)} a minute).`
-      : `Your balance is ${money(balanceCents)}. Add money to make a call (calls cost ${money(B().pricePerMinuteCents)} a minute).`;
+      ? `Confirm your phone number in Settings to get ${money(B().welcomeCreditCents)} of free calls, or add money (this call costs ${money(perMinuteCents)} a minute).`
+      : `Your balance is ${money(balanceCents)}. Add money to make this call (it costs ${money(perMinuteCents)} a minute).`;
     throw new HttpError(402, 'insufficient_balance', msg, {
       balance_cents: balanceCents,
       needed_cents: need,
       welcome_needs_phone: welcome === 'needs_phone',
     });
   }
-  return { balanceCents, maxSeconds: Math.max(60, Math.min(config.limits.maxCallSeconds, secondsFor(balanceCents))) };
+  return { balanceCents, maxSeconds: Math.max(60, Math.min(config.limits.maxCallSeconds, secondsFor(balanceCents, perMinuteCents))) };
 }
 
 /** Charges a finished call for its talk time. Safe to call more than once. Unanswered calls cost nothing. */
-export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duration_s' | 'business_name'>) {
+export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duration_s' | 'business_name' | 'to_e164' | 'caller_id_id'>) {
   if (!B().enabled) return;
-  const cents = costForSeconds(call.duration_s ?? 0);
-  if (cents <= 0) return;
+  if (!((call.duration_s ?? 0) > 0)) return;
   if (await isUnlimited(call.user_id).catch(() => false)) return;
   try {
+    const perMinute = await callPriceCents(call);
+    const cents = costForSeconds(call.duration_s ?? 0, perMinute);
+    if (cents <= 0) return;
     await addLedger({
       user_id: call.user_id,
       ref: `call:${call.id}`,
       kind: 'call',
       amount_cents: -cents,
       call_id: call.id,
-      note: `Call${call.business_name ? ` to ${call.business_name}` : ''} · ${Math.round(call.duration_s ?? 0)} s`,
+      note: `Call${call.business_name ? ` to ${call.business_name}` : ''} · ${durationText(call.duration_s ?? 0)} · ${money(perMinute)}/min`,
     });
   } catch (e: any) {
     log.error(`could not charge call ${call.id}:`, e?.message || e);
+  }
+}
+
+/** "45 s" or "2 min 10 s", with the billed minutes when billing is per minute. */
+export function durationText(seconds: number): string {
+  const s = Math.round(seconds);
+  const talk = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  return B().stepSeconds === 60 ? `${talk} (${Math.ceil(s / 60)} min billed)` : talk;
+}
+
+/**
+ * Charges an extra phone leg of a call (the user's own phone after "Take over", or a business's
+ * transfer to its staff phone). Safe to call more than once for the same leg.
+ */
+export async function chargeLeg(userId: string, legSid: string, seconds: number, perMinuteCents: number, note: string, callId?: string | null) {
+  if (!B().enabled || !legSid) return;
+  const cents = costForSeconds(seconds, perMinuteCents);
+  if (cents <= 0) return;
+  if (await isUnlimited(userId).catch(() => false)) return;
+  try {
+    await addLedger({ user_id: userId, ref: `leg:${legSid}`, kind: 'call', amount_cents: -cents, call_id: callId ?? null, note: `${note} · ${durationText(seconds)}` });
+  } catch (e: any) {
+    log.error(`could not charge call leg ${legSid}:`, e?.message || e);
+  }
+}
+
+/**
+ * Before an account is deleted: remember that its phone number had the welcome credit, so a new
+ * account with the same number does not get it again (for credits given before welcome_claims existed).
+ */
+export async function rememberWelcome(userId: string): Promise<void> {
+  try {
+    const rows = await db.select<{ ref: string }>('balance_ledger', { user_id: eq(userId), kind: eq('welcome'), select: 'ref' });
+    for (const r of rows) {
+      const phone = r.ref.startsWith('welcome:phone:') ? r.ref.slice('welcome:phone:'.length) : '';
+      if (phone) await db.insertIgnore('welcome_claims', { key: claimKey('phone', phone) }, 'key');
+    }
+  } catch (e: any) {
+    log.warn('could not remember the welcome credit before deleting the account', e?.message || e);
   }
 }

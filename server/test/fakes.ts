@@ -109,7 +109,7 @@ function claudeAnswer(body: any): any {
 }
 
 export async function startFakes(): Promise<Fakes> {
-  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [], identity_checks: [], businesses: [], reception_calls: [], reception_requests: [] };
+  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], welcome_claims: [], topups: [], identity_checks: [], businesses: [], reception_calls: [], reception_requests: [] };
   const users: { id: string; email: string; password: string }[] = [];
   const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], idSessions: [], elConversations: [], twilioTranscriptions: [], ownedNumbers: [], numberConfigs: [], sms: [] };
 

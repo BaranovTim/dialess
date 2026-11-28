@@ -439,7 +439,7 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
   const WHSEC = 'whsec_test123';
   const { base, logs } = await startServer({
     SIMULATE_CALLS: '1', TWILIO_ACCOUNT_SID: '', ELEVENLABS_API_KEY: '',
-    WELCOME_CREDIT_CENTS: '60', PRICE_PER_MINUTE_CENTS: '50',
+    WELCOME_CREDIT_CENTS: '250',
     STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_API_BASE: fakes.url, STRIPE_WEBHOOK_SECRET: WHSEC,
   });
   try {
@@ -447,20 +447,21 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
     let b = await api(base, 'GET', '/billing', undefined, A2);
     assert.equal(b.status, 200);
     b = await api(base, 'GET', '/billing', undefined, A2);
-    assert.equal(b.json.balance_cents, 60);
+    assert.equal(b.json.balance_cents, 250);
     assert.equal(b.json.can_call, true);
     assert.equal(b.json.payments, true);
     assert.equal(b.json.test_mode, true);
-    assert.deepEqual(b.json.packs_cents, [500, 1000, 2000]);
+    assert.deepEqual(b.json.packs_cents, [1000, 2500, 5000]);
 
-    // A finished call is charged per second, once, even if 'finished' is reached twice.
+    // A finished call is charged per started minute at the price for that number, once, even if 'finished' is reached twice.
     const callId = crypto.randomUUID();
-    fakes.tables.calls!.push({ id: callId, user_id: U2, status: 'ended', duration_s: 61, business_name: 'Clinic', ended_at: new Date(Date.now() - 600e3).toISOString(), created_at: new Date().toISOString() });
+    fakes.tables.calls!.push({ id: callId, user_id: U2, status: 'ended', duration_s: 61, to_e164: '+37061234567', business_name: 'Clinic', ended_at: new Date(Date.now() - 600e3).toISOString(), created_at: new Date().toISOString() });
     // The server's sweep finishes it (a result already exists), which charges it.
     fakes.tables.results!.push({ call_id: callId, user_id: U2, outcome: 'done' });
     await waitFor(() => fakes.tables.calls!.find((c) => c.id === callId)!.status === 'finished', 15_000);
     b = await api(base, 'GET', '/billing', undefined, A2);
-    assert.equal(b.json.balance_cents, 60 - 51, '61 s at €0.50/min = 51 cents');
+    assert.equal(b.json.balance_cents, 250 - 220, '61 s to a Lithuanian mobile from the US number = 2 started minutes at $1.10');
+    assert.match(b.json.ledger[0].note, /2 min billed/);
     assert.equal(b.json.ledger[0].kind, 'call');
     assert.equal(b.json.can_call, false);
 
@@ -483,7 +484,7 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
     // Unpaid: syncing adds nothing.
     let sy = await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`, undefined, A2);
     assert.equal(sy.json.paid, false);
-    assert.equal(sy.json.billing.balance_cents, 9);
+    assert.equal(sy.json.billing.balance_cents, 30);
 
     // A webhook with a bad signature is refused; a good one credits once.
     sess.payment_status = 'paid';
@@ -499,7 +500,7 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
     sy = await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`, undefined, A2);
     assert.equal(sy.json.paid, true);
     assert.equal(sy.json.added, false, 'already credited by the webhook');
-    assert.equal(sy.json.billing.balance_cents, 1009);
+    assert.equal(sy.json.billing.balance_cents, 1030);
 
     // Another user cannot sync someone else's top-up.
     assert.equal((await api(base, 'POST', `/billing/checkout/${co.json.id}/sync`)).status, 404);
@@ -518,7 +519,7 @@ test('balance: welcome credit, per-second charge, empty balance blocks, Stripe t
     // A second partial refund only takes the difference.
     await sendEvent({ type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: 'pi_test1', amount_refunded: 400 } } });
     b = await api(base, 'GET', '/billing', undefined, A2);
-    assert.equal(b.json.balance_cents, 1009 - 400);
+    assert.equal(b.json.balance_cents, 1030 - 400);
     assert.equal(b.json.ledger[0].kind, 'refund');
 
     // Now the call goes through, capped to what the balance covers.
@@ -579,6 +580,12 @@ test('launch safeguards: welcome needs a phone, daily limit survives deleting hi
     for (const t of ['profiles', 'calls', 'caller_ids', 'balance_ledger']) {
       assert.ok(!fakes.tables[t]!.some((r) => r.user_id === U4 || (t === 'profiles' && r.id === U4)), `${t} emptied`);
     }
+    // Signing up again with the same phone number does not give the free credit again.
+    fakes.tables.profiles!.push({ id: U4, display_name: 'Test', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+    const again4 = await api(base, 'GET', '/billing', undefined, A4);
+    assert.equal(again4.json.balance_cents, 0);
+    assert.ok(fakes.tables.welcome_claims!.length >= 1);
+    assert.ok(fakes.tables.welcome_claims!.every((c) => !String(c.key).includes('3706')), 'claims store a hash, not the number');
   } catch (err) {
     console.log(logs());
     throw err;

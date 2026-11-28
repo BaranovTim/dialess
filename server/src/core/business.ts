@@ -7,7 +7,8 @@ import { log } from '../log.ts';
 import * as twilio from '../providers/twilio.ts';
 import { addLedger, balanceOf, isUnlimited, money } from './billing.ts';
 import { CALL_LANGUAGES, languageName } from './lang.ts';
-import { prettyLt, toE164 } from './numbers.ts';
+import { checkCallee, prettyLt, toE164 } from './numbers.ts';
+import { chargeCents, pricePerMinuteCents, secondsCovered } from './pricing.ts';
 import { notifyUser } from './push.ts';
 
 export type Hours = Record<string, [string, string][]>; // "0" = Sunday … "6" = Saturday
@@ -151,6 +152,12 @@ export function cleanSettings(body: any): Partial<Business> {
     const e164 = toE164(raw);
     if (!e164 || !/^\+\d{7,15}$/.test(e164)) throw bad('Enter the full phone number, with the country code.', 'invalid_number');
     if (/^\+?(112|911|999|000)$/.test(e164.replace('+', ''))) throw bad('Emergency numbers cannot be used.', 'invalid_number');
+    // Calls are put through to the transfer phone at our cost: only numbers Dialess may call
+    // (callable countries, no premium-rate or service lines).
+    if (k === 'transfer_phone') {
+      const chk = checkCallee(e164, { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
+      if (!chk.ok) throw bad(chk.reason, chk.code);
+    }
     p[k] = e164;
   }
   return p;
@@ -243,12 +250,33 @@ export function canTransfer(b: Business, d = new Date()): { ok: true } | { ok: f
 
 // ---------------------------------------------------------------- billing
 
-/** What an incoming call costs: AI time at the receptionist price, transferred time at the call price. */
-export function receptionCost(aiSeconds: number, transferSeconds: number): number {
+/**
+ * Price a minute of transferred time: RECEPTION_TRANSFER_PRICE_PER_MINUTE_CENTS when set, else the
+ * normal call price for the staff phone's number shown from the business number (core/pricing.ts).
+ */
+export function transferPriceCents(staffPhone: string | null | undefined, businessNumber: string | null | undefined): number {
+  if (config.reception.transferPricePerMinuteCents > 0) return config.reception.transferPricePerMinuteCents;
+  return pricePerMinuteCents(staffPhone || '', businessNumber || null);
+}
+
+/**
+ * What an incoming call costs: AI time per second at the receptionist price; transferred time at
+ * the call price for the staff phone, rounded up like any outgoing call (it is one, to the staff phone).
+ */
+export function receptionCost(aiSeconds: number, transferSeconds: number, transferPerMinuteCents = transferPriceCents(null, null)): number {
   const ai = Math.max(0, aiSeconds || 0);
   const tr = Math.max(0, transferSeconds || 0);
   if (!ai && !tr) return 0;
-  return Math.ceil((ai * config.reception.pricePerMinuteCents) / 60) + Math.ceil((tr * config.reception.transferPricePerMinuteCents) / 60);
+  return Math.ceil((ai * config.reception.pricePerMinuteCents) / 60) + chargeCents(tr, transferPerMinuteCents);
+}
+
+/** How long a transfer to the staff phone may last: what the balance pays for (0 = not even a minute). */
+export async function transferLimitS(b: Pick<Business, 'user_id' | 'transfer_phone' | 'phone_e164'>): Promise<number> {
+  const max = Math.max(60, config.reception.maxCallSeconds);
+  if (!config.billing.enabled || (await isUnlimited(b.user_id).catch(() => false))) return max;
+  const balance = await balanceOf(b.user_id).catch(() => null);
+  if (balance === null) return max; // billing tables missing: fail open, like outgoing calls
+  return Math.min(max, secondsCovered(balance, transferPriceCents(b.transfer_phone, b.phone_e164)));
 }
 
 /** The number's monthly fee, once per 30-day period since the number was given. Safe to call often. */
@@ -279,7 +307,7 @@ export async function receptionCanAnswer(userId: string): Promise<boolean> {
 }
 
 export async function chargeReceptionCall(rc: ReceptionCall): Promise<number> {
-  const cents = receptionCost(rc.ai_seconds ?? 0, rc.transfer_seconds ?? 0);
+  const cents = receptionCost(rc.ai_seconds ?? 0, rc.transfer_seconds ?? 0, transferPriceCents(rc.transferred_to, rc.to_e164));
   if (!config.billing.enabled || cents <= 0) return 0;
   if (await isUnlimited(rc.user_id).catch(() => false)) return 0;
   try {
@@ -293,13 +321,15 @@ export async function chargeReceptionCall(rc: ReceptionCall): Promise<number> {
   return cents;
 }
 
-export function pricing() {
+export function pricing(b?: Pick<Business, 'transfer_phone' | 'phone_e164'> | null) {
+  // Without a staff phone yet, quote a Lithuanian mobile (the usual case).
+  const transfer = transferPriceCents(b?.transfer_phone || '+37061234567', b?.phone_e164 || null);
   return {
     currency: config.billing.currency,
     per_minute_cents: config.reception.pricePerMinuteCents,
-    transfer_per_minute_cents: config.reception.transferPricePerMinuteCents,
+    transfer_per_minute_cents: transfer,
     monthly_cents: config.reception.monthlyCents,
-    text: `${money(config.reception.pricePerMinuteCents)} a minute while the AI talks, ${money(config.reception.transferPricePerMinuteCents)} a minute after a transfer, and ${money(config.reception.monthlyCents)} a month for your number.`,
+    text: `${money(config.reception.pricePerMinuteCents)} a minute while the AI talks, ${money(transfer)} a minute after a transfer to your phone (each started minute), and ${money(config.reception.monthlyCents)} a month for your number.`,
   };
 }
 

@@ -12,6 +12,22 @@ function str(name: string, fallback?: string): string {
   return v.trim();
 }
 
+export type CostRate = { prefix: string; foreignUsd: number; localUsd: number; label: string };
+
+/** "+3706:0.592/0.355,+370:0.254/0.092" → rates. Bad entries are skipped. */
+export function parseCostRates(raw: string): CostRate[] {
+  const out: CostRate[] = [];
+  for (const part of raw.split(',').map((s) => s.trim()).filter(Boolean)) {
+    const m = part.match(/^\+?(\d{1,8}):([\d.]+)(?:\/([\d.]+))?$/);
+    if (!m) continue;
+    const foreign = Number(m[2]);
+    const local = m[3] !== undefined ? Number(m[3]) : foreign;
+    if (!Number.isFinite(foreign) || !Number.isFinite(local) || foreign < 0 || local < 0) continue;
+    out.push({ prefix: '+' + m[1], foreignUsd: foreign, localUsd: local, label: '+' + m[1] });
+  }
+  return out;
+}
+
 function num(name: string, fallback: number): number {
   const v = process.env[name];
   if (v === undefined || v.trim() === '') return fallback;
@@ -101,7 +117,7 @@ export const config = {
     maxCallSeconds: num('MAX_CALL_SECONDS', 240),
     maxCallsPerUserPerDay: num('MAX_CALLS_PER_DAY', 10),
     budgetUsd: num('BUDGET_USD', 80),
-    costPerMinuteUsd: num('COST_PER_MINUTE_USD', 0.45), // Twilio + ElevenLabs, rough
+    costPerMinuteUsd: num('COST_PER_MINUTE_USD', 0.8), // all-in cost of a minute, worst case (for the monthly budget switch)
     askUserTimeoutS: num('ASK_USER_TIMEOUT_S', 20),
     resultWaitS: num('RESULT_WAIT_S', 20), // wait this long for ElevenLabs' post-call webhook
   },
@@ -111,16 +127,28 @@ export const config = {
     enabled: bool('BILLING_ENABLED', true),
     currency: str('BILLING_CURRENCY', 'usd').toLowerCase(),
     // Any whole amount from this up can be added (the packs are just quick picks).
-    minTopupCents: num('MIN_TOPUP_CENTS', 500),
+    minTopupCents: num('MIN_TOPUP_CENTS', 1000), // Stripe takes 2.9% + 30c: on $5 that is 9%, on $10 6%
     maxTopupCents: num('MAX_TOPUP_CENTS', 50000),
-    pricePerMinuteCents: num('PRICE_PER_MINUTE_CENTS', 50),
+    // Prices follow what each call really costs (see core/pricing.ts): cost per minute times
+    // PRICE_MARKUP, rounded up to 5 cents. PRICE_PER_MINUTE_CENTS is the lowest price a minute
+    // (with PRICE_MARKUP=0 it is the one flat price for every call).
+    pricePerMinuteCents: num('PRICE_PER_MINUTE_CENTS', 40),
+    priceMarkup: num('PRICE_MARKUP', 1.4),
+    // Voice agent + transcription + audio streams + Claude, per connected minute (USD).
+    otherCostPerMinuteUsd: num('OTHER_COST_PER_MINUTE_USD', 0.17),
+    // Twilio's per-minute rates by destination prefix: "+3706:0.592/0.355,+370:0.254/0.092"
+    // (shown from a non-EEA number / from an EEA number). Empty = the built-in table.
+    costRates: parseCostRates(str('COST_RATES')),
+    // Calls are billed in steps of this many seconds, rounded up. 60 = per started minute,
+    // like Twilio bills us; 1 = per second.
+    stepSeconds: num('BILLING_STEP_SECONDS', 60),
     // Free credit every new account gets once, so people can try a call before paying.
     welcomeCreditCents: num('WELCOME_CREDIT_CENTS', 200),
-    // A call only starts when the balance covers at least this much (default: one minute).
+    // A call only starts when the balance covers at least this much (default: one minute of that call).
     minStartCents: num('MIN_START_CENTS', 0),
     topupPacksCents: list('TOPUP_PACKS_CENTS').map(Number).filter((n) => Number.isInteger(n) && n >= 100).length
       ? list('TOPUP_PACKS_CENTS').map(Number).filter((n) => Number.isInteger(n) && n >= 100)
-      : [500, 1000, 2000],
+      : [1000, 2500, 5000],
     // Where Stripe sends the user after paying. Defaults to PUBLIC_URL (the website).
     returnUrl: str('BILLING_RETURN_URL').replace(/\/+$/, ''),
     // Accounts that are never charged (the owner's own phone numbers, confirmed by SMS), e.g. "+37060937647".
@@ -162,7 +190,8 @@ export const config = {
     // Price of AI receptionist time, per minute, charged from the balance (cents).
     pricePerMinuteCents: num('RECEPTION_PRICE_PER_MINUTE_CENTS', 25),
     // Transferred time is a second, outgoing leg to the staff phone: charged at the normal call price.
-    transferPricePerMinuteCents: num('RECEPTION_TRANSFER_PRICE_PER_MINUTE_CENTS', num('PRICE_PER_MINUTE_CENTS', 50)),
+    // 0 (default) = the normal call price for the staff phone's number (core/pricing.ts), plus the AI price for the incoming leg.
+    transferPricePerMinuteCents: num('RECEPTION_TRANSFER_PRICE_PER_MINUTE_CENTS', 0),
     // Monthly fee for the business's own number, charged from the balance every 30 days.
     monthlyCents: num('RECEPTION_MONTHLY_CENTS', 1500),
     maxCallSeconds: num('RECEPTION_MAX_CALL_SECONDS', 600),

@@ -3,11 +3,29 @@ import { config } from '../config.ts';
 import { db, eq } from '../db.ts';
 import { bad, HttpError, type Router } from '../http.ts';
 import { log } from '../log.ts';
-import { addLedger, balanceOf, ensureWelcome, isUnlimited, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
+import { addLedger, balanceOf, callPriceCents, ensureWelcome, isUnlimited, type BillingUser, minStartCents, money, recentLedger, secondsFor } from '../core/billing.ts';
 import { createCheckout, getCheckout, sessionForPaymentIntent, stripeEnabled, verifyWebhook, type CheckoutSession } from '../providers/stripe.ts';
 import { requireUser } from './app.ts';
 import { applySession, identitySummary, startIdentity, syncIdentity } from '../core/identity.ts';
 import type { VerificationSession } from '../providers/stripe.ts';
+import { DEFAULT_COST_RATES, lowestPriceCents, pricePerMinuteCents } from '../core/pricing.ts';
+
+/** The price of the usual call (a Lithuanian mobile, from the Dialess number for it), for the balance page. */
+function typicalPriceCents(): number {
+  const to = '+37061234567';
+  const local = config.twilio.localNumbers.find((n) => n.startsWith('+370')) ?? null;
+  return pricePerMinuteCents(to, local);
+}
+
+/** The price list shown on the balance page: each kind of number, from the Dialess number. */
+function priceList() {
+  const rates = config.billing.costRates.length ? config.billing.costRates : DEFAULT_COST_RATES;
+  return rates.map((r) => {
+    const sample = (r.prefix + '1234567890').slice(0, 12);
+    const local = config.twilio.localNumbers.find((n) => n.startsWith(r.prefix.slice(0, 4))) ?? null;
+    return { prefix: r.prefix, label: r.label, cents: pricePerMinuteCents(sample, local) };
+  });
+}
 
 type Topup = { stripe_session_id: string; user_id: string; amount_cents: number; currency: string; status: string; created_at: string; paid_at: string | null };
 
@@ -95,13 +113,18 @@ async function summary(user: BillingUser) {
     test_mode: config.stripe.secretKey.startsWith('sk_test_'),
     currency: b.currency,
     balance_cents: balance,
-    price_per_minute_cents: b.pricePerMinuteCents,
+    // The usual call's price (a Lithuanian mobile); each call card shows its own exact price.
+    price_per_minute_cents: typicalPriceCents(),
+    price_from_cents: lowestPriceCents(),
+    prices: priceList(),
+    billing_step_seconds: b.stepSeconds,
     min_start_cents: minStartCents(),
-    minutes_left: Math.floor(secondsFor(balance) / 60),
+    minutes_left: Math.floor(secondsFor(balance, typicalPriceCents()) / 60),
     can_call: !b.enabled || unlimited || balance >= minStartCents(),
     unlimited,
     // The free welcome credit waits for a phone number confirmed by SMS.
     welcome_needs_phone: welcome === 'needs_phone',
+    welcome_needs_id: welcome === 'needs_id',
     welcome_credit_cents: b.welcomeCreditCents,
     packs_cents: b.topupPacksCents,
     min_topup_cents: b.minTopupCents,
@@ -115,6 +138,20 @@ export function registerBillingRoutes(r: Router) {
     const user = await requireUser(req);
     await syncPending(user.id);
     return { json: await summary(user), headers: { 'cache-control': 'no-store' } };
+  });
+
+  // The exact price of one call card (by the number called and the number it will show).
+  r.get('/calls/:id/price', async (req) => {
+    const user = await requireUser(req);
+    const call = await db.one<{ id: string; user_id: string; to_e164: string; caller_id_id: string | null; status: string }>('calls', { id: eq(req.params.id!), user_id: eq(user.id), select: 'id,user_id,to_e164,caller_id_id,status' });
+    if (!call) throw new HttpError(404, 'not_found', 'Call not found.');
+    let from: string | null = null;
+    if (call.status === 'draft') {
+      const { verifiedCallerId } = await import('../core/calls.ts');
+      from = (await verifiedCallerId(user.id, call.caller_id_id, call.to_e164))?.phone_e164 ?? null;
+    }
+    const cents = await callPriceCents(call, from);
+    return { json: { price_per_minute_cents: cents, billing_step_seconds: config.billing.stepSeconds, min_start_cents: minStartCents(cents) }, headers: { 'cache-control': 'no-store' } };
   });
 
   // Starts a Stripe Checkout for one of the top-up packs. The app opens the returned url.

@@ -227,7 +227,7 @@ test('business: sign-up choice → setup → number → incoming call → messag
     const off2 = await waitFor(() => fakes.tables.reception_calls!.find((r) => r.twilio_call_sid === 'CAin2' && r.status === 'finished'));
     assert.equal(off2.outcome, 'transferred');
     assert.equal(off2.transfer_seconds, 60);
-    assert.equal(off2.cost_cents, 50); // only the transferred minute: the AI never spoke
+    assert.equal(off2.cost_cents, 110); // only the transferred minute, at the price of a Lithuanian mobile from this number: the AI never spoke
     const nobody = await twilioPost(base, '/twilio/incoming', { From: '+37069999999', To: '+15550000000', CallSid: 'CAin3' });
     assert.match(nobody.text, /<Hangup\/>/);
   } catch (e) {

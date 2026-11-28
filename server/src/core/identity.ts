@@ -66,6 +66,24 @@ export async function requireIdentity(userId: string): Promise<void> {
   }
 }
 
+/**
+ * For the free welcome credit: 'wait' while this account still has to verify its ID, otherwise
+ * a keyed hash that is the same for every account of the same person (the document, or else the
+ * verified name), or null when the account has no ID check (older accounts, or ID checks off).
+ */
+export async function welcomeIdentityKey(userId: string): Promise<'wait' | string | null> {
+  if (!identityEnabled()) return null;
+  const p = await profileBits(userId).catch(() => null);
+  if (needsId(p)) return 'wait';
+  if (p?.name_verified !== true) return null;
+  const row = await checkRow(userId);
+  const name = [row?.first_name, row?.last_name].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+  const basis = row?.document_hash ? `doc:${row.document_hash}` : name ? `name:${name}` : '';
+  if (!basis) return null;
+  const key = config.toolSecret || config.supabase.serviceKey || 'dialess';
+  return crypto.createHmac('sha256', key).update(`welcome:${basis}`).digest('hex');
+}
+
 /** Names on documents often come in capitals (passport MRZ). "JONAS PETRAITIS" → "Jonas Petraitis". */
 export function tidyName(s: string | null | undefined): string {
   const v = String(s || '').replace(/\s+/g, ' ').trim();

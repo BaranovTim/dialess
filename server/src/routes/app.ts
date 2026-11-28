@@ -36,6 +36,8 @@ import { checkCallee, prettyLt, toE164 } from '../core/numbers.ts';
 import { maskSensitive } from '../core/safety.ts';
 import { isLive } from '../core/status.ts';
 import { requireIdentity } from '../core/identity.ts';
+import { balanceOf, callPriceCents, costForSeconds, isUnlimited, money } from '../core/billing.ts';
+import { pricePerMinuteCents, secondsCovered } from '../core/pricing.ts';
 
 export async function requireUser(req: Req): Promise<AuthUser> {
   const h = String(req.headers.authorization || '');
@@ -394,12 +396,29 @@ export function registerAppRoutes(r: Router) {
       if (!mine) throw conflict('Add and confirm your phone number in Settings first, so I can put you on the line.', 'no_phone');
       const from = (await dialessCallerId(user.id, mine))?.phone_e164;
       if (!from) throw new HttpError(503, 'no_dialess_number', 'Taking over is not available right now.');
+      // Ringing the user's phone is a second paid call: only to callable countries, and only for as
+      // long as the balance pays for both lines at once.
+      const ownChk = checkCallee(mine, { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
+      if (!ownChk.ok) throw conflict(`I can't ring your number (${ownChk.reason}). Take over in the browser instead.`, 'takeover_number_not_allowed');
+      let legLimitS = config.limits.maxCallSeconds;
+      if (config.billing.enabled && !(await isUnlimited(user).catch(() => false))) {
+        const legPrice = pricePerMinuteCents(mine, from);
+        const mainPrice = await callPriceCents(call);
+        const balance = await balanceOf(user.id).catch(() => null);
+        if (balance !== null) {
+          const soFar = call.started_at ? (Date.now() - new Date(call.started_at).getTime()) / 1000 : 0;
+          legLimitS = Math.min(legLimitS, secondsCovered(balance - costForSeconds(soFar, mainPrice), legPrice + mainPrice));
+          if (legLimitS < 60) {
+            throw new HttpError(402, 'insufficient_balance', `Your balance doesn't cover ringing your phone too (${money(legPrice)} a minute on top of this call). Add money, or take over in the browser.`);
+          }
+        }
+      }
       const tw = await twilio.createCall({
         to: mine,
         from,
         url: `${config.publicUrl}/twilio/join/${call.id}`,
         statusCallback: `${config.publicUrl}/twilio/join-status/${call.id}`,
-        timeLimitS: config.limits.maxCallSeconds,
+        timeLimitS: legLimitS,
         byoc: byocFor(from),
       });
       setUserLeg(call.id, tw.sid);

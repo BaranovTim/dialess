@@ -324,11 +324,44 @@ test('business hours, transfers, prices and the receptionist greeting', async ()
   assert.deepEqual(canTransfer({ ...b, transfer_phone: '+37061200000', transfer_when: 'never' }), { ok: false, why: 'off' });
   assert.deepEqual(canTransfer({ ...b, transfer_phone: '+37061200000', transfer_when: 'always' }), { ok: true });
   assert.equal(receptionCost(60, 0), 25);
-  assert.equal(receptionCost(30, 60), 13 + 50);
+  assert.equal(receptionCost(30, 60, 80), 13 + 80);
+  assert.equal(receptionCost(0, 61, 80), 160, 'transferred time is billed per started minute');
+  assert.throws(() => cleanSettings({ transfer_phone: '+5355512345' }), /can be called/);
   assert.equal(receptionCost(0, 0), 0);
   assert.throws(() => cleanSettings({ languages: ['xx'] }), /at least one language/);
   assert.throws(() => cleanSettings({ transfer_phone: '112' }), /full phone number|Emergency/);
   assert.equal(cleanSettings({ transfer_phone: '' }).transfer_phone, null);
   assert.equal(receptionFirstMessage({ name: 'Baltic Cuts', greeting: '', languages: ['en'] }), 'Hello, this is the AI assistant at Baltic Cuts. The call is transcribed to text; the audio is not recorded. How can I help you?');
   assert.match(receptionFirstMessage({ name: 'X', greeting: 'Sveiki!', languages: ['lt'] }), /^Laba diena! Jums atsiliepia dirbtinio intelekto asistentas – X\. .* Sveiki!$/);
+});
+
+test('pricing: price follows the real cost of each number, billed per started minute', async () => {
+  const p = await import('../src/core/pricing.ts');
+  // Lithuanian mobile from the US number: ($0.592 + $0.17) x 1.4 = $1.07 -> $1.10
+  assert.equal(p.pricePerMinuteCents('+37061234567', '+13392307521'), 110);
+  // ... from a +370 number (EEA rate): ($0.355 + $0.17) x 1.4 = $0.735 -> $0.75
+  assert.equal(p.pricePerMinuteCents('+37061234567', '+37060000000'), 75);
+  // Lithuanian landline: $0.60 from the US number, $0.40 from a +370 number
+  assert.equal(p.pricePerMinuteCents('+37052123456', null), 60);
+  assert.equal(p.pricePerMinuteCents('+37052123456', '+37060000000'), 40);
+  // Unknown destination: priced like the dearest known one
+  assert.equal(p.pricePerMinuteCents('+37369123456', null), 110);
+  assert.equal(p.lowestPriceCents(), 40);
+  // Per started minute
+  assert.equal(p.billedSeconds(1), 60);
+  assert.equal(p.billedSeconds(60), 60);
+  assert.equal(p.billedSeconds(61), 120);
+  assert.equal(p.chargeCents(0, 110), 0);
+  assert.equal(p.chargeCents(61, 110), 220);
+  assert.equal(p.secondsCovered(250, 110), 120);
+  assert.equal(p.secondsCovered(100, 110), 0);
+  // Every call brings in more than it costs, at any length, in the worst case (US number, mobile, +6c fixed Claude cost)
+  for (let s = 1; s <= 600; s++) {
+    const cost = Math.ceil(s / 60) * 0.592 + (s / 60) * 0.17 + 0.06;
+    assert.ok(p.chargeCents(s, 110) / 100 > cost, `call of ${s} s loses money`);
+  }
+  assert.deepEqual(p.parseCostRates('+3706:0.5/0.3, bad, 1:0.01'), [
+    { prefix: '+3706', foreignUsd: 0.5, localUsd: 0.3, label: '+3706' },
+    { prefix: '+1', foreignUsd: 0.01, localUsd: 0.01, label: '+1' },
+  ]);
 });

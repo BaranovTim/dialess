@@ -6,7 +6,7 @@ import { log } from '../log.ts';
 import { deleteConversation, fetchCallTranscript } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId, Profile } from '../types.ts';
-import { callAllowance, callsStartedSince, recordCallStart, type BillingUser } from './billing.ts';
+import { callAllowance, callPriceCents, rememberWelcome, callsStartedSince, recordCallStart, type BillingUser } from './billing.ts';
 import { addEvent, addTurn, listEvents } from './events.ts';
 import { clearLive } from './live.ts';
 import { prettyLt, checkCallee, pickLocalNumber } from './numbers.ts';
@@ -143,7 +143,8 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
 
   await checkSpendGuards(userId);
   // Prepaid balance: refuses the call when the balance is empty, and caps its length to what the balance covers.
-  const allowance = await callAllowance(who);
+  // The price follows the real cost: the number called and the number shown (core/pricing.ts).
+  const allowance = await callAllowance(who, await callPriceCents(call, caller.phone_e164));
 
   // Atomic draft → confirmed. A double tap cannot dial twice.
   const confirmed = await moveTo(call.id, 'confirmed', { confirmed_at: new Date().toISOString(), caller_id_id: caller.id });
@@ -208,7 +209,7 @@ export async function retryFromDialess(call: Call): Promise<boolean> {
     ? await dialessCallerId(call.user_id, call.to_e164)
     : config.twilio.localNumbers.includes(used.phone_e164) ? await defaultDialessCallerId(call.user_id) : null;
   if (!dialess || dialess.phone_e164 === used.phone_e164) return false;
-  const allowance = await callAllowance(call.user_id);
+  const allowance = await callAllowance(call.user_id, await callPriceCents(call, dialess.phone_e164));
   const notes = { ...(call.agent_notes || {}), retried_from_dialess: true };
   await db.update('calls', { id: eq(call.id) }, { caller_id_id: dialess.id, agent_notes: notes });
   await addEvent(call, { kind: 'system', text_user_lang: `Your number couldn't get through, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
@@ -446,5 +447,6 @@ export async function deleteHistory(userId: string): Promise<{ deleted: number }
 export async function deleteAccount(userId: string): Promise<void> {
   await deleteHistory(userId); // refuses while a call is live
   await redactIdentity(userId); // Stripe deletes the ID images and data
+  await rememberWelcome(userId); // the free credit stays used for this phone number
   await deleteAuthUser(userId);
 }

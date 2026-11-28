@@ -221,6 +221,14 @@ create table if not exists public.balance_ledger (
 );
 create index if not exists balance_ledger_user on public.balance_ledger (user_id, created_at desc);
 
+-- Free welcome credit: one row per phone number / verified ID that had it (keyed hash, no link
+-- to the account, so deleting the account does not free it). Only the server reads it.
+create table if not exists public.welcome_claims (
+  key         text primary key,
+  created_at  timestamptz not null default now()
+);
+alter table public.welcome_claims enable row level security;
+
 -- Stripe Checkout sessions the user opened. Paid ones are credited to balance_ledger.
 create table if not exists public.topups (
   stripe_session_id text primary key,

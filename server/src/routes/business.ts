@@ -53,7 +53,7 @@ function view(b: Business) {
     can_transfer_now: t.ok,
     first_message: receptionFirstMessage(b),
     number_pretty: b.phone_e164 ? prettyLt(b.phone_e164) : null,
-    pricing: pricing(),
+    pricing: pricing(b),
     numbers_available: config.simulateCalls || config.reception.numbers.length > 0 || !!config.reception.buyCountry,
   };
 }

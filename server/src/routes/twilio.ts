@@ -12,6 +12,8 @@ import { addEvent, addTurn, listEvents } from '../core/events.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import { streamStart } from '../core/listen.ts';
 import { setUserLeg, userLeg } from '../core/live.ts';
+import { chargeLeg } from '../core/billing.ts';
+import { pricePerMinuteCents } from '../core/pricing.ts';
 
 function checkSig(req: Req) {
   const ok = twilio.verifyTwilio(req.url, req.form, req.headers['x-twilio-signature'] as string | undefined);
@@ -210,6 +212,11 @@ export function registerTwilioRoutes(r: Router) {
     const status = req.form.CallStatus || '';
     if (!['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(status)) return xml('<Response/>');
     const call = await loadCall(req.params.callId!);
+    // The user's phone leg is a paid call of its own: charge its talk time (once per leg).
+    const legSeconds = Number(req.form.CallDuration);
+    if (call && status === 'completed' && legSeconds > 0 && req.form.CallSid) {
+      await chargeLeg(call.user_id, req.form.CallSid, legSeconds, pricePerMinuteCents(req.form.To || '', req.form.From || null), 'Your phone during the call', call.id);
+    }
     if (!call || userLeg(call.id) !== req.form.CallSid) return xml('<Response/>'); // already handed back or ended
     setUserLeg(call.id, null);
     if (!isLive(call.status) || !call.twilio_call_sid) return xml('<Response/>');
