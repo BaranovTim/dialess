@@ -75,8 +75,10 @@ export async function createCall(opts: {
   url: string;
   statusCallback: string;
   timeLimitS: number;
+  byoc?: string; // BYOC trunk SID: the call goes out through another carrier
 }): Promise<{ sid: string; status: string }> {
   const r = await twilio<{ sid: string; status: string }>('POST', '/Calls.json', [
+    ...(opts.byoc ? ([['Byoc', opts.byoc]] as [string, string][]) : []),
     ['To', opts.to],
     ['From', opts.from],
     ['Url', opts.url],

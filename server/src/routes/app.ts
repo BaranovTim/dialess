@@ -25,6 +25,8 @@ import {
   loadOwnCall,
   verifiedCallerId,
   dialessCallerId,
+  byocFor,
+  isDialessNumber,
 } from '../core/calls.ts';
 import { addEvent, translateLine } from '../core/events.ts';
 import { cleanLimits, fmt } from '../core/limits.ts';
@@ -388,9 +390,9 @@ export function registerAppRoutes(r: Router) {
     if (req.body.mode === 'phone' || !sdkReady) {
       if (userLeg(call.id)) return { json: { mode: 'phone', token: null, via_phone: true, already: true } };
       const own = user.phoneConfirmed && user.phone ? user.phone : (await verifiedCallerId(user.id))?.phone_e164;
-      const mine = own && own !== (await dialessCallerId(user.id))?.phone_e164 ? own : null;
+      const mine = own && !(await isDialessNumber(own)) ? own : null;
       if (!mine) throw conflict('Add and confirm your phone number in Settings first, so I can put you on the line.', 'no_phone');
-      const from = (await dialessCallerId(user.id))?.phone_e164;
+      const from = (await dialessCallerId(user.id, mine))?.phone_e164;
       if (!from) throw new HttpError(503, 'no_dialess_number', 'Taking over is not available right now.');
       const tw = await twilio.createCall({
         to: mine,
@@ -398,6 +400,7 @@ export function registerAppRoutes(r: Router) {
         url: `${config.publicUrl}/twilio/join/${call.id}`,
         statusCallback: `${config.publicUrl}/twilio/join-status/${call.id}`,
         timeLimitS: config.limits.maxCallSeconds,
+        byoc: byocFor(from),
       });
       setUserLeg(call.id, tw.sid);
       await addEvent(call, { kind: 'system', text_user_lang: `Calling your phone ${prettyLt(mine)}. Answer it to talk to them yourself. The AI keeps going until you do.`, meta: { type: 'takeover_ringing' } });

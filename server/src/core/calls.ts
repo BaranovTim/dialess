@@ -9,7 +9,7 @@ import type { Call, CallerId, Profile } from '../types.ts';
 import { callAllowance, callsStartedSince, recordCallStart, type BillingUser } from './billing.ts';
 import { addEvent, addTurn, listEvents } from './events.ts';
 import { clearLive } from './live.ts';
-import { prettyLt, checkCallee } from './numbers.ts';
+import { prettyLt, checkCallee, pickLocalNumber } from './numbers.ts';
 import { failureResult, linesFromEvents, writeResult, type TranscriptLine } from './result.ts';
 import { moveTo } from './status.ts';
 import { startOfLocalDayIso, startOfLocalMonthIso } from './time.ts';
@@ -30,16 +30,17 @@ export async function loadOwnCall(id: string, userId: string): Promise<Call> {
   return call;
 }
 
-export async function verifiedCallerId(userId: string, preferredId?: string | null): Promise<CallerId | null> {
+export async function verifiedCallerId(userId: string, preferredId?: string | null, to?: string): Promise<CallerId | null> {
   if (preferredId) {
     const c = await db.one<CallerId>('caller_ids', { id: eq(preferredId), user_id: eq(userId), status: eq('verified') });
-    if (c) return c;
+    // "The Dialess number" means the best Dialess number for this call: the local one for the country, if any.
+    if (c) return c.twilio_caller_id_sid === 'dialess' ? (await dialessCallerId(userId, to)) ?? c : c;
   }
   // Your own verified number first; the Dialess number only when you have none.
   const own = await db.one<CallerId>('caller_ids', {
     user_id: eq(userId), status: eq('verified'), or: '(twilio_caller_id_sid.is.null,twilio_caller_id_sid.neq.dialess)', order: 'verified_at.desc',
   });
-  return own ?? dialessCallerId(userId);
+  return own ?? dialessCallerId(userId, to);
 }
 
 /** Every number this user can call from: their own verified numbers, then the Dialess number. */
@@ -51,20 +52,47 @@ export async function callerIdChoices(userId: string): Promise<CallerId[]> {
   return dialess ? [...own, dialess] : own;
 }
 
-// No verified number of their own (or abroad, or no phone at all): calls come from the Dialess
-// number, a number owned on the Twilio account, so it needs no validation call.
+// No verified number of their own (or abroad, or no phone at all): calls come from a Dialess number.
+// That is the local number for the country being called (LOCAL_NUMBERS) when there is one, otherwise
+// the default Dialess number (DIALESS_NUMBER, or the first number owned on the Twilio account).
 let dialessNumber: string | null | undefined;
-export async function dialessCallerId(userId: string): Promise<CallerId | null> {
+async function defaultDialessNumber(): Promise<string | null> {
   if (dialessNumber === undefined) {
     dialessNumber = process.env.DIALESS_NUMBER || (await twilio.firstOwnedNumber().catch(() => null)) || null;
   }
-  if (!dialessNumber) return null;
-  const existing = await db.one<CallerId>('caller_ids', { user_id: eq(userId), phone_e164: eq(dialessNumber) });
+  return dialessNumber;
+}
+
+export async function dialessCallerId(userId: string, to?: string | null): Promise<CallerId | null> {
+  const local = to ? pickLocalNumber(to, config.twilio.localNumbers) : null;
+  const number = local || (await defaultDialessNumber());
+  if (!number) return null;
+  return dialessRow(userId, number);
+}
+
+/** The default (non-local) Dialess number: the fallback when a call from a local number fails. */
+async function defaultDialessCallerId(userId: string): Promise<CallerId | null> {
+  const number = await defaultDialessNumber();
+  return number ? dialessRow(userId, number) : null;
+}
+
+async function dialessRow(userId: string, number: string): Promise<CallerId | null> {
+  const existing = await db.one<CallerId>('caller_ids', { user_id: eq(userId), phone_e164: eq(number) });
   if (existing && existing.status === 'verified') return existing;
   const [row] = await db.insert<CallerId>('caller_ids', {
-    user_id: userId, phone_e164: dialessNumber, status: 'verified', verified_at: new Date().toISOString(), twilio_caller_id_sid: 'dialess',
+    user_id: userId, phone_e164: number, status: 'verified', verified_at: new Date().toISOString(), twilio_caller_id_sid: 'dialess',
   });
   return row ?? null;
+}
+
+/** True for any Dialess number (the default one and the local ones), never a user's own number. */
+export async function isDialessNumber(phone: string): Promise<boolean> {
+  return config.twilio.localNumbers.includes(phone) || phone === (await defaultDialessNumber());
+}
+
+/** Calls shown from a local number go out through the BYOC trunk (the carrier that owns those numbers). */
+export function byocFor(from: string): string | undefined {
+  return config.twilio.byocTrunkSid && config.twilio.localNumbers.includes(from) ? config.twilio.byocTrunkSid : undefined;
 }
 
 // ---------- spending guards ----------
@@ -107,7 +135,7 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
   if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
   await requireIdentity(userId);
 
-  const caller = await verifiedCallerId(userId, call.caller_id_id);
+  const caller = await verifiedCallerId(userId, call.caller_id_id, call.to_e164);
   if (!caller) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
 
   const check = checkCallee(call.to_e164, { allowedCountryCodes: config.allowedCountryCodes, allowlist: config.callAllowlist });
@@ -140,6 +168,7 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
     url: `${config.publicUrl}/twilio/voice/${confirmed.id}`,
     statusCallback: `${config.publicUrl}/twilio/status/${confirmed.id}`,
     timeLimitS: allowance.maxSeconds,
+    byoc: byocFor(from),
   });
   try {
     let tw: { sid: string; status: string };
@@ -147,8 +176,12 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
       tw = await dial(caller.phone_e164);
     } catch (e: any) {
       // Twilio refused the user's own number as caller ID (for example a number saved on an old
-      // draft that Twilio never validated): place the call from the Dialess number instead.
-      const dialess = caller.twilio_caller_id_sid === 'dialess' ? null : await dialessCallerId(userId);
+      // draft that Twilio never validated), or the local number's carrier refused the call:
+      // place the call from the Dialess number instead (the default one after a local number).
+      const dialess = caller.twilio_caller_id_sid !== 'dialess'
+        ? await dialessCallerId(userId, confirmed.to_e164)
+        : config.twilio.localNumbers.includes(caller.phone_e164) ? await defaultDialessCallerId(userId) : null;
+      if (dialess && dialess.phone_e164 === caller.phone_e164) throw e;
       if (!dialess) throw e;
       log.warn('createCall from the user\'s number failed, retrying from the Dialess number', e?.message);
       tw = await dial(dialess.phone_e164);
@@ -165,13 +198,16 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
 }
 
 // When the call from the user's own number is rejected before it rings (some carriers block calls
-// from abroad that show a local mobile number), try once more from the Dialess number.
+// from abroad that show a local mobile number), try once more from the Dialess number. A call from a
+// local Dialess number that fails the same way is tried once more from the default Dialess number.
 export async function retryFromDialess(call: Call): Promise<boolean> {
   if (call.started_at || (call.agent_notes as any)?.retried_from_dialess) return false;
   const used = call.caller_id_id ? await db.one<CallerId>('caller_ids', { id: eq(call.caller_id_id) }) : null;
-  if (!used || used.twilio_caller_id_sid === 'dialess') return false;
-  const dialess = await dialessCallerId(call.user_id);
-  if (!dialess) return false;
+  if (!used) return false;
+  const dialess = used.twilio_caller_id_sid !== 'dialess'
+    ? await dialessCallerId(call.user_id, call.to_e164)
+    : config.twilio.localNumbers.includes(used.phone_e164) ? await defaultDialessCallerId(call.user_id) : null;
+  if (!dialess || dialess.phone_e164 === used.phone_e164) return false;
   const allowance = await callAllowance(call.user_id);
   const notes = { ...(call.agent_notes || {}), retried_from_dialess: true };
   await db.update('calls', { id: eq(call.id) }, { caller_id_id: dialess.id, agent_notes: notes });
@@ -182,6 +218,7 @@ export async function retryFromDialess(call: Call): Promise<boolean> {
     url: `${config.publicUrl}/twilio/voice/${call.id}`,
     statusCallback: `${config.publicUrl}/twilio/status/${call.id}`,
     timeLimitS: allowance.maxSeconds,
+    byoc: byocFor(dialess.phone_e164),
   });
   await db.update('calls', { id: eq(call.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
   log.info('retried a failed call from the Dialess number');

@@ -12,7 +12,7 @@ process.env.ELEVENLABS_WEBHOOK_SECRET = 'wsec_test';
 process.env.TOOL_SECRET = 'tool-secret';
 process.env.PUBLIC_URL = 'https://mycompany.com';
 
-const { toE164, checkCallee, prettyLt } = await import('../src/core/numbers.ts');
+const { toE164, checkCallee, prettyLt, callingCode, pickLocalNumber } = await import('../src/core/numbers.ts');
 const { maskSensitive, maskDeep } = await import('../src/core/safety.ts');
 const { checkOffer, cleanLimits, fmt, sameProvider, normLocal } = await import('../src/core/limits.ts');
 const { twilioSignature, injectAfterResponseOpen, transcriptionStart, voiceAccessToken } = await import('../src/providers/twilio.ts');
@@ -293,4 +293,18 @@ test('tidyName: capitals from a passport become a normal name; mixed case is kep
   assert.equal(tidyName('ŽYDRŪNAS'), 'Žydrūnas');
   assert.equal(tidyName('McDonald'), 'McDonald');
   assert.equal(tidyName(null), '');
+});
+
+test('each call picks the local caller number for the country it calls', () => {
+  assert.equal(callingCode('+37061234567'), '370');
+  assert.equal(callingCode('+12025550123'), '1');
+  assert.equal(callingCode('+447700900123'), '44');
+  assert.equal(callingCode('+3725123456'), '372');
+  assert.equal(callingCode('112'), null);
+  const local = ['+37052000000', '+37060000000', '+48221234567'];
+  assert.equal(pickLocalNumber('+37061234567', local), '+37060000000'); // mobile → the mobile number
+  assert.equal(pickLocalNumber('+37052123456', local), '+37052000000'); // Vilnius landline → the landline number
+  assert.equal(pickLocalNumber('+48601234567', local), '+48221234567');
+  assert.equal(pickLocalNumber('+4930123456', local), null); // no German number: the default number is used
+  assert.equal(pickLocalNumber('+37061234567', []), null);
 });

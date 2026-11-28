@@ -138,6 +138,15 @@ Sign in on the website first with the owner account. Only accounts in `ADMIN_PHO
 can read the numbers (`GET /admin/stats?days=7|30|90|365|0`); when both are empty, the `UNLIMITED_PHONES` accounts are the admins.
 Phone numbers are partly hidden on the page. No SQL is needed: it reads the existing tables with the service key.
 
+## 3d. Local caller numbers per country
+
+Each call shows a local number for the country it calls, when you have one, and the US number otherwise.
+
+- `LOCAL_NUMBERS`: comma-separated E.164 numbers, e.g. `+37060000000,+48221234567`. With several in one country, the one sharing the longest prefix with the destination wins (a mobile number for mobiles).
+- `TWILIO_BYOC_TRUNK_SID`: the Twilio BYOC trunk (`BY...`) pointing at the carrier that owns those numbers (Telnyx). Calls from a local number go out through it, at Twilio's $0.004/min BYOC fee plus the carrier's rate.
+- `DIALESS_NUMBER`: the default number for every other country.
+- If a local number's call is refused before it rings, it is tried once more from `DIALESS_NUMBER`.
+
 ## 4. Safety promises and where they are enforced
 
 | Promise | Enforced by |

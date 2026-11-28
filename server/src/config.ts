@@ -79,6 +79,12 @@ export const config = {
     // Live call audio for the user's screen (ringing, the business, the AI): a Media Stream fork, not recorded.
     liveAudio: bool('LIVE_AUDIO', true),
     apiBase: str('TWILIO_API_BASE', 'https://api.twilio.com').replace(/\/+$/, ''),
+    // Local caller numbers, one or more per country (e.g. "+37052000000,+48221234567"). A call to a country
+    // listed here shows that country's number; other calls show DIALESS_NUMBER (the US number).
+    localNumbers: list('LOCAL_NUMBERS').map((p) => '+' + p.replace(/\D/g, '')).filter((p) => p.length > 6),
+    // BYOC trunk (BY...) to another carrier, e.g. Telnyx, where the local numbers live. Calls shown from a
+    // local number go out through it. Empty = the local numbers are on Twilio (or verified caller IDs).
+    byocTrunkSid: str('TWILIO_BYOC_TRUNK_SID'),
   },
 
   elevenlabs: {
