@@ -245,6 +245,7 @@
       pushKey: async function () { var r = await fetch(API + '/push/key'); return (await r.json()).key; },
       pushSubscribe: function (sub) { return srv('POST', '/push/subscribe', { subscription: sub }); },
       billing: function () { return srv('GET', '/billing'); },
+      callPrice: function (id) { return srv('GET', '/calls/' + encodeURIComponent(id) + '/price'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
       identity: function () { return srv('GET', '/identity'); },
@@ -331,13 +332,14 @@
         counts: { new_requests: rreqs.filter(function (q) { return q.status === 'new'; }).length, calls_today: rcalls.filter(function (c) { return new Date(c.started_at).toDateString() === new Date().toDateString(); }).length, calls_week: rcalls.length },
         balance_cents: balance(), balance_text: '$' + (balance() / 100).toFixed(2) };
     }
-    // Demo balance: $2.00 welcome credit, $0.50 a minute, top-ups are added at once (no payment).
-    var PRICE = 50, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
+    // Demo balance: $2.00 welcome credit, $1.10 a minute, top-ups are added at once (no payment).
+    var PRICE = 110, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
     function balance() { return ledger.reduce(function (s, l) { return s + l.amount_cents; }, 0); }
     function billingNow() {
       var b = balance();
-      return { enabled: true, payments: true, test_mode: true, demo: true, currency: 'usd', balance_cents: b, price_per_minute_cents: PRICE, min_start_cents: PRICE,
-        minutes_left: Math.floor(b * 60 / PRICE / 60), can_call: b >= PRICE, packs_cents: [500, 1000, 2000], min_topup_cents: 500, max_topup_cents: 50000, ledger: ledger.slice().reverse() };
+      return { enabled: true, payments: true, test_mode: true, demo: true, currency: 'usd', balance_cents: b, price_per_minute_cents: PRICE, price_from_cents: 40, billing_step_seconds: 60,
+        prices: [{ prefix: '+3706', label: 'Lithuanian mobile', cents: PRICE }, { prefix: '+370', label: 'Lithuanian landline', cents: 60 }], min_start_cents: 40,
+        minutes_left: Math.floor(b * 60 / PRICE / 60), can_call: b >= 40, packs_cents: [1000, 2500, 5000], min_topup_cents: 1000, max_topup_cents: 50000, ledger: ledger.slice().reverse() };
     }
     var waiters = {}, stopped = {};
     var seq = 0, n = 0;
@@ -976,6 +978,7 @@
         return later({ deleted: count });
       },
       billing: function () { return later(clone(billingNow())); },
+      callPrice: function () { return later({ price_per_minute_cents: PRICE, billing_step_seconds: 60, min_start_cents: PRICE }); },
       topup: function (cents) {
         ledger.push({ id: 't' + Date.now(), kind: 'topup', amount_cents: cents, note: 'Top-up $' + (cents / 100).toFixed(2) + ' (demo, no payment)', at: iso() });
         return later({ id: null, url: null, demo: true });

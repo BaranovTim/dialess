@@ -93,7 +93,18 @@ export default function Balance() {
                   return topup(cents);
                 }} style={{ alignSelf: 'center' }} />
               </Row>
-              <Small style={{ marginTop: 10, marginHorizontal: 4 }}>You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</Small>
+              <Small style={{ marginTop: 10, marginHorizontal: 4 }}>You pay securely with Stripe. Only the time the call is connected is charged, {b.billing_step_seconds === 1 ? 'by the second' : 'per started minute'}. Calls nobody answers are free.</Small>
+              {b.prices?.length ? (
+                <Card style={{ marginTop: 12 }}>
+                  <Small style={{ marginBottom: 6 }}>Prices from the Dialess number</Small>
+                  {b.prices.map((p) => (
+                    <Row key={p.prefix} style={{ justifyContent: 'space-between', paddingVertical: 4 }}>
+                      <T>{p.label}</T>
+                      <T w={700}>{money(p.cents)} a minute</T>
+                    </Row>
+                  ))}
+                </Card>
+              ) : null}
               {b.test_mode ? (
                 <Notice icon="alert" style={{ marginTop: 12 }}><T size={13.5}>Test mode: no real money is taken. Pay with card <Bold>4242 4242 4242 4242</Bold>, any future date and any CVC.</T></Notice>
               ) : null}

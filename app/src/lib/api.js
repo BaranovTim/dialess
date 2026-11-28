@@ -238,6 +238,7 @@ import { store } from './store';
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
       callerIds: async function () { return (await srv('GET', '/caller-ids')).caller_ids || []; },
       billing: function () { return srv('GET', '/billing'); },
+      callPrice: function (id) { return srv('GET', '/calls/' + encodeURIComponent(id) + '/price'); },
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
       identity: function () { return srv('GET', '/identity'); },
@@ -326,13 +327,14 @@ import { store } from './store';
         counts: { new_requests: rreqs.filter(function (q) { return q.status === 'new'; }).length, calls_today: rcalls.filter(function (c) { return new Date(c.started_at).toDateString() === new Date().toDateString(); }).length, calls_week: rcalls.length },
         balance_cents: balance(), balance_text: '$' + (balance() / 100).toFixed(2) };
     }
-    // Demo balance: $2.00 welcome credit, $0.50 a minute, top-ups are added at once (no payment).
-    var PRICE = 50, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
+    // Demo balance: $2.00 welcome credit, $1.10 a minute, top-ups are added at once (no payment).
+    var PRICE = 110, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
     function balance() { return ledger.reduce(function (s, l) { return s + l.amount_cents; }, 0); }
     function billingNow() {
       var b = balance();
-      return { enabled: true, payments: true, test_mode: true, demo: true, currency: 'usd', balance_cents: b, price_per_minute_cents: PRICE, min_start_cents: PRICE,
-        minutes_left: Math.floor(b * 60 / PRICE / 60), can_call: b >= PRICE, packs_cents: [500, 1000, 2000], min_topup_cents: 500, max_topup_cents: 50000, ledger: ledger.slice().reverse() };
+      return { enabled: true, payments: true, test_mode: true, demo: true, currency: 'usd', balance_cents: b, price_per_minute_cents: PRICE, price_from_cents: 40, billing_step_seconds: 60,
+        prices: [{ prefix: '+3706', label: 'Lithuanian mobile', cents: PRICE }, { prefix: '+370', label: 'Lithuanian landline', cents: 60 }], min_start_cents: 40,
+        minutes_left: Math.floor(b * 60 / PRICE / 60), can_call: b >= 40, packs_cents: [1000, 2500, 5000], min_topup_cents: 1000, max_topup_cents: 50000, ledger: ledger.slice().reverse() };
     }
     var waiters = {}, stopped = {};
     var seq = 0, n = 0;
@@ -887,7 +889,7 @@ import { store } from './store';
         var c = calls[cid];
         if (!c || c.status !== 'draft') return Promise.reject(ApiError('This call was already confirmed.', 'not_draft', 409));
         var local = profile.caller_id_mode === 'local';
-        if (balance() < PRICE) return Promise.reject(ApiError('Your balance is $' + (balance() / 100).toFixed(2) + '. Add money to make a call (calls cost $0.50 a minute).', 'insufficient_balance', 402));
+        if (balance() < PRICE) return Promise.reject(ApiError('Your balance is $' + (balance() / 100).toFixed(2) + '. Add money to make a call (this call costs $1.10 a minute).', 'insufficient_balance', 402));
         set(cid, { status: 'confirmed', confirmed_at: iso(), scheduled_for: null });
         ev(cid, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(cid).catch(function (e) { console.error(e); });
@@ -976,6 +978,7 @@ import { store } from './store';
         return later({ id: null, url: null, demo: true });
       },
       syncTopup: function () { return later({ paid: true, added: false, billing: clone(billingNow()) }); },
+      callPrice: function () { return later({ price_per_minute_cents: PRICE, billing_step_seconds: 60, min_start_cents: PRICE }); },
       identity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
       setAccountType: function (type, name) {
         profile.account_type = type; if (name) { profile.business_name = name; biz.name = biz.name || name; }

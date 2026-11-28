@@ -109,6 +109,8 @@ export interface LedgerEntry { id: string; kind: 'welcome' | 'topup' | 'call' | 
 export interface Billing {
   enabled: boolean; payments: boolean; test_mode: boolean; demo?: boolean; currency: string;
   balance_cents: number; price_per_minute_cents: number; min_start_cents: number; minutes_left: number; can_call: boolean;
+  price_from_cents?: number; billing_step_seconds?: number; prices?: { prefix: string; label: string; cents: number }[];
+  welcome_needs_phone?: boolean; welcome_needs_id?: boolean; welcome_credit_cents?: number; unlimited?: boolean;
   packs_cents: number[]; ledger: LedgerEntry[]; min_topup_cents?: number; max_topup_cents?: number;
 }
 /** Dialess for business: the AI receptionist. */
@@ -180,6 +182,7 @@ export interface Api {
   deleteCall(id: string): Promise<{ deleted: number }>;
   callerIds(): Promise<(CallerId & { twilio_caller_id_sid?: string | null })[]>;
   billing(): Promise<Billing>;
+  callPrice(id: string): Promise<{ price_per_minute_cents: number; billing_step_seconds: number; min_start_cents: number }>;
   topup(cents: number, returnTo?: string): Promise<{ id: string | null; url: string | null; demo?: boolean }>;
   syncTopup(id: string): Promise<{ paid: boolean; added: boolean; billing: Billing }>;
   identity(): Promise<Identity>;

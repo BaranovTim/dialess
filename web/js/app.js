@@ -889,7 +889,7 @@
       (canCall() && c.scheduled_for ? scheduleBlock(c) : S.schedFlow === c.id && S.edit !== 'schedule'
         ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Schedule a call</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
         : S.schedFlow === c.id ? scheduleBlock(c) : canCall()
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine() + '</p>' + scheduleBlock(c)
+        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine(c) + '</p>' + scheduleBlock(c)
         : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
       '</div></div></div>';
   }
@@ -1292,11 +1292,23 @@
   // ---------------------------------------------------------------- balance and top-ups
   function money(c) { c = Number(c) || 0; return (c < 0 ? '−' : '') + '$' + (Math.abs(c) / 100).toFixed(2); }
   function balText() { return S.billing && S.billing.enabled ? (S.billing.unlimited ? '∞' : money(S.billing.balance_cents)) : ''; }
-  function costLine() {
+  function stepText(b) { return b && b.billing_step_seconds === 1 ? 'by the second' : 'per started minute'; }
+  // The call card shows this call's own price (it depends on the number called), filled in when it arrives.
+  function costLine(c) {
     var b = S.billing;
     if (!b || !b.enabled) return '';
     if (b.unlimited) return '<br><span>Unlimited calls on this account</span>';
-    return '<br>' + money(b.price_per_minute_cents) + ' <span>a minute, only while connected · balance</span> ' + money(b.balance_cents);
+    var key = c ? c.id + '|' + c.to_e164 + '|' + (c.caller_id_id || '') : '';
+    S.prices = S.prices || {};
+    var known = key && S.prices[key];
+    if (c && !known) {
+      Api.callPrice(c.id).then(function (r) {
+        S.prices[key] = r.price_per_minute_cents;
+        var el = document.querySelector('[data-call-price="' + c.id + '"]');
+        if (el) el.textContent = money(r.price_per_minute_cents);
+      }).catch(function () {});
+    }
+    return '<br><b data-call-price="' + esc(c ? c.id : '') + '">' + money(known || b.price_per_minute_cents) + '</b> <span>a minute, ' + stepText(b) + ', only while connected · balance</span> ' + money(b.balance_cents);
   }
   function paintBalance() {
     var t = balText();
@@ -1334,14 +1346,19 @@
     var packs = (b.packs_cents || []).map(function (c, i) {
       return '<button class="pack' + (i === 1 ? ' sel' : '') + '" data-act="topup" data-c="' + c + '"><b>' + esc(money(c)) + '</b><span>about ' + Math.floor(c / b.price_per_minute_cents) + ' min</span></button>';
     }).join('');
+    var priceRows = (b.prices || []).map(function (p) {
+      return '<div style="display:flex;justify-content:space-between;padding:4px 0"><span>' + esc(p.label) + '</span><b>' + esc(money(p.cents)) + ' a minute</b></div>';
+    }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">Balance</div>' +
       '<div class="card bal-card" style="margin-top:22px"><div class="small">Your balance</div><div class="bal-big' + (b.can_call ? '' : ' low') + '">' + esc(money(b.balance_cents)) + '</div>' +
       '<div class="small">' + (b.can_call ? 'About ' + b.minutes_left + ' min of calls' : 'Add money to make your next call') + ' · ' + esc(money(b.price_per_minute_cents)) + ' a minute</div></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Add money</div>' +
       (b.payments ? '<div class="packs">' + packs + '</div>' +
         '<form class="custom-topup" data-form="topup-custom"><label class="numfield">$<input name="amt" type="number" inputmode="decimal" min="' + ((b.min_topup_cents || 500) / 100) + '" step="1" placeholder="Other amount, from $' + ((b.min_topup_cents || 500) / 100) + '" required></label><button class="btn primary small">Add</button></form>' +
-        '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, by the second. Calls nobody answers are free.</p>' +
+        '<p class="small" style="margin:10px 4px 0">You pay securely with Stripe. Only the time the call is connected is charged, ' + stepText(b) + '. Calls nobody answers are free.</p>' +
+        (priceRows ? '<div class="card" style="margin-top:12px;padding:12px 14px"><div class="small" style="margin-bottom:6px">Prices from the Dialess number</div>' + priceRows + '</div>' : '') +
         (b.welcome_needs_phone ? '<a class="notice" style="margin-top:12px;display:flex" href="#/phone">' + ico('phone') + '<div>Confirm your phone number by SMS to get <b>' + esc(money(b.welcome_credit_cents)) + '</b> of free calls.</div></a>' : '') +
+        (b.welcome_needs_id ? '<a class="notice" style="margin-top:12px;display:flex" href="#/id">' + ico('shield') + '<div>Verify your ID once to get <b>' + esc(money(b.welcome_credit_cents)) + '</b> of free calls.</div></a>' : '') +
         (b.test_mode ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Test mode: no real money is taken. Pay with card <b>4242 4242 4242 4242</b>, any future date and any CVC.</div></div>' : '') +
         (b.demo ? '<div class="notice" style="margin-top:12px">' + ico('alert') + '<div>Demo: top-ups are added at once, with no payment.</div></div>' : '')
         : '<div class="notice">' + ico('alert') + '<div>Top-ups are not switched on yet.</div></div>') +

@@ -112,6 +112,9 @@ export function DraftView(props: ViewProps) {
   const [choices, setChoices] = useState<any[]>([]);
   // Reload on focus too, so the choice appears right after verifying your number.
   useFocusEffect(React.useCallback(() => { api?.callerIds().then(setChoices).catch(() => {}); }, [api]));
+  // This call's price a minute: it depends on the number called and the number shown.
+  const [price, setPrice] = useState<{ price_per_minute_cents: number; billing_step_seconds: number } | null>(null);
+  React.useEffect(() => { api?.callPrice?.(c.id).then(setPrice).catch(() => setPrice(null)); }, [api, c.id, c.to_e164, c.caller_id_id]);
   const [edit, setEdit] = useState<null | 'who' | 'goal' | 'time' | 'fee' | 'lang' | 'schedule'>(qp.schedule === '1' && !b.call.scheduled_for ? 'schedule' : null);
   const [goal, setGoal] = useState(c.goal);
   const [who, setWho] = useState({ business: c.business_name, to: pretty(c.to_e164) });
@@ -187,7 +190,7 @@ export function DraftView(props: ViewProps) {
     <>
       <Btn title="Confirm and call" icon="phone" onPress={confirm} />
       <Btn title="Schedule a call" icon="clock" kind="secondary" onPress={() => setEdit('schedule')} style={{ marginTop: 10, height: 46 }} />
-      <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.</Small>
+      <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.{price ? ` ${'$' + (price.price_per_minute_cents / 100).toFixed(2)} a minute, ${price.billing_step_seconds === 1 ? 'by the second' : 'per started minute'}, only while connected.` : ''}</Small>
     </>
   );
 
