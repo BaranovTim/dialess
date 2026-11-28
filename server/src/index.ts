@@ -5,6 +5,8 @@ import { log } from './log.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
 import { registerAppRoutes } from './routes/app.ts';
 import { registerBillingRoutes } from './routes/billing.ts';
+import { registerBusinessRoutes } from './routes/business.ts';
+import { sweepStuckReceptionCalls } from './core/reception.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
 import { registerTwilioRoutes } from './routes/twilio.ts';
 import { runScheduledCalls, sweepStuckCalls } from './core/calls.ts';
@@ -28,11 +30,13 @@ router.get('/app-config.json', () => ({
     simulate: config.simulateCalls,
     takeover: !!(config.twilio.apiKeySid && config.twilio.twimlAppSid),
     billing: config.billing.enabled,
+    reception: config.reception.enabled,
   },
   headers: { 'cache-control': 'no-store' },
 }));
 registerAppRoutes(router);
 registerBillingRoutes(router);
+registerBusinessRoutes(router);
 registerAdminRoutes(router);
 registerTwilioRoutes(router);
 registerElevenLabsRoutes(router);
@@ -50,6 +54,7 @@ server.listen(config.port, () => {
 
 setTimeout(sweepStuckCalls, 5_000);
 setInterval(sweepStuckCalls, 60_000).unref();
+setInterval(sweepStuckReceptionCalls, 120_000).unref();
 setInterval(runScheduledCalls, Number(process.env.SCHEDULE_SWEEP_MS) || 30_000).unref();
 
 process.on('unhandledRejection', (e) => log.error('Unhandled promise rejection:', e));

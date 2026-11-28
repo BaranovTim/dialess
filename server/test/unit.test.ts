@@ -308,3 +308,27 @@ test('each call picks the local caller number for the country it calls', () => {
   assert.equal(pickLocalNumber('+4930123456', local), null); // no German number: the default number is used
   assert.equal(pickLocalNumber('+37061234567', []), null);
 });
+
+test('business hours, transfers, prices and the receptionist greeting', async () => {
+  const { cleanHours, isOpenAt, hoursText, canTransfer, receptionCost, cleanSettings, defaultBusiness } = await import('../src/core/business.ts');
+  const { receptionFirstMessage } = await import('../src/core/reception.ts');
+  const h = cleanHours({ '1': [['09:00', '18:00'], ['bad', '10:00'], ['19:00', '18:00']], '6': [['10:00', '14:00']], '9': [['00:00', '24:00']] });
+  assert.deepEqual(h['1'], [['09:00', '18:00']]);
+  assert.deepEqual(h['0'], []);
+  assert.equal(isOpenAt(h, '2026-11-30T09:00'), true); // Monday
+  assert.equal(isOpenAt(h, '2026-11-30T18:00'), false);
+  assert.equal(isOpenAt(h, '2026-11-29T12:00'), false); // Sunday
+  assert.equal(hoursText({ ...h, '2': h['1']!, '3': h['1']!, '4': h['1']!, '5': h['1']! }), 'Monday–Friday 09:00–18:00; Saturday 10:00–14:00; Sunday closed');
+  const b = { ...defaultBusiness('u', 'Baltic Cuts'), hours: h };
+  assert.deepEqual(canTransfer(b), { ok: false, why: 'no_number' });
+  assert.deepEqual(canTransfer({ ...b, transfer_phone: '+37061200000', transfer_when: 'never' }), { ok: false, why: 'off' });
+  assert.deepEqual(canTransfer({ ...b, transfer_phone: '+37061200000', transfer_when: 'always' }), { ok: true });
+  assert.equal(receptionCost(60, 0), 25);
+  assert.equal(receptionCost(30, 60), 13 + 50);
+  assert.equal(receptionCost(0, 0), 0);
+  assert.throws(() => cleanSettings({ languages: ['xx'] }), /at least one language/);
+  assert.throws(() => cleanSettings({ transfer_phone: '112' }), /full phone number|Emergency/);
+  assert.equal(cleanSettings({ transfer_phone: '' }).transfer_phone, null);
+  assert.equal(receptionFirstMessage({ name: 'Baltic Cuts', greeting: '', languages: ['en'] }), 'Hello, this is the AI assistant at Baltic Cuts. The call is transcribed to text; the audio is not recorded. How can I help you?');
+  assert.match(receptionFirstMessage({ name: 'X', greeting: 'Sveiki!', languages: ['lt'] }), /^Laba diena! Jums atsiliepia dirbtinio intelekto asistentas – X\. .* Sveiki!$/);
+});

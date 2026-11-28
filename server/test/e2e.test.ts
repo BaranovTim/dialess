@@ -120,7 +120,7 @@ test('live call: card → confirm → webhooks → tools → result → delete',
     assert.equal(home.status, 200);
     assert.match(await home.text(), /<div id="app">/);
     const cfg = await (await fetch(`${base}/app-config.json`)).text();
-    assert.deepEqual(JSON.parse(cfg), { supabaseUrl: fakes.url, supabaseAnonKey: 'anon-test', simulate: false, takeover: true, billing: true });
+    assert.deepEqual(JSON.parse(cfg), { supabaseUrl: fakes.url, supabaseAnonKey: 'anon-test', simulate: false, takeover: true, billing: true, reception: true });
     assert.ok(!cfg.includes('sb_secret_test'));
     assert.equal((await fetch(`${base}/../server/.env.example`)).status, 404);
 

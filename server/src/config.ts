@@ -145,6 +145,31 @@ export const config = {
     sensitiveKey: str('STRIPE_IDENTITY_KEY'),
   },
 
+  // Dialess for business: the AI receptionist that answers a business's incoming calls.
+  reception: {
+    enabled: bool('RECEPTION_ENABLED', true),
+    // A second ElevenLabs agent ("Dialess receptionist"), created by `npm run setup:agent`.
+    agentId: str('ELEVENLABS_RECEPTION_AGENT_ID'),
+    toolIds: list('ELEVENLABS_RECEPTION_TOOL_IDS'),
+    // Twilio numbers already on the account, kept for businesses (e.g. "+13395550100,+37052000000").
+    // A new business gets the first free one. When the list runs out, BUY_COUNTRY buys a new number.
+    numbers: list('RECEPTION_NUMBERS').map((p) => '+' + p.replace(/\D/g, '')).filter((p) => p.length > 6),
+    // ISO country to buy new numbers in (e.g. "US", "GB", "LT"). Empty = never buy, only use the list above.
+    buyCountry: str('RECEPTION_BUY_COUNTRY').toUpperCase(),
+    buyType: str('RECEPTION_BUY_TYPE', 'Local'), // Local | Mobile | TollFree
+    buyAddressSid: str('RECEPTION_BUY_ADDRESS_SID'), // some countries need an address (AD...)
+    buyBundleSid: str('RECEPTION_BUY_BUNDLE_SID'), // and a regulatory bundle (BU...)
+    // Price of AI receptionist time, per minute, charged from the balance (cents).
+    pricePerMinuteCents: num('RECEPTION_PRICE_PER_MINUTE_CENTS', 25),
+    // Transferred time is a second, outgoing leg to the staff phone: charged at the normal call price.
+    transferPricePerMinuteCents: num('RECEPTION_TRANSFER_PRICE_PER_MINUTE_CENTS', num('PRICE_PER_MINUTE_CENTS', 50)),
+    // Monthly fee for the business's own number, charged from the balance every 30 days.
+    monthlyCents: num('RECEPTION_MONTHLY_CENTS', 1500),
+    maxCallSeconds: num('RECEPTION_MAX_CALL_SECONDS', 600),
+    // How long the staff phone rings before the AI comes back and offers to take a message.
+    transferRingS: num('RECEPTION_TRANSFER_RING_S', 25),
+  },
+
   // Who may open the private stats page (/admin). Phone numbers must be confirmed by SMS.
   // When both lists are empty, the UNLIMITED_PHONES accounts (the owner) are the admins.
   admin: {

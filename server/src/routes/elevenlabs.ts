@@ -11,6 +11,7 @@ import { checkOffer, fmt, normLocal } from '../core/limits.ts';
 import { takeHints, waitForAnswer } from '../core/live.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import type { TranscriptLine } from '../core/result.ts';
+import { loadReceptionCall, rememberReceptionTranscript } from '../core/reception.ts';
 
 /** Every tool call carries call_id (from a dynamic variable) and the per-call token header. */
 async function toolCall(req: Req): Promise<Call> {
@@ -138,6 +139,27 @@ export function registerElevenLabsRoutes(r: Router) {
     const ev = req.body || {};
     if (ev.type !== 'post_call_transcription') return { json: { ok: true, ignored: ev.type } };
     const data = ev.data || {};
+    // A call the AI receptionist answered: keep its transcript for the call log.
+    const receptionId = data.conversation_initiation_client_data?.dynamic_variables?.reception_call_id;
+    if (receptionId) {
+      const lines = (Array.isArray(data.transcript) ? data.transcript : [])
+        .filter((t: any) => typeof t?.message === 'string' && t.message.trim())
+        .map((t: any) => ({ t: typeof t.time_in_call_secs === 'number' ? Math.round(t.time_in_call_secs) : null, role: t.role === 'agent' ? 'agent' as const : 'user' as const, message: t.message }));
+      rememberReceptionTranscript(String(receptionId), String(data.conversation_id || ''), lines);
+      if (data.conversation_id) {
+        setImmediate(async () => {
+          try {
+            const rc = await loadReceptionCall(String(receptionId));
+            if (rc && !rc.el_conversation_ids.includes(data.conversation_id)) {
+              await db.update('reception_calls', { id: eq(rc.id) }, { el_conversation_ids: [...rc.el_conversation_ids, data.conversation_id] });
+            }
+          } catch (e: any) {
+            log.warn('could not save the reception conversation id', e?.message);
+          }
+        });
+      }
+      return { json: { ok: true } };
+    }
     const callId = data.conversation_initiation_client_data?.dynamic_variables?.call_id;
     const conversationId = data.conversation_id;
     if (!callId) return { json: { ok: true, ignored: 'no call_id' } };

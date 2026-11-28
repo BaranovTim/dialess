@@ -16,6 +16,9 @@ export type Fakes = {
   idSessions: Row[];
   elConversations: Row[];
   twilioTranscriptions: { sid: string; params: Record<string, string> }[];
+  ownedNumbers: { sid: string; phone: string }[];
+  numberConfigs: { sid: string; params: Record<string, string> }[];
+  sms: Record<string, string>[];
   close: () => Promise<void>;
 };
 
@@ -30,6 +33,8 @@ const DEFAULTS: Record<string, () => Row> = {
   call_events: () => ({ meta: {}, speaker: null, text_user_lang: null, text_original: null, t_offset_s: null }),
   call_offers: () => ({ reasons: [], end_at: null, fee_eur: null, provider: null, label: null }),
   results: () => ({ details: {}, limit_checks: [], readback: {}, offers: [], unsure_fields: [], failure: null, next_steps: [], hold_until: null }),
+  reception_calls: () => ({ caller_name: null, status: 'in_call', outcome: null, topic: null, summary: null, transcript: [], el_conversation_ids: [], transferred_to: null, transfer_reason: null, started_at: new Date().toISOString(), ended_at: null, duration_s: null, ai_seconds: null, transfer_seconds: null, cost_cents: null }),
+  reception_requests: () => ({ status: 'new', urgent: false, handled_at: null }),
 };
 
 let seq = 0;
@@ -88,6 +93,10 @@ function claudeAnswer(body: any): any {
         : [],
     });
   }
+  if (tool === 'call_log') {
+    const n = (userText.match(/\n/g) || []).length + 1;
+    return toolUse({ caller_name: 'Jonas', topic: 'Opening hours', summary: 'Asked when the salon is open and left a message.', outcome: 'answered', translated: Array.from({ length: n }, (_, i) => `EN line ${i + 1}`) });
+  }
   if (tool === 'call_result') {
     return toolUse({
       outcome: 'done', status_line: 'Moved · confirmed by the clinic', headline: 'Friday 20 Nov, 14:30',
@@ -100,9 +109,9 @@ function claudeAnswer(body: any): any {
 }
 
 export async function startFakes(): Promise<Fakes> {
-  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [], identity_checks: [] };
+  const tables: Record<string, Row[]> = { profiles: [], caller_ids: [], calls: [], call_events: [], call_offers: [], results: [], balance_ledger: [], topups: [], identity_checks: [], businesses: [], reception_calls: [], reception_requests: [] };
   const users: { id: string; email: string; password: string }[] = [];
-  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], idSessions: [], elConversations: [], twilioTranscriptions: [] };
+  const f: Omit<Fakes, 'url' | 'close'> = { tables, twilioCalls: [], twilioUpdates: [], registerCalls: [], deletedConversations: [], claudeRequests: [], stripeSessions: [], idSessions: [], elConversations: [], twilioTranscriptions: [], ownedNumbers: [], numberConfigs: [], sms: [] };
 
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -222,7 +231,19 @@ export async function startFakes(): Promise<Fakes> {
       const all = new URLSearchParams(raw);
       if (tw[1] === 'OutgoingCallerIds.json' && req.method === 'POST') return json(201, { validation_code: '482913', call_sid: 'CAvalidation', phone_number: params.PhoneNumber });
       if (tw[1] === 'OutgoingCallerIds.json') return json(200, { outgoing_caller_ids: [] });
-      if (tw[1] === 'IncomingPhoneNumbers.json') return json(200, { incoming_phone_numbers: [] });
+      if (tw[1] === 'IncomingPhoneNumbers.json' && req.method === 'GET') {
+        const want = u.searchParams.get('PhoneNumber');
+        return json(200, { incoming_phone_numbers: want ? f.ownedNumbers.filter((n) => n.phone === want).map((n) => ({ sid: n.sid, phone_number: n.phone })) : [] });
+      }
+      const pn = tw[1]!.match(/^IncomingPhoneNumbers\/(PN\w+)\.json$/);
+      if (pn) {
+        f.numberConfigs.push({ sid: pn[1]!, params });
+        return json(200, { sid: pn[1] });
+      }
+      if (tw[1] === 'Messages.json') {
+        f.sms.push(params);
+        return json(201, { sid: 'SM' + crypto.randomBytes(8).toString('hex') });
+      }
       if (tw[1] === 'Calls.json') {
         const sid = 'CA' + crypto.randomBytes(16).toString('hex');
         f.twilioCalls.push({ sid, ...params, StatusCallbackEvent: all.getAll('StatusCallbackEvent') });

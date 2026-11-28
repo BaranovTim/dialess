@@ -2,6 +2,7 @@
 //   npm run setup:agent
 // Needs ELEVENLABS_API_KEY and PUBLIC_URL in .env. Prints the ELEVENLABS_AGENT_ID to put back in .env.
 import { AGENT_PROMPT, FIRST_MESSAGE, toolDefinitions } from '../src/core/agent.ts';
+import { RECEPTION_FIRST_MESSAGE, RECEPTION_PROMPT, receptionToolDefinitions } from '../src/core/reception.ts';
 import { config } from '../src/config.ts';
 
 const API = config.elevenlabs.apiBase;
@@ -106,9 +107,53 @@ if (!r.ok) fail(`Agent: ${r.status} ${r.text.slice(0, 800)}`);
 const agentId = r.json?.agent_id || config.elevenlabs.agentId;
 
 console.log(`✓ agent: ${agentId}\n`);
+
+// 3. The AI receptionist (Dialess for business): its own three tools and its own agent.
+const rExisting = (process.env.ELEVENLABS_RECEPTION_TOOL_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const rToolIds: string[] = [];
+const rDefs = receptionToolDefinitions(config.publicUrl);
+for (let i = 0; i < rDefs.length; i++) {
+  const def = rDefs[i]!;
+  const existing = rExisting[i];
+  const t = existing ? await el('PATCH', `/v1/convai/tools/${existing}`, def) : await el('POST', '/v1/convai/tools', def);
+  if (!t.ok) fail(`Receptionist tool ${def.tool_config.name}: ${t.status} ${t.text.slice(0, 600)}`);
+  rToolIds.push(t.json?.id || existing);
+  console.log(`✓ receptionist tool ${def.tool_config.name}: ${rToolIds[i]}`);
+}
+// Callers may speak another language than the business's main one: let the agent switch.
+const SWITCH_LANGS = ['lt', 'en', 'ru', 'uk', 'pl', 'lv', 'et', 'de', 'fr', 'es', 'it', 'pt', 'tr'];
+async function saveReceptionist(extras: boolean) {
+  const cc: any = JSON.parse(JSON.stringify(conversationConfig));
+  cc.agent.first_message = RECEPTION_FIRST_MESSAGE;
+  cc.agent.prompt.prompt = RECEPTION_PROMPT;
+  cc.agent.prompt.tool_ids = rToolIds;
+  cc.conversation = { max_duration_seconds: config.reception.maxCallSeconds };
+  if (extras) {
+    cc.agent.prompt.built_in_tools = {
+      end_call: builtIns.end_call,
+      language_detection: { type: 'system', name: 'language_detection', description: 'Switch language when the caller speaks another language.', params: { system_tool_type: 'language_detection' } },
+    };
+    cc.language_presets = Object.fromEntries(SWITCH_LANGS.map((l) => [l, { overrides: { agent: { language: l } } }]));
+  }
+  const body = { name: 'Dialess receptionist', conversation_config: cc, platform_settings: platformSettings };
+  return config.reception.agentId
+    ? el('PATCH', `/v1/convai/agents/${config.reception.agentId}`, body)
+    : el('POST', '/v1/convai/agents/create', body);
+}
+let rr = await saveReceptionist(true);
+let rExtrasOk = true;
+if (!rr.ok && rr.status === 422) {
+  rExtrasOk = false;
+  rr = await saveReceptionist(false);
+}
+if (!rr.ok) fail(`Receptionist agent: ${rr.status} ${rr.text.slice(0, 800)}`);
+const receptionAgentId = rr.json?.agent_id || config.reception.agentId;
+console.log(`✓ receptionist agent: ${receptionAgentId}${rExtrasOk ? '' : ' (turn on "End call" and "Language detection" under Tools → System tools)'}\n`);
 console.log('Put these in .env:');
 console.log(`  ELEVENLABS_AGENT_ID=${agentId}`);
-console.log(`  ELEVENLABS_TOOL_IDS=${toolIds.join(',')}\n`);
+console.log(`  ELEVENLABS_TOOL_IDS=${toolIds.join(',')}`);
+console.log(`  ELEVENLABS_RECEPTION_AGENT_ID=${receptionAgentId}`);
+console.log(`  ELEVENLABS_RECEPTION_TOOL_IDS=${rToolIds.join(',')}\n`);
 console.log('Then, in the ElevenLabs dashboard (Agents → Dialess caller):');
 console.log('  1. Voice: pick a Lithuanian voice / the Eleven Realtime model and test it in the widget.');
 console.log('  2. Check Advanced → audio formats are μ-law 8000 Hz (input and output).');

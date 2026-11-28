@@ -67,6 +67,81 @@ export async function firstOwnedNumber(): Promise<string | null> {
   return r.incoming_phone_numbers?.[0]?.phone_number ?? null;
 }
 
+// ---------- Business numbers (the AI receptionist) ----------
+
+/** The SID (PN...) of a number owned on this account, or null. */
+export async function findOwnedNumber(phoneE164: string): Promise<string | null> {
+  const r = await twilio<{ incoming_phone_numbers: { sid: string; phone_number: string }[] }>('GET', '/IncomingPhoneNumbers.json', [['PhoneNumber', phoneE164]]);
+  return r.incoming_phone_numbers?.find((c) => c.phone_number === phoneE164)?.sid ?? null;
+}
+
+/** Points an owned number's incoming calls at our webhooks. */
+export async function configureIncomingNumber(sid: string, voiceUrl: string, statusCallback: string) {
+  await twilio('POST', `/IncomingPhoneNumbers/${sid}.json`, [
+    ['VoiceUrl', voiceUrl],
+    ['VoiceMethod', 'POST'],
+    ['StatusCallback', statusCallback],
+    ['StatusCallbackMethod', 'POST'],
+  ]);
+}
+
+/** Buys the first available number in a country and points it at our webhooks. */
+export async function buyNumber(opts: {
+  country: string;
+  type: string;
+  friendlyName: string;
+  voiceUrl: string;
+  statusCallback: string;
+  addressSid?: string;
+  bundleSid?: string;
+}): Promise<{ phone: string; sid: string }> {
+  const type = ['Local', 'Mobile', 'TollFree'].includes(opts.type) ? opts.type : 'Local';
+  const avail = await twilio<{ available_phone_numbers: { phone_number: string }[] }>('GET', `/AvailablePhoneNumbers/${encodeURIComponent(opts.country)}/${type}.json`, [
+    ['VoiceEnabled', 'true'],
+    ['PageSize', '5'],
+  ]);
+  const pick = avail.available_phone_numbers?.[0]?.phone_number;
+  if (!pick) throw new HttpError(503, 'no_numbers', `Twilio has no ${type.toLowerCase()} numbers in ${opts.country} right now.`);
+  const r = await twilio<{ sid: string; phone_number: string }>('POST', '/IncomingPhoneNumbers.json', [
+    ['PhoneNumber', pick],
+    ['FriendlyName', opts.friendlyName],
+    ['VoiceUrl', opts.voiceUrl],
+    ['VoiceMethod', 'POST'],
+    ['StatusCallback', opts.statusCallback],
+    ['StatusCallbackMethod', 'POST'],
+    ...(opts.addressSid ? ([['AddressSid', opts.addressSid]] as [string, string][]) : []),
+    ...(opts.bundleSid ? ([['BundleSid', opts.bundleSid]] as [string, string][]) : []),
+  ]);
+  return { phone: r.phone_number, sid: r.sid };
+}
+
+/** A text message (owner notifications). */
+export async function sendSms(to: string, from: string, body: string) {
+  await twilio('POST', '/Messages.json', [
+    ['To', to],
+    ['From', from],
+    ['Body', body],
+  ]);
+}
+
+/**
+ * Puts an incoming call through to a person. The person first hears a short whisper (who is calling
+ * and why), and if they don't pick up, Twilio asks `action` what to do next (the AI comes back).
+ */
+export function twimlTransfer(opts: { to: string; callerId: string; action: string; whisperUrl: string; ringS: number; timeLimitS: number; sayFirst?: { text: string; lang: string } }): string {
+  const say = opts.sayFirst ? `<Say ${sayAttrs(opts.sayFirst.lang)}>${xmlEscape(opts.sayFirst.text)}</Say>` : '';
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Response>${say}` +
+    `<Dial callerId="${xmlEscape(opts.callerId)}" timeout="${Math.round(opts.ringS)}" timeLimit="${Math.round(opts.timeLimitS)}" action="${xmlEscape(opts.action)}" method="POST" record="do-not-record">` +
+    `<Number url="${xmlEscape(opts.whisperUrl)}" method="POST">${xmlEscape(opts.to)}</Number></Dial></Response>`
+  );
+}
+
+/** Says something and keeps going (no hang-up). */
+export function twimlSay(text: string, lang: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say ${sayAttrs(lang)}>${xmlEscape(text)}</Say></Response>`;
+}
+
 // ---------- Calls ----------
 
 export async function createCall(opts: {
