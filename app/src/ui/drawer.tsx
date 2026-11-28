@@ -16,7 +16,7 @@ import { font } from './theme';
 import { Glass } from './glass';
 
 export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t, calls, api, refreshCalls, toast } = useApp();
+  const { t, calls, api, refreshCalls, toast, profile } = useApp();
   const ins = useSafeAreaInsets();
   const width = Math.round(Dimensions.get('window').width * 0.8);
   const x = useRef(new Animated.Value(-width)).current;
@@ -82,6 +82,14 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <View style={{ flex: 1 }}>
               <T w={700}>Scheduled calls</T>
               <Small>{scheduled.length ? scheduled.length + ' planned · next ' + schedText(scheduled[0].scheduled_for!) : 'Plan a call for later'}</Small>
+            </View>
+            <Icon name="chev" size={16} color={t.muted} />
+          </Pressable>
+          <Pressable onPress={() => go('/business')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, marginTop: 10, borderRadius: 20, backgroundColor: pressed ? t.surface2 : t.surface, borderWidth: 1, borderColor: t.dark ? t.line : t.rim })}>
+            <Icon name="brief" color={t.text} />
+            <View style={{ flex: 1 }}>
+              <T w={700}>Receptionist</T>
+              <Small>{profile?.account_type === 'business' ? 'Calls, messages and bookings' : 'Let an AI answer your business calls'}</Small>
             </View>
             <Icon name="chev" size={16} color={t.muted} />
           </Pressable>

@@ -241,6 +241,17 @@ import { store } from './store';
       topup: function (cents, returnTo) { return srv('POST', '/billing/checkout', { amount_cents: cents, return_to: returnTo }); },
       syncTopup: function (id) { return srv('POST', '/billing/checkout/' + encodeURIComponent(id) + '/sync'); },
       identity: function () { return srv('GET', '/identity'); },
+      // Dialess for business: account type, the AI receptionist, its calls and inbox
+      setAccountType: function (type, name) { return srv('POST', '/account/type', { account_type: type, business_name: name }); },
+      business: function () { return srv('GET', '/business'); },
+      saveBusiness: function (patch) { return srv('PATCH', '/business', patch); },
+      bizNumber: function () { return srv('POST', '/business/number'); },
+      bizCalls: async function (n) { return (await srv('GET', '/business/calls?limit=' + (n || 50))).calls || []; },
+      bizCall: function (id) { return srv('GET', '/business/calls/' + encodeURIComponent(id)); },
+      deleteBizCall: function (id) { return srv('DELETE', '/business/calls/' + encodeURIComponent(id)); },
+      bizRequests: async function (status) { return (await srv('GET', '/business/requests?status=' + (status || 'open'))).requests || []; },
+      setRequest: function (id, status) { return srv('PATCH', '/business/requests/' + encodeURIComponent(id), { status: status }); },
+      bizSimulate: function () { return srv('POST', '/business/simulate'); },
       startIdentity: function (returnTo) { return srv('POST', '/identity/start', { return_to: returnTo }); },
       syncIdentity: function () { return srv('POST', '/identity/sync'); },
       load: async function (id) {
@@ -282,6 +293,39 @@ import { store } from './store';
     Object.assign(profile, store.get('dialess-demo-profile') || {});
     var callerId = store.get('dialess-demo-callerid');
     var calls = {}, events = {}, results = {}, offers = {};
+    // Demo business: the receptionist's settings, a few incoming calls and requests to look at.
+    var allDay = { 0: [], 1: [['09:00', '18:00']], 2: [['09:00', '18:00']], 3: [['09:00', '18:00']], 4: [['09:00', '18:00']], 5: [['09:00', '18:00']], 6: [['10:00', '14:00']] };
+    var biz = { name: '', receptionist_on: false, phone_e164: null, greeting: '', about: '', services: '', faq: '', address: '', website: '', languages: ['lt', 'en'], hours: allDay,
+      timezone: 'Europe/Vilnius', transfer_phone: null, transfer_when: 'open', take_messages: true, take_bookings: true, booking_note: '', notify_push: true, notify_sms: false, notify_phone: null };
+    var ago = function (min) { return new Date(Date.now() - min * 60000).toISOString(); };
+    var rcalls = [
+      { id: 'rc-demo-1', from_e164: '+37069876543', caller_name: 'Greta', status: 'finished', outcome: 'answered', topic: 'Saturday hours', summary: 'Greta asked if you are open on Saturday. The AI said 10:00–14:00.', started_at: ago(50), duration_s: 41, cost_cents: 18,
+        transcript: [{ t: 0, speaker: 'ai', original: 'Laba diena! Jums atsiliepia dirbtinio intelekto asistentas – Baltic Cuts. Pokalbis užrašomas tekstu, garsas neįrašomas. Kuo galiu padėti?', translated: 'Hello! You are speaking with the AI assistant of Baltic Cuts. The call is transcribed to text; the audio is not recorded. How can I help?' },
+          { t: 7, speaker: 'caller', original: 'Ar dirbate šeštadienį?', translated: 'Are you open on Saturday?' }, { t: 10, speaker: 'ai', original: 'Taip, šeštadienį dirbame nuo 10 iki 14 valandos.', translated: 'Yes, on Saturday we are open from 10:00 to 14:00.' }] },
+      { id: 'rc-demo-2', from_e164: '+37061112233', caller_name: 'Tomas', status: 'finished', outcome: 'message', topic: 'Lost earring', summary: 'Tomas thinks his wife left an earring at the salon yesterday and asks you to call back.', started_at: ago(180), duration_s: 63, cost_cents: 27, transcript: [] },
+      { id: 'rc-demo-3', from_e164: '+37064445566', caller_name: null, status: 'finished', outcome: 'missed', topic: null, summary: 'Missed: the receptionist is switched off.', started_at: ago(1440), duration_s: 4, cost_cents: 0, transcript: [] }
+    ];
+    var rreqs = [{ id: 'rq-demo-1', call_id: 'rc-demo-2', kind: 'message', caller_name: 'Tomas', caller_phone: '+37061112233', text: 'His wife may have left a gold earring at the salon yesterday. Please call back.', urgent: false, status: 'new', created_at: ago(180), handled_at: null }];
+    function bizGaps(b) {
+      var g = [];
+      if (!String(b.name || '').trim()) g.push('Add the business name.');
+      if (!String(b.about || '').trim() && !String(b.services || '').trim() && !String(b.faq || '').trim()) g.push('Tell the receptionist about the business: what you do, services and prices, or common questions.');
+      if (!b.phone_e164) g.push('Get your Dialess number.');
+      return g;
+    }
+    function bizFirst() {
+      var lang = biz.languages[0] || 'lt';
+      var first = lang === 'lt' ? 'Laba diena! Jums atsiliepia dirbtinio intelekto asistentas – {b}. Pokalbis užrašomas tekstu, garsas neįrašomas.' : 'Hello, this is the AI assistant at {b}. The call is transcribed to text; the audio is not recorded.';
+      return first.replace('{b}', biz.name || 'this business') + ' ' + (biz.greeting || (lang === 'lt' ? 'Kuo galiu padėti?' : 'How can I help you?'));
+    }
+    function bizView() {
+      var gaps = bizGaps(biz);
+      return { business: clone(biz), gaps: gaps, live: biz.receptionist_on && !!biz.phone_e164, agent_ready: true, open_now: true, can_transfer_now: !!biz.transfer_phone,
+        first_message: bizFirst(), number_pretty: biz.phone_e164 ? '+1 339 555 0100' : null, numbers_available: true,
+        pricing: { currency: 'usd', per_minute_cents: 25, transfer_per_minute_cents: 50, monthly_cents: 1500, text: '$0.25 a minute while the AI talks, $0.50 a minute after a transfer, and $15.00 a month for your number.' },
+        counts: { new_requests: rreqs.filter(function (q) { return q.status === 'new'; }).length, calls_today: rcalls.filter(function (c) { return new Date(c.started_at).toDateString() === new Date().toDateString(); }).length, calls_week: rcalls.length },
+        balance_cents: balance(), balance_text: '$' + (balance() / 100).toFixed(2) };
+    }
     // Demo balance: $2.00 welcome credit, $0.50 a minute, top-ups are added at once (no payment).
     var PRICE = 50, ledger = [{ id: 'w', kind: 'welcome', amount_cents: 200, note: 'Welcome credit', at: new Date().toISOString() }];
     function balance() { return ledger.reduce(function (s, l) { return s + l.amount_cents; }, 0); }
@@ -933,6 +977,62 @@ import { store } from './store';
       },
       syncTopup: function () { return later({ paid: true, added: false, billing: clone(billingNow()) }); },
       identity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
+      setAccountType: function (type, name) {
+        profile.account_type = type; if (name) { profile.business_name = name; biz.name = biz.name || name; }
+        return later({ profile: clone(profile), business: type === 'business' ? clone(biz) : null });
+      },
+      business: function () {
+        if (profile.account_type !== 'business') return Promise.reject(ApiError('Switch to a business account in Settings first.', 'not_business', 403));
+        return later(clone(bizView()));
+      },
+      saveBusiness: function (patch) {
+        if (patch.transfer_phone !== undefined) patch.transfer_phone = patch.transfer_phone ? '+' + String(patch.transfer_phone).replace(/\D/g, '') : null;
+        if (patch.notify_phone !== undefined) patch.notify_phone = patch.notify_phone ? '+' + String(patch.notify_phone).replace(/\D/g, '') : null;
+        var next = Object.assign({}, biz, patch);
+        if (patch.receptionist_on && bizGaps(next).length) return Promise.reject(ApiError(bizGaps(next).join(' '), 'setup_incomplete', 409));
+        biz = next; if (patch.name) profile.business_name = patch.name;
+        return later(clone(bizView()));
+      },
+      bizNumber: function () {
+        if (!biz.phone_e164) biz.phone_e164 = '+13395550100'; // the demo doesn't charge the monthly fee
+        return later(clone(bizView()));
+      },
+      bizCalls: function (n) { return later(clone(rcalls.slice().sort(function (a, b) { return a.started_at < b.started_at ? 1 : -1; }).slice(0, n || 50))); },
+      bizCall: function (cid) {
+        var c = rcalls.filter(function (x) { return x.id === cid; })[0];
+        if (!c) return Promise.reject(ApiError('Call not found', 'not_found', 404));
+        return later(clone({ call: c, requests: rreqs.filter(function (q) { return q.call_id === cid; }) }));
+      },
+      deleteBizCall: function (cid) { rcalls = rcalls.filter(function (x) { return x.id !== cid; }); return later({ deleted: 1 }); },
+      bizRequests: function (status) {
+        var list = rreqs.filter(function (q) { return status === 'open' ? q.status === 'new' : true; }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+        return later(clone(list));
+      },
+      setRequest: function (rid, status) {
+        var q = rreqs.filter(function (x) { return x.id === rid; })[0];
+        if (q) { q.status = status; q.handled_at = status === 'new' ? null : iso(); }
+        return later({ request: clone(q) });
+      },
+      bizSimulate: function () {
+        var cid = id(), at = iso();
+        var first = bizFirst();
+        var c = { id: cid, from_e164: '+37061234567', caller_name: null, status: 'in_call', outcome: null, topic: null, summary: null, started_at: at, duration_s: null, transcript: [], language: biz.languages[0] };
+        rcalls.push(c);
+        setTimeout(function () {
+          Object.assign(c, { status: 'finished', outcome: 'booking', caller_name: 'Jonas Petraitis', topic: 'Haircut booking', duration_s: 74, cost_cents: 31,
+            summary: 'Jonas wants a haircut on Friday after 15:00, or Saturday morning. The AI said the team will confirm.',
+            transcript: [
+              { t: 0, speaker: 'ai', original: first, translated: null },
+              { t: 6, speaker: 'caller', original: 'Laba diena, norėčiau užsiregistruoti kirpimui penktadienį po trečios.', translated: 'Hello, I\'d like to book a haircut on Friday after three.' },
+              { t: 12, speaker: 'ai', original: 'Žinoma. Koks jūsų vardas? Ar galima jums paskambinti šiuo numeriu?', translated: 'Of course. What is your name? Can we call you back on this number?' },
+              { t: 18, speaker: 'caller', original: 'Jonas Petraitis, taip. Jei penktadienį negalima, tinka šeštadienio rytas.', translated: 'Jonas Petraitis, yes. If Friday is not possible, Saturday morning works.' },
+              { t: 28, speaker: 'ai', original: 'Ačiū, Jonai. Perduosiu prašymą, komanda patvirtins laiką. Ar dar kuo nors galiu padėti?', translated: 'Thank you, Jonas. I\'ll pass on the request and the team will confirm the time. Anything else?' },
+              { t: 34, speaker: 'caller', original: 'Ne, ačiū. Viso gero.', translated: 'No, thanks. Goodbye.' }
+            ] });
+          rreqs.push({ id: id(), call_id: cid, kind: 'booking', caller_name: 'Jonas Petraitis', caller_phone: '+37061234567', text: 'Haircut · Friday after 15:00, or Saturday morning', service: 'Haircut', wanted_local: null, wanted_text: 'Friday after 15:00, or Saturday morning', urgent: false, status: 'new', created_at: iso(), handled_at: null });
+        }, 1800);
+        return later({ call: clone(c) });
+      },
       startIdentity: function () { return later({ id: null, url: null }); },
       syncIdentity: function () { return later({ enabled: false, required: false, verified: false, status: 'none', name: null, error: null }); },
       load: function (cid) {

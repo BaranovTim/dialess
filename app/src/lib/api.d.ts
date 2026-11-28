@@ -82,6 +82,8 @@ export interface Profile {
   /** The name came from a verified ID: the app cannot change it. */
   name_verified?: boolean;
   id_check_required?: boolean;
+  account_type?: 'personal' | 'business';
+  business_name?: string | null;
 }
 /** ID check at sign-up (Stripe Identity). */
 export interface Identity {
@@ -108,6 +110,36 @@ export interface Billing {
   enabled: boolean; payments: boolean; test_mode: boolean; demo?: boolean; currency: string;
   balance_cents: number; price_per_minute_cents: number; min_start_cents: number; minutes_left: number; can_call: boolean;
   packs_cents: number[]; ledger: LedgerEntry[]; min_topup_cents?: number; max_topup_cents?: number;
+}
+/** Dialess for business: the AI receptionist. */
+export type Hours = Record<string, [string, string][]>;
+export interface Business {
+  user_id?: string; name: string; receptionist_on: boolean; phone_e164: string | null;
+  greeting: string; about: string; services: string; faq: string; address: string; website: string;
+  languages: string[]; hours: Hours; timezone: string;
+  transfer_phone: string | null; transfer_when: 'open' | 'always' | 'never';
+  take_messages: boolean; take_bookings: boolean; booking_note: string;
+  notify_push: boolean; notify_sms: boolean; notify_phone: string | null;
+}
+export interface BusinessView {
+  business: Business; gaps: string[]; live: boolean; agent_ready: boolean; open_now: boolean; can_transfer_now: boolean;
+  first_message: string; number_pretty: string | null; numbers_available: boolean;
+  pricing: { currency: string; per_minute_cents: number; transfer_per_minute_cents: number; monthly_cents: number; text: string };
+  counts: { new_requests: number; calls_today: number; calls_week: number };
+  balance_cents: number; balance_text: string;
+}
+export interface ReceptionLine { t: number; speaker: 'ai' | 'caller' | 'staff'; original: string; translated: string | null }
+export interface ReceptionCall {
+  id: string; from_e164: string | null; caller_name: string | null;
+  status: 'in_call' | 'transferring' | 'transferred' | 'ended' | 'finished';
+  outcome: 'answered' | 'message' | 'booking' | 'transferred' | 'missed' | 'short' | 'spam' | null;
+  topic: string | null; summary: string | null; started_at: string; duration_s: number | null; cost_cents?: number; language?: string;
+  transcript: ReceptionLine[];
+}
+export interface ReceptionRequest {
+  id: string; call_id: string | null; kind: 'message' | 'booking'; caller_name: string | null; caller_phone: string | null;
+  text: string; service?: string | null; wanted_local?: string | null; wanted_text?: string | null; urgent: boolean;
+  status: 'new' | 'done' | 'confirmed' | 'declined'; created_at: string; handled_at: string | null;
 }
 export interface Api {
   mode: 'live' | 'demo';
@@ -153,6 +185,16 @@ export interface Api {
   identity(): Promise<Identity>;
   startIdentity(returnTo?: string): Promise<{ id: string | null; url: string | null }>;
   syncIdentity(): Promise<Identity>;
+  setAccountType(type: 'personal' | 'business', name?: string): Promise<{ profile: Profile; business: Business | null }>;
+  business(): Promise<BusinessView>;
+  saveBusiness(patch: Partial<Business>): Promise<BusinessView>;
+  bizNumber(): Promise<BusinessView>;
+  bizCalls(n?: number): Promise<ReceptionCall[]>;
+  bizCall(id: string): Promise<{ call: ReceptionCall; requests: ReceptionRequest[] }>;
+  deleteBizCall(id: string): Promise<{ deleted: number }>;
+  bizRequests(status?: 'open' | 'all'): Promise<ReceptionRequest[]>;
+  setRequest(id: string, status: ReceptionRequest['status']): Promise<{ request: ReceptionRequest }>;
+  bizSimulate(): Promise<{ call: ReceptionCall }>;
   load(id: string): Promise<Bundle>;
   listCalls(): Promise<Call[]>;
 }

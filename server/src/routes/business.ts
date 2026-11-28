@@ -83,6 +83,8 @@ export function registerBusinessRoutes(r: Router) {
     let [profile] = await db.update('profiles', { id: eq(user.id) }, patch);
     if (!profile) [profile] = await db.insert('profiles', { id: user.id, ...patch });
     let business: Business | null = null;
+    // A personal account has no receptionist: it stops answering (settings and calls are kept).
+    if (type === 'personal') await db.update('businesses', { user_id: eq(user.id) }, { receptionist_on: false }).catch(() => {});
     if (type === 'business') {
       business = await ensureBusiness(user.id, name || '');
       if (name && !business.name) business = await saveBusiness(user.id, { name });

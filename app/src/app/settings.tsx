@@ -72,6 +72,21 @@ export default function Settings() {
             onPress={ownNumber ? undefined : () => router.push('/callerid')} />
         </ListGroup>
 
+        {head('Account')}
+        <ListGroup>
+          {profile.account_type === 'business' ? (
+            <>
+              <ListItem icon="brief" title={profile.business_name || 'Business account'} sub="AI receptionist, inbox and call log" right={chev} onPress={() => router.push('/business' as any)} />
+              <ListItem icon="user" title="Switch to a personal account" sub="Your receptionist stops answering calls" onPress={() => Alert.alert('Switch to a personal account?', 'Your receptionist stops answering calls. Your settings and call log are kept, so you can switch back.', [
+                { text: 'Keep business', style: 'cancel' },
+                { text: 'Switch', onPress: () => api!.setAccountType('personal').then((r) => { if (r?.profile) setProfile(r.profile); toast('Personal account'); }).catch((e) => toast(e.message)) },
+              ])} />
+            </>
+          ) : (
+            <ListItem icon="brief" title="Use Dialess for your business" sub="An AI receptionist answers your calls" right={chev} onPress={() => router.push('/business' as any)} />
+          )}
+        </ListGroup>
+
         {head('Appearance')}
         <Seg value={settings.theme} options={[['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'System']]} onChange={(v) => { saveSettings({ theme: v }); api?.updateProfile({ theme: v }).catch(() => {}); }} />
 
