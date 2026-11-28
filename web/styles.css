@@ -581,3 +581,34 @@ html.kb-open .toast { bottom: 16px; }
 .phonefield .pf-local { flex: 1; min-width: 0; }
 .phonefield .icon-btn { flex: none; width: 32px; height: 32px; }
 .cc-list { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+
+/* ---------- Dialess for business: the AI receptionist ---------- */
+.field textarea { border: 0; outline: 0; background: transparent; width: 100%; font-size: 16px; font-weight: 500; padding: 4px 0; resize: vertical; min-height: 64px; line-height: 1.45; }
+.field textarea::placeholder, .field input::placeholder { color: var(--muted); font-weight: 400; }
+.biz-tabs { margin: 4px 0 20px; max-width: 520px; }
+.biz-status .item-switch { background: none; padding: 4px; }
+.biz-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.biz-stats .card { margin: 0 !important; padding: 16px; display: block; }
+.biz-stats .num { font-size: 30px; font-weight: 700; margin-top: 4px; letter-spacing: -.02em; }
+.biz-setup .h3 { margin: 28px 0 10px 4px; }
+.biz-setup .h3:first-child { margin-top: 0; }
+.hours .hours-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto auto; gap: 10px; align-items: center; padding: 6px 0; }
+.hours .hours-row + .hours-row { border-top: 1px solid var(--line); }
+.hours .inp { width: 96px; }
+.hours .tz .inp { width: auto; max-width: 100%; }
+.check-l { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.check-l input { width: 18px; height: 18px; accent-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lang-chip { cursor: pointer; user-select: none; }
+.lang-chip.on { background: var(--accent); color: var(--accent-ink); }
+.sw-input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+label.item { cursor: pointer; position: relative; }
+.card.req p { line-height: 1.45; }
+@media (max-width: 640px) {
+  .biz-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .biz-stats .card { padding: 12px; }
+  .biz-stats .num { font-size: 24px; }
+  .hours .hours-row { grid-template-columns: 1fr auto auto auto; gap: 6px; }
+  .hours .inp { width: 84px; }
+  .biz-tabs button { padding: 0 8px; font-size: 13px; }
+}

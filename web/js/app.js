@@ -322,9 +322,10 @@
     var p = location.hash.replace(/^#\/?/, '').split('/');
     if (p[0] === 'call' && p[1]) return { name: 'call', id: p[1] };
     if (p[0] === 'group' && p[1]) return { name: 'group', id: p[1] };
-    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'business' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
+    if (p[0] === 'business') return { name: 'business', sub: ['setup', 'inbox', 'calls', 'call'].indexOf(p[1]) >= 0 ? p[1] : '', id: p[2] };
+    if (p[0] === 'history' || p[0] === 'settings' || p[0] === 'welcome' || p[0] === 'scheduled' || p[0] === 'balance' || p[0] === 'phone') return { name: p[0] };
     if (p[0] === 'id') return { name: 'id' };
-    if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : 'language' };
+    if (p[0] === 'setup') return { name: 'setup', step: p[1] === 'number' ? 'number' : p[1] === 'avatar' ? 'avatar' : p[1] === 'type' ? 'type' : 'language' };
     return { name: 'home' };
   }
   function go(path) {
@@ -454,7 +455,7 @@
     if (step === 'language') {
       var cur = (S.profile && S.profile.app_language) || 'en';
       var needName = !(S.profile && S.profile.display_name) && !needsId();
-      html = '<div class="small" style="font-weight:700">Step 1 of ' + (needsId() ? 3 : 2) + '</div>' +
+      html = '<div class="small" style="font-weight:700">Step 1 of ' + (needsId() ? 4 : 3) + '</div>' +
         (needName ? '<div class="h2" style="margin-top:6px">What\'s your name?</div><p class="sub" style="margin:8px 0 12px">The AI says it calls on your behalf.</p>' +
           '<label class="field"><span>Your name</span><input id="setup-name" autocomplete="name" placeholder="Amara Okafor"></label><div style="height:22px"></div>' : '') +
         '<div class="h2" style="margin-top:6px">Which language do you read?</div>' +
@@ -464,8 +465,20 @@
         }).join('') + '</div>' +
         '<p class="small" style="margin-top:12px">Menus, call transcripts and results will all be in your language.</p>' +
         '<button class="btn primary big block" style="margin-top:18px" data-act="lang-next">Continue</button>';
+    } else if (step === 'type') {
+      var t = S.pickType || (isBiz() ? 'business' : 'personal');
+      var opt = function (k, icon, title, text) {
+        return '<button class="option' + (t === k ? ' sel' : '') + '" data-act="pick-type" data-t="' + k + '"><div class="badge-ic info sm">' + ico(icon) + '</div><div class="grow"><b>' + title + '</b><div class="small">' + text + '</div></div><span class="radio' + (t === k ? ' on' : '') + '"></span></button>';
+      };
+      html = '<div class="small" style="font-weight:700">Step 2 of ' + (needsId() ? 4 : 3) + '</div>' +
+        '<div class="h2" style="margin-top:6px">How will you use Dialess?</div>' +
+        '<p class="sub" style="margin:8px 0 18px">You can change this later in Settings.</p>' +
+        '<div class="stack">' + opt('personal', 'user', 'For myself', 'The AI makes phone calls for you: doctors, landlords, offices, in their language.') +
+        opt('business', 'brief', 'For my business', 'Everything above, plus an AI receptionist that answers your business\'s phone, takes bookings and messages, and puts hard calls through to you.') + '</div>' +
+        (t === 'business' ? '<label class="field" style="margin-top:16px"><span>Business name</span><input id="setup-biz" maxlength="120" placeholder="Baltic Cuts" value="' + esc((S.profile && S.profile.business_name) || '') + '"></label>' : '') +
+        '<button class="btn primary big block" style="margin-top:18px" data-act="type-next">Continue</button>';
     } else if (step === 'avatar') {
-      html = '<div class="small" style="font-weight:700">Step 2 of ' + (needsId() ? 3 : 2) + '</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
+      html = '<div class="small" style="font-weight:700">Step 3 of ' + (needsId() ? 4 : 3) + '</div><div class="h2" style="margin-top:6px">Pick your picture</div>' +
         '<p class="sub" style="margin:8px 0 18px">It shows at the top. Click it any time to open your settings.</p>' +
         '<div id="avatar-grid">' + avatarGrid() + '</div>' +
         '<button class="btn primary big block" style="margin-top:22px" data-act="setup-done">Continue</button>';
@@ -538,6 +551,18 @@
   }
 
   // ---------------------------------------------------------------- sidebar
+  function bizSideText() {
+    var d = B.data;
+    if (!d) return 'Your AI receptionist';
+    var n = d.counts ? d.counts.new_requests : 0;
+    return (d.live ? 'Answering calls' : d.gaps.length ? 'Needs setup' : 'Off') + (n ? ' · ' + n + ' waiting' : '');
+  }
+  function bizSideHtml(r) {
+    if (!B.data && !B.loading && Api.business) { B.loading = true; Api.business().then(function (d) { B.data = d; B.loading = false; renderSide(); }).catch(function () { B.loading = false; }); }
+    var n = B.data && B.data.counts ? B.data.counts.new_requests : 0;
+    return '<a class="side-sched' + (r.name === 'business' ? ' on' : '') + '" href="#/business" style="margin-bottom:8px">' + ico('phone', 'sm') + '<span class="grow"><b>Receptionist</b><span class="small">' + esc(bizSideText()) + '</span></span>' +
+      (n ? '<span class="pill warn">' + n + '</span>' : '') + '</a>';
+  }
   function renderSide() {
     var side = $('#side');
     if (!side) return;
@@ -555,14 +580,14 @@
     var name = (S.profile && S.profile.display_name) || 'You';
     side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/" data-act="new-call" title="New call"><span class="mark"></span>Dialess</a>' +
       '<a class="btn primary block new" href="#/" data-act="new-call">' + ico('plus', 'sm') + 'New call</a></div>' +
-      '<div class="side-scroll">' +
+      '<div class="side-scroll">' + (isBiz() ? bizSideHtml(r) : '') +
         '<a class="side-sched' + (r.name === 'scheduled' ? ' on' : '') + '" href="#/scheduled">' + ico('clock', 'sm') + '<span class="grow"><b>Scheduled calls</b><span class="small">' +
           (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</span></span></a>' +
         (items ? '<div class="h3">Recent</div>' + items : '<p class="small" style="padding:14px 12px">Your calls will show up here.</p>') + '</div>' +
       '<div class="side-bottom"><a class="nav-item' + (r.name === 'history' ? ' on' : '') + '" href="#/history">' + ico('history') + 'History</a>' +
       '<a class="nav-item' + (r.name === 'balance' ? ' on' : '') + '" href="#/balance">' + ico('euro') + '<span class="grow">Balance</span><span class="small" data-bal-side>' + esc(balText()) + '</span></a>' +
       '<a class="nav-item' + (r.name === 'settings' ? ' on' : '') + '" href="#/settings">' + ico('settings') + 'Settings</a>' +
-      '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>' +
+      (isBiz() ? '' : '<a class="nav-item' + (r.name === 'business' ? ' on' : '') + '" href="#/business">' + ico('brief') + 'For business</a>') +
       '<a class="side-item" href="#/settings" style="margin-top:4px">' + userAvatar('sm') + '<span class="grow"><b>' + esc(name) + '</b>' +
       '<span class="small">' + (ownNumber() ? esc(pretty(S.callerId.phone_e164)) : 'Calls from the Dialess number') + '</span></span></a></div>';
   }
@@ -1196,6 +1221,7 @@
       .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); });
     var archN = rest.filter(function (c) { return (meta[c.id] || {}).archived; }).length;
     return '<div class="drawer-top"><a class="wordmark" href="#/" data-act="new-call"><span class="mark"></span>Dialess</a></div>' +
+      (isBiz() ? '<a class="drawer-sched" style="margin-bottom:10px" href="#/business" data-act="drawer-close">' + ico('phone') + '<div class="grow"><b>Receptionist</b><div class="small">' + esc(bizSideText()) + '</div></div>' + ico('chev', 'sm chev') + '</a>' : '') +
       '<a class="drawer-sched" href="#/scheduled" data-act="drawer-close">' + ico('clock') + '<div class="grow"><b>Scheduled calls</b><div class="small">' +
         (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
       '<a class="drawer-sched" style="margin-top:10px" href="#/balance" data-act="drawer-close">' + ico('euro') + '<div class="grow"><b>Balance</b><div class="small">' +
@@ -1379,31 +1405,278 @@
       '<button class="item" data-act="privacy">' + ico('shield') + '<div class="grow">Privacy and safety<div class="small">What the AI says, what is kept, your history</div></div>' + ico('chev', 'sm chev') + '</button></div>' +
       '<div class="h3" style="margin:24px 0 10px 4px">Other ways to ask</div><div class="list">' +
       '<button class="item" data-act="telegram">' + ico('plane') + '<div class="grow">Telegram<div class="small">Send your request to the Dialess bot and confirm with one tap</div></div><span class="pill info">Soon</span></button>' +
-      '<a class="item" href="#/business">' + ico('brief') + '<div class="grow">Dialess for business<div class="small">For relocation agencies, HR teams and universities</div></div>' + ico('chev', 'sm chev') + '</a></div>' +
+      '</div>' +
+      '<div class="h3" style="margin:24px 0 10px 4px">Account</div><div class="list">' +
+      (isBiz()
+        ? '<button class="item" data-act="acct-menu">' + ico('brief') + '<div class="grow">Business account<div class="small" data-no-i18n>' + esc(p.business_name || '') + '</div></div>' + ico('chev', 'sm chev') + '</button>'
+        : '<a class="item" href="#/business">' + ico('brief') + '<div class="grow">Personal account<div class="small">Have a business? Get an AI receptionist for its phone.</div></div>' + ico('chev', 'sm chev') + '</a>') + '</div>' +
       '<button class="btn secondary" style="margin-top:24px" data-act="signout">' + ico('out', 'sm') + 'Sign out</button></div>';
   }
 
+  // ---------------------------------------------------------------- Dialess for business: the AI receptionist
+  // Business accounts keep everything personal accounts have, plus a receptionist that answers the
+  // business's phone: setup (#/business/setup), dashboard (#/business), inbox and the incoming call log.
+  function isBiz() { return !!(S.profile && S.profile.account_type === 'business'); }
+  var B = { data: null, calls: null, requests: null, tab: 'open', loading: false, reqById: {} };
+  var RC_OUTCOME = {
+    answered: ['ok', 'Answered'], booking: ['warn', 'Booking request'], message: ['warn', 'Message'], transferred: ['ok', 'Put through'],
+    missed: ['bad', 'Missed'], short: ['info', 'Hung up'], spam: ['info', 'Spam'], live: ['bad live', 'On the line']
+  };
+  function rcPill(c) {
+    var k = c.status === 'finished' || c.outcome === 'missed' ? (c.outcome || 'answered') : 'live';
+    var s = RC_OUTCOME[k] || RC_OUTCOME.answered;
+    return '<span class="pill ' + s[0] + '">' + esc(s[1]) + '</span>';
+  }
+  function reqPill(q) {
+    if (q.status === 'confirmed') return '<span class="pill ok">' + ico('check', 'sm') + 'Confirmed</span>';
+    if (q.status === 'done') return '<span class="pill ok">' + ico('check', 'sm') + 'Done</span>';
+    if (q.status === 'declined') return '<span class="pill bad">Declined</span>';
+    if (q.urgent) return '<span class="pill bad">Urgent</span>';
+    return '<span class="pill warn">' + (q.kind === 'booking' ? 'Needs OK' : 'New') + '</span>';
+  }
+  function callerOf(x) { return x.caller_name || (x.from_e164 || x.caller_phone ? pretty(x.from_e164 || x.caller_phone) : 'Hidden number'); }
+  async function loadBiz() {
+    var d = await Api.business();
+    B.data = d;
+    renderSide();
+    return d;
+  }
+  function bizHead(title, back) {
+    return '<div class="pagehead">' + (back ? '<a class="icon-btn" href="#/' + back + '" title="Back">' + ico('back') + '</a>' : '') + '<div class="h2 grow">' + esc(title) + '</div></div>';
+  }
+  function bizTabs(cur) {
+    var n = B.data && B.data.counts ? B.data.counts.new_requests : 0;
+    var tabs = [['', 'Overview'], ['inbox', 'Inbox' + (n ? ' · ' + n : '')], ['calls', 'Calls'], ['setup', 'Setup']];
+    return '<div class="seg biz-tabs">' + tabs.map(function (t) {
+      return '<button class="' + (cur === t[0] ? 'on' : '') + '" data-act="biz-tab" data-to="' + t[0] + '">' + esc(t[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+
   function renderBusiness() {
-    var who = [['users', 'Relocation agencies', 'Your clients arrive without Lithuanian. Dialess makes their first calls: doctor, landlord, migration office.'],
-      ['brief', 'HR teams with international staff', 'Give every foreign hire calls in the local language from day one, without tying up your office team.'],
-      ['globe', 'Universities and student offices', 'Exchange students book clinics, dorm repairs and appointments themselves.']];
-    var what = [['users', 'Team seats', 'One account, a seat per employee or client, usage on one invoice.'],
-      ['shield', 'Same safety rules', 'AI disclosure and transcription notice on every call. No card or ID numbers, ever.'],
-      ['history', 'Shared results', 'Your coordinators see what was agreed, with the transcript, when the client allows it.'],
-      ['sim', 'Local numbers', 'Calls from a Lithuanian number, even for people who just landed.']];
-    $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Dialess for business</div></div>' +
-      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Phone calls in any language,<br>for everyone you look after.</div>' +
-      '<p class="sub" style="max-width:560px">Your people type what they need in their own language. Dialess makes the call, only agrees inside their limits, and shows them the result.</p></div>' +
-      '<div class="h3" style="margin:26px 0 10px 4px">Who it\'s for</div><div class="biz-grid">' + who.map(function (x) {
-        return '<div class="card"><div class="badge-ic info sm">' + ico(x[0]) + '</div><b style="display:block;margin-top:10px">' + esc(x[1]) + '</b><p class="small" style="margin-top:6px">' + esc(x[2]) + '</p></div>';
+    if (!isBiz()) return renderBusinessPitch();
+    var sub = S.route.sub || '';
+    if (sub === 'call' && S.route.id) return renderBizCall(S.route.id);
+    $('#main').innerHTML = '<div class="page wide">' + bizHead('Receptionist') + bizTabs(sub) + '<div id="biz-body"><div class="center" style="padding:40px"><span class="spinner"></span></div></div></div>';
+    var body = function (h) { var el = $('#biz-body'); if (el && S.route.name === 'business' && (S.route.sub || '') === sub) el.innerHTML = h; };
+    var run = sub === 'setup' ? bizSetupHtml : sub === 'inbox' ? bizInboxHtml : sub === 'calls' ? bizCallsHtml : bizOverviewHtml;
+    return loadBiz().then(function () { var tb = $('.biz-tabs'); if (tb) tb.outerHTML = bizTabs(sub); return run(); }).then(body).catch(function (e) {
+      if (e && e.code === 'not_business') { S.profile.account_type = 'personal'; return renderBusinessPitch(); }
+      body('<div class="notice bad">' + ico('alert') + '<div>' + esc(e.message || 'Could not load the receptionist.') + '</div></div>');
+    }).then(function () {
+      clearTimeout(timers.poll);
+      if (sub === '' || sub === 'inbox' || sub === 'calls') timers.poll = setTimeout(function () { if (S.route.name === 'business' && (S.route.sub || '') === sub && !$('.modal-back')) renderBusiness(); }, 20000);
+    });
+  }
+
+  // Overview: is it answering, the number, what came in.
+  async function bizOverviewHtml() {
+    var d = B.data, b = d.business;
+    var got = await Promise.all([Api.bizRequests('open'), Api.bizCalls(6)]);
+    var reqs = got[0], calls = got[1];
+    var state = d.live ? ['ok', 'Answering calls', 'The AI picks up every call to ' + (d.number_pretty || 'your number') + ', day and night.']
+      : d.gaps.length ? ['warn', 'Needs setup', 'A few things are missing before it can answer.']
+      : ['info', 'Switched off', b.transfer_phone ? 'Calls go straight to ' + pretty(b.transfer_phone) + '.' : 'Callers hear that you can\'t take the call right now.'];
+    var html = '<div class="card biz-status"><div class="row" style="gap:14px;align-items:flex-start"><div class="badge-ic ' + state[0] + '">' + ico(d.live ? 'phone' : d.gaps.length ? 'alert' : 'phone-off') + '</div>' +
+      '<div class="grow"><b style="font-size:18px">' + esc(state[1]) + '</b><div class="small" style="margin-top:4px">' + esc(state[2]) + '</div></div>' +
+      '</div>' +
+      (!d.gaps.length ? '<div class="list" style="margin-top:14px"><button class="item" data-act="biz-toggle">' + ico('phone') + '<div class="grow">Answer my calls<div class="small">' + (b.receptionist_on ? 'On. Switch off to send calls ' + (b.transfer_phone ? 'straight to ' + esc(pretty(b.transfer_phone)) : 'to a "call later" message') : 'Off. Switch on and the AI picks up') + '</div></div><span class="switch' + (b.receptionist_on ? ' on' : '') + '"></span></button></div>' : '') +
+      (d.gaps.length ? '<div class="notice warn" style="margin-top:14px">' + ico('alert') + '<div>' + d.gaps.map(esc).join('<br>') + '</div></div>' +
+        '<div class="btn-row" style="margin-top:14px">' + (!b.phone_e164 ? '<button class="btn primary" data-act="biz-number">' + ico('sim', 'sm') + 'Get your number</button>' : '') +
+        '<a class="btn ' + (b.phone_e164 ? 'primary' : 'secondary') + '" href="#/business/setup">' + ico('edit', 'sm') + 'Finish setup</a></div>' : '') +
+      (b.phone_e164 ? '<div class="list" style="margin-top:14px"><div class="item">' + ico('sim') + '<div class="grow"><b data-no-i18n>' + esc(d.number_pretty) + '</b><div class="small">Your Dialess number. Put it on your website, or forward your own number to it.</div></div>' +
+        '<button class="icon-btn ghost" data-act="biz-copy" data-n="' + esc(b.phone_e164) + '" title="Copy" aria-label="Copy the number">' + ico('copy', 'sm') + '</button></div>' +
+        '<button class="item" data-act="biz-forward">' + ico('refresh') + '<div class="grow">Keep your own number<div class="small">Forward calls you miss to Dialess, in one minute</div></div>' + ico('chev', 'sm chev') + '</button></div>' : '') +
+      '</div>';
+    var c = d.counts || {};
+    html += '<div class="biz-stats"><a class="card" href="#/business/inbox"><div class="small">Waiting for you</div><div class="num">' + (c.new_requests || 0) + '</div></a>' +
+      '<a class="card" href="#/business/calls"><div class="small">Calls today</div><div class="num">' + (c.calls_today || 0) + '</div></a>' +
+      '<a class="card" href="#/business/calls"><div class="small">Last 7 days</div><div class="num">' + (c.calls_week || 0) + '</div></a></div>';
+    html += '<div class="h3" style="margin:24px 0 10px 4px">Inbox</div>' + (reqs.length ? '<div class="stack">' + reqs.slice(0, 3).map(reqCard).join('') + '</div>' +
+      (reqs.length > 3 ? '<a class="link small" style="display:block;margin:10px 4px" href="#/business/inbox">See all ' + reqs.length + '</a>' : '')
+      : '<div class="card small">Messages and booking requests the AI takes show up here.</div>');
+    html += '<div class="h3" style="margin:24px 0 10px 4px">Latest calls</div>' + (calls.length ? '<div class="list">' + calls.map(rcItem).join('') + '</div>' : '<div class="card small">No calls yet.' + (b.phone_e164 ? ' Call ' + esc(d.number_pretty) + ' from your phone to try it.' : '') + '</div>');
+    if (Api.simulate || Api.mode === 'demo') html += '<button class="btn secondary small" style="margin-top:14px" data-act="biz-simulate">' + ico('spark', 'sm') + 'Play a test call</button>';
+    html += '<p class="small" style="margin-top:22px">' + esc(d.pricing.text) + ' Paid from your <a class="link" href="#/balance">balance</a>' + (d.balance_text ? ' (now ' + esc(d.balance_text) + ')' : '') + '.</p>';
+    return html;
+  }
+
+  function rcItem(c) {
+    return '<a class="item" href="#/business/call/' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(c.caller_name || '#')) + '</span><div class="grow"><b data-no-i18n>' + esc(callerOf(c)) + '</b>' +
+      '<div class="small">' + esc(c.summary || c.topic || (c.status === 'finished' ? '' : 'On the line now')) + '</div><div class="small">' + esc(whenText(c.started_at)) + (c.duration_s ? ' · ' + esc(durText(c.duration_s)) : '') + '</div></div>' + rcPill(c) + '</a>';
+  }
+  function reqCard(q) {
+    B.reqById[q.id] = q;
+    var phone = q.caller_phone ? '<a class="link" href="tel:' + esc(q.caller_phone) + '" data-no-i18n>' + esc(pretty(q.caller_phone)) + '</a>' : '';
+    var open = q.status === 'new';
+    var btns = open
+      ? (q.kind === 'booking'
+        ? '<button class="btn primary small" data-act="req-set" data-id="' + esc(q.id) + '" data-s="confirmed">' + ico('check', 'sm') + 'Confirmed</button><button class="btn secondary small" data-act="req-set" data-id="' + esc(q.id) + '" data-s="declined">Decline</button>'
+        : '<button class="btn primary small" data-act="req-set" data-id="' + esc(q.id) + '" data-s="done">' + ico('check', 'sm') + 'Done</button>')
+      : '<button class="btn secondary small" data-act="req-set" data-id="' + esc(q.id) + '" data-s="new">Reopen</button>';
+    return '<div class="card req"><div class="row" style="gap:12px;align-items:flex-start"><div class="badge-ic ' + (q.kind === 'booking' ? 'warn' : 'info') + ' sm">' + ico(q.kind === 'booking' ? 'cal' : 'msg') + '</div>' +
+      '<div class="grow"><b data-no-i18n>' + esc(q.caller_name || 'Caller') + '</b> ' + phone + '<div class="small">' + (q.kind === 'booking' ? 'Booking request' : 'Message') + ' · ' + esc(whenText(q.created_at)) + '</div></div>' + reqPill(q) + '</div>' +
+      '<p style="margin:10px 0 0;white-space:pre-wrap">' + esc(q.text) + '</p>' +
+      (q.wanted_local ? '<div class="small" style="margin-top:6px">' + ico('clock', 'sm') + ' Wants ' + esc(fmtLocal(q.wanted_local)) + '</div>' : '') +
+      '<div class="btn-row" style="margin-top:12px">' + btns +
+      (q.caller_phone ? '<button class="btn secondary small" data-act="req-callback" data-id="' + esc(q.id) + '">' + ico('phone', 'sm') + 'Call back with Dialess</button>' : '') +
+      (q.call_id ? '<a class="btn secondary small" href="#/business/call/' + esc(q.call_id) + '">The call</a>' : '') + '</div></div>';
+  }
+
+  async function bizInboxHtml() {
+    var tab = B.tab || 'open';
+    var reqs = await Api.bizRequests(tab === 'open' ? 'open' : 'all');
+    if (tab !== 'open') reqs = reqs.filter(function (q) { return q.status !== 'new'; });
+    B.requests = reqs;
+    return '<div class="seg" style="max-width:320px;margin-bottom:16px"><button class="' + (tab === 'open' ? 'on' : '') + '" data-act="req-tab" data-t="open">To do</button><button class="' + (tab !== 'open' ? 'on' : '') + '" data-act="req-tab" data-t="done">Handled</button></div>' +
+      (reqs.length ? '<div class="stack">' + reqs.map(reqCard).join('') + '</div>'
+        : '<div class="card center" style="padding:32px"><div class="badge-ic ok" style="margin:0 auto">' + ico('check') + '</div><p class="sub" style="margin-top:12px">' + (tab === 'open' ? 'Nothing waiting. New messages and booking requests land here.' : 'Nothing handled yet.') + '</p></div>');
+  }
+
+  async function bizCallsHtml() {
+    var calls = await Api.bizCalls(100);
+    B.calls = calls;
+    return calls.length ? '<div class="list">' + calls.map(rcItem).join('') + '</div>'
+      : '<div class="card center" style="padding:32px"><p class="sub">No incoming calls yet.</p></div>';
+  }
+
+  async function renderBizCall(id) {
+    $('#main').innerHTML = '<div class="page wide">' + bizHead('Call', 'business/calls') + '<div id="biz-body"><div class="center" style="padding:40px"><span class="spinner"></span></div></div></div>';
+    var r;
+    try { r = await Api.bizCall(id); } catch (e) { $('#biz-body').innerHTML = '<div class="notice bad">' + ico('alert') + '<div>' + esc(e.message) + '</div></div>'; return; }
+    if (S.route.name !== 'business' || S.route.id !== id) return;
+    var c = r.call;
+    var lines = (c.transcript || []).map(function (l) {
+      var t = l.t != null ? '<time>' + mmss(l.t) + '</time>' : '';
+      if (l.speaker === 'system') return '<div class="sysline">' + ico('phone', 'sm') + esc(l.original) + '</div>';
+      var body = esc(l.translated || l.original) + (l.translated && showOriginal() ? '<span class="orig">' + esc(l.original) + '</span>' : '');
+      if (l.speaker === 'ai') return '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="who">Receptionist ' + t + '</div><div class="bubble">' + body + '</div></div></div>';
+      return '<div class="msg them"><div class="avatar sm">' + esc(initials(c.caller_name || '#')) + '</div><div><div class="who"><span data-no-i18n>' + esc(callerOf(c)) + '</span> ' + t + '</div><div class="bubble">' + body + '</div></div></div>';
+    }).join('');
+    $('#biz-body').innerHTML = '<div class="card"><div class="row" style="gap:12px"><span class="avatar">' + esc(initials(c.caller_name || '#')) + '</span><div class="grow"><b data-no-i18n style="font-size:18px">' + esc(callerOf(c)) + '</b>' +
+      '<div class="small">' + esc(whenText(c.started_at)) + (c.duration_s ? ' · ' + esc(durText(c.duration_s)) : '') + (c.cost_cents ? ' · ' + esc(money(c.cost_cents)) : '') + '</div></div>' + rcPill(c) + '</div>' +
+      (c.summary ? '<p style="margin:14px 0 0">' + esc(c.summary) + '</p>' : c.status !== 'finished' ? '<p class="small" style="margin:14px 0 0">Writing the summary…</p>' : '') +
+      (c.transferred_to ? '<div class="small" style="margin-top:8px">' + ico('phone', 'sm') + ' ' + (c.transfer_seconds ? 'Put through to ' : 'Tried to put through to ') + esc(pretty(c.transferred_to)) + (c.transfer_reason ? ': ' + esc(c.transfer_reason) : '') + '</div>' : '') +
+      '<div class="btn-row" style="margin-top:14px">' + (c.from_e164 ? '<a class="btn secondary small" href="tel:' + esc(c.from_e164) + '">' + ico('phone', 'sm') + 'Call back</a><button class="btn secondary small" data-act="rc-callback" data-id="' + esc(c.id) + '">' + ico('spark', 'sm') + 'Call back with Dialess</button>' : '') +
+      (c.status === 'finished' ? '<button class="btn secondary small" style="color:var(--bad)" data-act="rc-delete" data-id="' + esc(c.id) + '">' + ico('trash', 'sm') + 'Delete</button>' : '') + '</div></div>' +
+      (r.requests.length ? '<div class="h3" style="margin:22px 0 10px 4px">Taken on this call</div><div class="stack">' + r.requests.map(reqCard).join('') + '</div>' : '') +
+      '<div class="h3" style="margin:22px 0 10px 4px">Transcript</div>' +
+      (lines ? '<div class="transcript inset">' + lines + '</div>' : '<div class="card small">' + (c.outcome === 'missed' ? 'Nobody answered this call.' : c.status === 'finished' ? 'No transcript for this call.' : 'The transcript arrives a few seconds after the call ends.') + '</div>') +
+      '<p class="small" style="margin-top:14px">' + ico('lock', 'sm') + ' Audio is never recorded. Callers hear that the AI is an AI and that the call is transcribed.</p>';
+    if (c.status !== 'finished' && c.outcome !== 'missed') { clearTimeout(timers.poll); timers.poll = setTimeout(function () { if (S.route.name === 'business' && S.route.id === id) renderBizCall(id); }, 4000); }
+  }
+
+  // Setup: everything the receptionist knows and does, on one page.
+  function timeSel(name, cur, label) {
+    var opts = [];
+    for (var m = 0; m <= 24 * 60; m += 30) opts.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+    if (opts.indexOf(cur) < 0) { opts.push(cur); opts.sort(); }
+    return '<select class="inp" name="' + name + '" aria-label="' + label + '">' + opts.map(function (o) { return '<option' + (o === cur ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+  }
+  var TZS = ['Europe/Vilnius', 'Europe/Riga', 'Europe/Tallinn', 'Europe/Warsaw', 'Europe/Kyiv', 'Europe/Berlin', 'Europe/London', 'Europe/Paris', 'Europe/Madrid', 'Europe/Istanbul', 'America/New_York', 'America/Chicago', 'America/Los_Angeles'];
+  function bizSetupHtml() {
+    var d = B.data, b = d.business;
+    var langs = Lang.CALL_LANGS;
+    var main = b.languages[0] || 'lt';
+    var day = function (i) {
+      var r = (b.hours[String(i)] || [])[0];
+      return '<div class="hours-row"><label class="check-l"><input type="checkbox" name="open' + i + '"' + (r ? ' checked' : '') + '> <b>' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i] + '</b></label>' +
+        timeSel('from' + i, r ? r[0] : '09:00', 'Opens') + '<span class="small">to</span>' + timeSel('to' + i, r ? r[1] : '18:00', 'Closes') + '</div>';
+    };
+    var area = function (name, label, hint, rows, ph) {
+      return '<label class="field"><span>' + esc(label) + '</span><textarea name="' + name + '" rows="' + rows + '" placeholder="' + esc(ph || '') + '">' + esc(b[name] || '') + '</textarea></label>' + (hint ? '<p class="small" style="margin:6px 6px 0">' + esc(hint) + '</p>' : '');
+    };
+    var sw = function (name, on, title, small) {
+      return '<label class="item"><div class="grow">' + esc(title) + (small ? '<div class="small">' + esc(small) + '</div>' : '') + '</div><input type="checkbox" class="sw-input" name="' + name + '"' + (on ? ' checked' : '') + '><span class="switch' + (on ? ' on' : '') + '"></span></label>';
+    };
+    return '<form data-form="biz-setup" class="biz-setup">' +
+      '<div class="h3">The business</div>' +
+      '<label class="field"><span>Business name</span><input name="name" maxlength="120" value="' + esc(b.name) + '" placeholder="Baltic Cuts" required></label>' +
+      area('about', 'What you do', 'A few sentences. The AI only says what you write here.', 3, 'Hair salon in Vilnius old town. Haircuts, colouring and styling for women and men.') +
+      '<label class="field" style="margin-top:10px"><span>Address</span><input name="address" maxlength="300" value="' + esc(b.address) + '" placeholder="Pilies g. 10, Vilnius"></label>' +
+      '<label class="field"><span>Website</span><input name="website" maxlength="200" value="' + esc(b.website) + '" placeholder="balticcuts.lt"></label>' +
+
+      '<div class="h3">What callers ask</div>' +
+      area('services', 'Services and prices', 'One per line.', 5, 'Women\'s haircut: 35 €\nMen\'s haircut: 25 €\nColouring: from 60 €') +
+      '<div style="height:10px"></div>' +
+      area('faq', 'Questions and answers', 'Parking, payment methods, cancellations, anything people often ask.', 5, 'Parking: free in the yard.\nPayment: card or cash.\nCancel at least 24 hours before.') +
+
+      '<div class="h3">Opening hours</div><div class="card hours">' + [1, 2, 3, 4, 5, 6, 0].map(day).join('') +
+      '<label class="row small tz" style="margin-top:10px;gap:8px">Time zone <select class="inp" name="timezone">' + TZS.concat(TZS.indexOf(b.timezone) < 0 ? [b.timezone] : []).map(function (z) { return '<option' + (z === b.timezone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></label></div>' +
+
+      '<div class="h3">How it answers</div>' +
+      '<div class="card"><div class="small" style="font-weight:700">It always starts with</div><p style="margin:6px 0 0" data-no-i18n>' + esc(d.first_message) + '</p>' +
+      '<p class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' The first sentence says it is an AI, and that the call is transcribed. That part can\'t be changed.</p></div>' +
+      '<label class="field" style="margin-top:10px"><span>Then it says (optional)</span><input name="greeting" maxlength="300" value="' + esc(b.greeting) + '" placeholder="How can I help you?"></label>' +
+      '<label class="field" style="margin-top:10px"><span>Main language</span><select name="main_lang">' + langs.map(function (l) { return '<option value="' + l + '"' + (l === main ? ' selected' : '') + '>' + esc(nativeName(l)) + ' · ' + esc(langName(l)) + '</option>'; }).join('') + '</select></label>' +
+      '<p class="small" style="margin:10px 6px 6px">It also answers callers in:</p><div class="chips">' + langs.filter(function (l) { return l !== main; }).map(function (l) {
+        var on = b.languages.indexOf(l) > 0;
+        return '<label class="chip soft lang-chip' + (on ? ' on' : '') + '"><input type="checkbox" name="lang_' + l + '"' + (on ? ' checked' : '') + ' hidden>' + esc(langName(l)) + '</label>';
       }).join('') + '</div>' +
+
+      '<div class="h3">Bookings and messages</div><div class="list">' +
+      sw('take_bookings', b.take_bookings, 'Take booking requests', 'The AI writes down the service and time; you confirm them.') +
+      sw('take_messages', b.take_messages, 'Take messages', 'Name, number to call back and the message.') + '</div>' +
+      '<label class="field" style="margin-top:10px"><span>Booking rules (optional)</span><input name="booking_note" maxlength="1000" value="' + esc(b.booking_note) + '" placeholder="Appointments take 45 minutes. Ask which stylist they prefer."></label>' +
+
+      '<div class="h3">Put hard calls through to a person</div>' +
+      '<label class="field"><span>Phone of the person who takes over</span><input name="transfer_phone" inputmode="tel" value="' + esc(b.transfer_phone ? b.transfer_phone : '') + '" placeholder="+370 612 34 567"></label>' +
+      '<div class="seg" style="margin-top:10px">' + [['open', 'When open'], ['always', 'Any time'], ['never', 'Never']].map(function (x) {
+        return '<button type="button" class="' + (b.transfer_when === x[0] ? 'on' : '') + '" data-act="biz-when" data-w="' + x[0] + '">' + esc(x[1]) + '</button>';
+      }).join('') + '</div><input type="hidden" name="transfer_when" value="' + esc(b.transfer_when) + '">' +
+      '<p class="small" style="margin:8px 6px 0">When a caller asks for a person, is upset, or asks something the AI can\'t answer. Your phone shows your Dialess number and you hear who it is first. If nobody picks up, the AI takes a message.</p>' +
+
+      '<div class="h3">Tell me about new calls</div><div class="list">' +
+      '<button type="button" class="item" data-act="notif-on">' + ico('bell') + '<div class="grow">Notifications on this device<div class="small">Messages, bookings and missed calls</div></div><span class="small" style="font-weight:700;color:var(--text)">' + (!window.Notification ? 'Not supported here' : Notification.permission === 'granted' ? 'On' : 'Turn on') + '</span></button>' +
+      sw('notify_sms', b.notify_sms, 'Text me a summary', 'An SMS after each message or booking request') + '</div>' +
+      '<label class="field" style="margin-top:10px"><span>Text this number (empty = your account\'s phone)</span><input name="notify_phone" inputmode="tel" value="' + esc(b.notify_phone || '') + '" placeholder="+370 612 34 567"></label>' +
+
+      '<button class="btn primary big block" style="margin-top:24px">Save</button>' +
+      (!b.phone_e164 ? '<p class="small center" style="margin-top:12px">Next: <a class="link" href="#" data-act="biz-number">get your Dialess number</a> (' + esc(money(d.pricing.monthly_cents)) + ' a month).</p>' : '') +
+      '</form>';
+  }
+  function readSetup(f) {
+    var hours = {};
+    for (var i = 0; i < 7; i++) {
+      var to = f['to' + i].value;
+      hours[i] = f['open' + i].checked && f['from' + i].value && to && f['from' + i].value < to ? [[f['from' + i].value, to]] : [];
+    }
+    var main = f.main_lang.value;
+    var langs = [main].concat(Lang.CALL_LANGS.filter(function (l) { return l !== main && f['lang_' + l] && f['lang_' + l].checked; }));
+    return {
+      name: f.name.value, about: f.about.value, address: f.address.value, website: f.website.value, services: f.services.value, faq: f.faq.value,
+      greeting: f.greeting.value, languages: langs, hours: hours, timezone: f.timezone.value, booking_note: f.booking_note.value,
+      take_bookings: f.take_bookings.checked, take_messages: f.take_messages.checked, transfer_phone: f.transfer_phone.value, transfer_when: f.transfer_when.value,
+      notify_sms: f.notify_sms.checked, notify_phone: f.notify_phone.value
+    };
+  }
+
+  // Personal accounts: what the business version does, and a switch to it.
+  function renderBusinessPitch() {
+    var what = [['phone', 'An AI receptionist', 'It answers your phone day and night, in Lithuanian and the languages you pick, from what you tell it: hours, prices, services.'],
+      ['cal', 'Bookings and messages', 'It writes down booking requests and messages, and you confirm them with one tap.'],
+      ['users', 'Hard calls go to a person', 'Upset callers and questions it can\'t answer are put through to your phone. If nobody picks up, it takes a message.'],
+      ['history', 'Every call, written down', 'A summary and the transcript of each call, translated into your language. Audio is never recorded.'],
+      ['spark', 'Plus everything in Dialess', 'The AI still makes calls for you too: suppliers, clients, offices.']];
+    $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Dialess for business</div></div>' +
+      '<div class="biz-hero"><div class="badge-ic info">' + ico('brief') + '</div><div class="h1" style="font-size:34px">Never miss a call again.</div>' +
+      '<p class="sub" style="max-width:560px">An AI receptionist answers your business\'s phone, says it is an AI, answers what it knows, takes bookings and messages, and puts hard calls through to you.</p>' +
+      '<button class="btn primary big" style="margin-top:18px" data-act="biz-switch">' + ico('brief') + 'Switch to a business account</button></div>' +
       '<div class="h3" style="margin:26px 0 10px 4px">What you get</div><div class="list">' + what.map(function (x) {
         return '<div class="item">' + ico(x[0]) + '<div class="grow"><b>' + esc(x[1]) + '</b><div class="small">' + esc(x[2]) + '</div></div></div>';
       }).join('') + '</div>' +
-      '<div class="card" style="margin-top:22px"><div class="h3" style="margin-bottom:10px">Talk to us</div><form data-form="biz" class="stack">' +
-      '<label class="field"><span>Company</span><input name="company" maxlength="120" placeholder="Your company" required></label>' +
-      '<label class="field"><span>How many people would use it?</span><input name="size" maxlength="40" placeholder="e.g. 40 new hires a year"></label>' +
-      '<button class="btn primary">Request a pilot</button></form></div></div>';
+      '<div class="notice info" style="margin-top:18px">' + ico('shield') + '<div>Same safety rules: the AI says it is an AI in its first sentence, never takes payments or ID numbers, and sends emergencies to 112.</div></div></div>';
+  }
+  function switchModal() {
+    modal('<div class="h2">Switch to a business account</div><p class="sub" style="margin:8px 0 16px">You keep all your calls and your balance. You can switch back in Settings.</p>' +
+      '<form data-form="biz-switch"><label class="field"><span>Business name</span><input name="name" maxlength="120" placeholder="Baltic Cuts" required value="' + esc((S.profile && S.profile.business_name) || '') + '"></label>' +
+      '<button class="btn primary big block" style="margin-top:14px">Continue</button></form><button class="btn secondary block" style="margin-top:10px" data-close>Not now</button>');
+  }
+  function forwardModal() {
+    var n = B.data && B.data.business.phone_e164 ? B.data.business.phone_e164 : '';
+    var codes = [['If you don\'t answer', '**61*' + n + '#'], ['If you\'re busy', '**67*' + n + '#'], ['If your phone is off', '**62*' + n + '#'], ['Every call', '**21*' + n + '#']];
+    modal('<div class="h2">Keep your own number</div><p class="sub" style="margin:8px 0 16px">On the phone your customers call, dial one of these codes and press call. Your phone then sends those calls to the receptionist. Most mobile networks support it; landlines are set up by your provider.</p>' +
+      '<div class="list">' + codes.map(function (c) { return '<button class="item" data-act="biz-copy" data-n="' + esc(c[1]) + '"><div class="grow">' + esc(c[0]) + '<div class="small" data-no-i18n style="font-family:ui-monospace,monospace">' + esc(c[1]) + '</div></div>' + ico('copy', 'sm') + '</button>'; }).join('') + '</div>' +
+      '<p class="small" style="margin-top:12px">To stop forwarding, dial <b data-no-i18n>##002#</b>. Your network may charge for forwarded calls.</p><button class="btn secondary block" style="margin-top:14px" data-close>Close</button>');
   }
 
   // ---------------------------------------------------------------- parallel calls (up to 3 places at once)
@@ -1656,7 +1929,78 @@
       var top = $('#topavatar'); if (top) top.innerHTML = userAvatar('sm');
       if (S.route.name === 'settings') { closeModal(); renderSettings(); renderSide(); }
     },
-    'setup-done': function () { go(''); },
+    'setup-done': function () { go(isBiz() ? 'business/setup' : ''); },
+    'pick-type': function (el) {
+      var nm = $('#setup-biz'); if (nm) S.profile.business_name = nm.value;
+      S.pickType = el.dataset.t; renderSetup();
+      var f = $('#setup-biz'); if (f) f.focus();
+    },
+    'type-next': async function (el) {
+      var t = S.pickType || (isBiz() ? 'business' : 'personal');
+      var nm = $('#setup-biz');
+      if (t === 'business' && (!nm || !nm.value.trim())) { if (nm) nm.focus(); return toast('Add the business name.'); }
+      await busy(el, async function () {
+        var r = await Api.setAccountType(t, t === 'business' ? nm.value.trim() : undefined);
+        S.profile = Object.assign(S.profile || {}, r.profile || { account_type: t });
+      });
+      S.pickType = null;
+      go('setup/avatar');
+    },
+    'biz-tab': function (el) { go('business' + (el.dataset.to ? '/' + el.dataset.to : '')); },
+    'biz-toggle': async function (el) {
+      var on = !(B.data && B.data.business.receptionist_on);
+      B.data = await Api.saveBusiness({ receptionist_on: on });
+      toast(on ? 'The receptionist answers your calls now' : 'The receptionist is off');
+      renderBusiness();
+    },
+    'biz-number': async function (el) {
+      var f = $('form[data-form=biz-setup]');
+      if (f) await Api.saveBusiness(readSetup(f));
+      B.data = await Api.bizNumber();
+      toast('Your number: ' + B.data.number_pretty);
+      if (S.route.sub === 'setup') go('business'); else renderBusiness();
+    },
+    'biz-copy': function (el) { copyText(el.dataset.n, 'Copied ' + el.dataset.n); },
+    'biz-forward': function () { forwardModal(); },
+    'biz-switch': function () { switchModal(); },
+    'biz-when': function (el) {
+      var f = el.closest('form'); f.transfer_when.value = el.dataset.w;
+      Array.prototype.forEach.call(el.parentNode.children, function (b) { b.classList.toggle('on', b === el); });
+    },
+    'biz-simulate': async function () {
+      await Api.bizSimulate();
+      toast('A test call is coming in…');
+      setTimeout(function () { if (S.route.name === 'business') renderBusiness(); }, 2500);
+    },
+    'req-tab': function (el) { B.tab = el.dataset.t; renderBusiness(); },
+    'req-set': async function (el) {
+      await Api.setRequest(el.dataset.id, el.dataset.s);
+      toast(el.dataset.s === 'confirmed' ? 'Marked as confirmed. Let the caller know.' : el.dataset.s === 'declined' ? 'Declined' : el.dataset.s === 'new' ? 'Back in your inbox' : 'Done');
+      if (S.route.sub === 'call') renderBizCall(S.route.id); else renderBusiness();
+    },
+    'req-callback': function (el) {
+      var q = B.reqById[el.dataset.id]; if (!q) return;
+      S.draftText = (q.kind === 'booking' ? 'Call back about their booking request (' + q.text + '). ' : 'Call back about their message: ' + q.text + '. ') + 'We are ' + ((B.data && B.data.business.name) || 'the business') + '.';
+      S.firstNumber = pretty(q.caller_phone); S.firstBusiness = q.caller_name || '';
+      go('');
+    },
+    'rc-callback': async function (el) {
+      var r = await Api.bizCall(el.dataset.id), c = r.call;
+      S.draftText = 'Call back about their call' + (c.summary ? ': ' + c.summary : '') + ' We are ' + ((B.data && B.data.business.name) || 'the business') + '.';
+      S.firstNumber = pretty(c.from_e164); S.firstBusiness = c.caller_name || '';
+      go('');
+    },
+    'rc-delete': async function (el) { await Api.deleteBizCall(el.dataset.id); toast('Call deleted'); go('business/calls'); },
+    'acct-personal': async function (el) {
+      await busy(el, async function () { var r = await Api.setAccountType('personal'); S.profile = Object.assign(S.profile, r.profile || { account_type: 'personal' }); });
+      closeModal(); toast('Switched to a personal account. Your receptionist settings are kept.'); renderSide(); renderSettings();
+    },
+    'acct-menu': function () {
+      modal('<div class="h2">Business account</div><p class="sub" style="margin:8px 0 16px">' + esc((S.profile && S.profile.business_name) || '') + '</p><div class="list">' +
+        '<a class="item" href="#/business">' + ico('phone') + '<div class="grow">Receptionist</div>' + ico('chev', 'sm chev') + '</a>' +
+        '<button class="item" data-act="acct-personal">' + ico('user') + '<div class="grow">Switch to a personal account<div class="small">The receptionist stops answering. You can switch back any time.</div></div></button></div>' +
+        '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
+    },
     'id-continue': function () { go(''); },
     'id-start': async function (el) {
       await busy(el, async function () {
@@ -1685,7 +2029,7 @@
       var patch = { app_language: sel ? sel.dataset.code : 'en' };
       if (nm) patch.display_name = nm.value.trim();
       await busy(el, async function () { S.profile = (await Api.updateProfile(patch)) || S.profile; });
-      go('setup/avatar');
+      go('setup/type');
     },
     mic: function (el) { startDictation(el); },
     'notif-open': function (el) { var n = $('.notif'); if (n) n.remove(); go('call/' + el.dataset.id); },
@@ -2108,8 +2452,18 @@
       S.profile = (await Api.updateProfile({ fallback_answers: presets().concat([a]).slice(0, 10) })) || S.profile;
       renderSettings(); toast('Ready answer added');
     },
-    biz: function (f) {
-      f.innerHTML = '<div class="notice ok">' + ico('check') + '<div>Thanks! We\'ll get back to you about a pilot for <b>' + esc(f.company.value.trim()) + '</b>.</div></div>';
+    'biz-setup': async function (f) {
+      B.data = await Api.saveBusiness(readSetup(f));
+      toast('Saved');
+      if (!B.data.gaps.length && !B.data.business.receptionist_on) {
+        modal('<div class="h2">Ready to answer calls</div><p class="sub" style="margin:8px 0 16px">Turn the receptionist on now? It answers every call to ' + esc(B.data.number_pretty) + '.</p>' +
+          '<div class="btn-row"><button class="btn primary" data-act="biz-toggle">' + ico('phone', 'sm') + 'Turn it on</button><button class="btn secondary" data-close>Later</button></div>');
+      } else go('business');
+    },
+    'biz-switch': async function (f) {
+      var r = await Api.setAccountType('business', f.name.value.trim());
+      S.profile = Object.assign(S.profile || {}, r.profile || { account_type: 'business' });
+      closeModal(); renderSide(); go('business/setup');
     },
     'group-answer': function (f) { return groupAnswer(f.dataset.call, f.a.value); },
     'callback-text': async function (f) {
@@ -2199,6 +2553,8 @@
     });
   });
   document.addEventListener('change', function (e) {
+    if (e.target.matches('.sw-input')) { var sw = e.target.parentNode.querySelector('.switch'); if (sw) sw.classList.toggle('on', e.target.checked); }
+    if (e.target.matches('.lang-chip input')) e.target.parentNode.classList.toggle('on', e.target.checked);
     if (e.target.matches('[data-change=call-lang]')) {
       patch({ call_language: e.target.value }).then(function () { toast('The AI will speak ' + langName(e.target.value) + ' on this call'); }).catch(fail);
     }
