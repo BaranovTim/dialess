@@ -149,8 +149,23 @@ export function registerAppRoutes(r: Router) {
     // A redraft after the user answered the clarifying questions replaces the earlier draft.
     const replaces = optString(req.body.replaces, 'replaces', 64);
     if (replaces) await db.delete('calls', { id: eq(replaces), user_id: eq(user.id), status: eq('draft') }).catch(() => {});
+    // The chat goes on after a call: a new message there continues the earlier call. It calls the same place
+    // unless the message names another number, and the AI writes the card knowing what happened before.
+    const followId = optString(req.body.follow_up_of, 'follow_up_of', 64);
+    const earlier = followId ? await loadOwnCall(followId, user.id) : null;
+    if (earlier && !toRaw.replace(/[^0-9]/g, '')) {
+      toRaw = earlier.to_e164;
+      businessHint = businessHint || earlier.business_name;
+    }
 
     const masked = maskSensitive(rawText);
+    const said = masked.text;
+    if (earlier) {
+      const res = await db.one<{ headline: string | null; details: any }>('results', { call_id: eq(earlier.id), select: 'headline,details' }).catch(() => null);
+      const before = [`Earlier request: ${earlier.request_text}`, earlier.goal && `Earlier goal: ${earlier.goal}`,
+        res?.headline && `Earlier result: ${res.headline}`, res?.details?.summary && `What happened: ${res.details.summary}`].filter(Boolean).join('\n');
+      masked.text = `${before}\nNow the user says: ${said}`.slice(0, 2000);
+    }
     const profile = await getProfile(user.id);
     const userName = profile?.display_name || 'the user';
     const userLanguage = profile?.app_language || 'en';
@@ -173,7 +188,8 @@ export function registerAppRoutes(r: Router) {
     const numberCheck = checkCallee(toRaw, { allowedCountryCodes: config.allowedCountryCodes, allowlist: [] });
     const base = {
       user_id: user.id,
-      request_text: masked.text,
+      request_text: earlier ? said : masked.text,
+      parent_call_id: earlier?.id ?? null,
       caller_id_id: caller?.id ?? null,
       user_language: userLanguage,
       call_language: 'lt',
@@ -252,6 +268,7 @@ export function registerAppRoutes(r: Router) {
         kind: card.kind,
         ...(holdOnly && card.kind === 'booking' ? { hold_only: true } : {}),
         ...(placeAddress ? { address: placeAddress, found_by_ai: true } : {}),
+        ...(earlier ? { user_said: said } : {}),
       },
       status: 'draft',
     });
@@ -490,6 +507,48 @@ export function registerAppRoutes(r: Router) {
     return { json: { call: updated } };
   });
 
+  // ---------------------------------------------------------------- chat: call the same place again, as a new call in the same chat
+  // The earlier call (and its transcript) stays in the chat; the new one has the same card.
+  // Tapping "Try again" is the user's Confirm for it. With in_minutes it is planned for then instead.
+  r.post('/calls/:id/again', async (req) => {
+    const user = await requireUser(req);
+    const parent = await loadOwnCall(req.params.id!, user.id);
+    if (parent.status !== 'finished') throw conflict('Only a finished call can be made again.', 'not_finished');
+    const kids = await db.select<Pick<Call, 'id' | 'status'>>('calls', { parent_call_id: eq(parent.id), select: 'id,status', limit: 20 });
+    if (kids.some((k) => isLive(k.status) || (k.status === 'draft'))) throw conflict('There is already a newer call for this. Scroll down in the chat.', 'already_again');
+    const later = Number(req.body?.in_minutes) || 0;
+    if (later && (later < 5 || later > 24 * 60)) throw bad('Pick a time between 5 minutes and a day from now.', 'bad_time');
+    const dialess = req.body?.from_dialess === true ? await dialessCallerId(user.id, parent.to_e164) : null;
+    const { clarify, schedule_problem, attempt, earlier_s, retried_from_dialess, user_said, ...notes } = (parent.agent_notes || {}) as any;
+    const said = optString(req.body?.said, 'said', 120) || (later ? `Try again in ${later} minutes` : dialess ? 'Call from the Dialess number' : 'Try again');
+    const [child] = await db.insert<Call>('calls', {
+      user_id: user.id,
+      parent_call_id: parent.id,
+      caller_id_id: dialess ? dialess.id : parent.caller_id_id,
+      request_text: parent.request_text,
+      business_name: parent.business_name,
+      to_e164: parent.to_e164,
+      goal: parent.goal,
+      goal_lt: parent.goal_lt,
+      share_fields: parent.share_fields,
+      limits: parent.limits,
+      agent_notes: { ...notes, user_said: said },
+      call_language: parent.call_language,
+      user_language: parent.user_language,
+      status: 'draft',
+      scheduled_for: later ? new Date(Date.now() + later * 60_000).toISOString() : null,
+    });
+    if (later) { rememberPlanned(child!.id); return { status: 201, json: { call: child } }; }
+    let started: Call;
+    try {
+      started = await confirmCall(child!, user);
+    } catch (e) {
+      await db.delete('calls', { id: eq(child!.id), status: eq('draft') }).catch(() => {});
+      throw e;
+    }
+    return { status: 201, json: { call: started } };
+  });
+
   // ---------------------------------------------------------------- 12 unsure → the user checked it: all good
   r.post('/calls/:id/mark-done', async (req) => {
     const user = await requireUser(req);
@@ -583,7 +642,7 @@ export function registerAppRoutes(r: Router) {
       goal_lt: goalLt.slice(0, 600),
       share_fields: parent.share_fields,
       limits: cleanLimits(limits, parent.limits.max_extra_fee_eur),
-      agent_notes: { ...parentNotes, ...(release ? { kind: 'personal' } : {}), opening_lt: '', current_booking: `${parentNotes.current_booking || ''} (called earlier; the user now says: ${choiceText})`.trim() },
+      agent_notes: { ...parentNotes, ...(release ? { kind: 'personal' } : {}), user_said: (optString(req.body.answer, 'answer', 300) || choiceText).slice(0, 300), opening_lt: '', current_booking: `${parentNotes.current_booking || ''} (called earlier; the user now says: ${choiceText})`.trim() },
       call_language: parent.call_language,
       user_language: parent.user_language,
       status: 'draft',

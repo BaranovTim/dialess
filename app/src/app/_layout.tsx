@@ -26,7 +26,7 @@ function Shell() {
 
 export default function RootLayout() {
   const [loaded] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold });
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: '#ECEEF2' }} />;
+  if (!loaded) return <View style={{ flex: 1, backgroundColor: '#F7F6F3' }} />;
   return (
     <SafeAreaProvider>
       <AppProvider>

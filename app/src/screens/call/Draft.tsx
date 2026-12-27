@@ -133,7 +133,7 @@ export function DraftView(props: ViewProps) {
   const [schErr, setSchErr] = useState<{ message: string; suggestion: string | null } | null>(null);
 
   const cq = (c.agent_notes && c.agent_notes.clarify) || [];
-  if (cq.length && !(extra[c.id] && extra[c.id].skipClarify)) return <Clarify {...props} />;
+  if (!props.editOnly && cq.length && !(extra[c.id] && extra[c.id].skipClarify)) return <Clarify {...props} />;
 
   const patch = async (body: any) => { const nc = await api!.patchCall(c.id, body); setB({ ...b, call: nc }); setEdit(null); };
   const confirm = async () => {
@@ -149,6 +149,7 @@ export function DraftView(props: ViewProps) {
       await reload(); refreshCalls();
       return;
     }
+    if (props.editOnly) { refreshCalls(); router.back(); return; }
     await reload(); refreshCalls();
   };
   const schedule = async (at: string) => {
@@ -156,6 +157,7 @@ export function DraftView(props: ViewProps) {
       const nc = await api!.schedule(c.id, at);
       setB({ ...b, call: nc }); setEdit(null); setSchErr(null); refreshCalls();
       toast('Scheduled. I\'ll call ' + (nc.business_name || 'them') + ' ' + schedText(nc.scheduled_for!) + '.');
+      if (props.editOnly) { router.back(); return; }
       reload();
     } catch (e: any) {
       if (['closed', 'in_past', 'bad_time', 'too_far'].includes(e?.code)) { setSchErr({ message: e.message, suggestion: e.suggestion || null }); return; }
@@ -177,7 +179,10 @@ export function DraftView(props: ViewProps) {
     </Pressable>
   );
 
-  const footer = c.scheduled_for ? (
+  // Opened from the chat to change the plan: the chat has the Call button, so here it is only Done.
+  const footer = props.editOnly && !c.scheduled_for && qp.schedule !== '1' ? (
+    <Btn title="Done" onPress={() => (router.canGoBack() ? router.back() : router.replace(('/call/' + c.id) as any))} />
+  ) : c.scheduled_for ? (
     <>
       <Notice icon="clock" style={{ marginBottom: 10 }}><T size={13.5}><Bold>Scheduled for {schedText(c.scheduled_for)}.</Bold> I'll call automatically then, with these limits.</T></Notice>
       <Row gap={10}>
@@ -202,8 +207,8 @@ export function DraftView(props: ViewProps) {
   );
 
   return (
-    <Screen header={<TopBar title="Check before I call" />} footer={footer}>
-      <Bubble who="You" text={c.request_text} mine />
+    <Screen header={<TopBar title={props.editOnly ? 'The plan' : 'Check before I call'} />} footer={footer}>
+      {props.editOnly ? null : <Bubble who="You" text={c.request_text} mine />}
       <Card style={{ marginTop: 10 }} pad={18}>
         <Row>
           <Avatar name={c.business_name || c.to_e164} />

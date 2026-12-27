@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { router, usePathname } from 'expo-router';
 import { useApp, useTheme } from '../lib/state';
-import { font, type Weight } from './theme';
+import { font, weight, type Weight } from './theme';
 import { Icon, Mark } from './icons';
 import { Backdrop, Glass, NATIVE_GLASS } from './glass';
 import { initials, STATUS, statusKey, type Tone } from '../lib/format';
@@ -20,13 +20,13 @@ export function tap() { Haptics.selectionAsync().catch(() => {}); }
 
 export function T({ w = 400, size = 15, color, style, ...p }: TextProps & { w?: Weight; size?: number; color?: string }) {
   const t = useTheme();
-  return <Text {...p} style={[{ fontFamily: font[w], fontSize: size, lineHeight: Math.round(size * 1.35), color: color || t.text }, style]} />;
+  return <Text {...p} style={[{ fontFamily: font[w], fontWeight: weight[w], fontSize: size, lineHeight: Math.round(size * 1.35), letterSpacing: size >= 20 ? -0.4 : -0.1, color: color || t.text }, style]} />;
 }
-export const H1 = (p: TextProps) => <T w={700} size={30} {...p} style={[{ lineHeight: 34, letterSpacing: -0.7 }, p.style]} />;
-export const H2 = (p: TextProps) => <T w={700} size={22} {...p} style={[{ lineHeight: 27, letterSpacing: -0.4 }, p.style]} />;
+export const H1 = (p: TextProps) => <T w={500} size={30} {...p} style={[{ lineHeight: 35, letterSpacing: -0.9 }, p.style]} />;
+export const H2 = (p: TextProps) => <T w={500} size={22} {...p} style={[{ lineHeight: 27, letterSpacing: -0.5 }, p.style]} />;
 export function H3(p: TextProps) {
   const t = useTheme();
-  return <T w={700} size={12.5} color={t.muted} {...p} style={[{ textTransform: 'uppercase', letterSpacing: 0.8 }, p.style]} />;
+  return <T w={500} size={12} color={t.muted} {...p} style={[{ textTransform: 'uppercase', letterSpacing: 0.9 }, p.style]} />;
 }
 export function Small(p: TextProps & { color?: string }) { const t = useTheme(); return <T size={13} color={p.color || t.muted} {...p} />; }
 export function Sub(p: TextProps) { const t = useTheme(); return <T size={15} color={t.text2} {...p} />; }
@@ -438,7 +438,7 @@ export function Wordmark() {
   return <Row gap={8}><Mark size={22} color={t.text} /><T w={800} size={20} style={{ letterSpacing: -0.4 }}>Dialess</T></Row>;
 }
 
-export const Bold = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: font[700] }}>{children}</Text>;
+export const Bold = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: font[600], fontWeight: '600' }}>{children}</Text>;
 export type { TextStyle };
 
 // A floating glass sheet for small edits.
@@ -471,7 +471,7 @@ export function Bubble({ who, text, orig, mine, ai, name, hint, time }: { who: s
         <View style={[{ backgroundColor: bg, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }, mine ? { borderBottomRightRadius: 6 } : { borderBottomLeftRadius: 6 },
           ai ? { borderWidth: 1, borderColor: t.dark ? t.line : t.rim } : null, hint ? { opacity: 0.85 } : null]}>
           <T w={500} color={ink}>{text}</T>
-          {orig ? <T size={12.5} color={mine ? '#3a4a5a' : t.muted} style={{ fontStyle: 'italic', marginTop: 4 }}>{orig}</T> : null}
+          {orig ? <T size={12.5} color={mine ? t.youInk : t.muted} style={{ fontStyle: 'italic', marginTop: 4, opacity: mine ? 0.65 : 1 }}>{orig}</T> : null}
         </View>
       </View>
     </View>

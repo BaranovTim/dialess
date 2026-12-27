@@ -18,6 +18,7 @@ import { Icon } from '../ui/icons';
 import { font } from '../ui/theme';
 import { stopDictation } from '../lib/dictation';
 import { BalancePill } from '../ui/balance';
+import { Dots } from '../screens/call/Chat';
 
 export default function Home() {
   const s = useSession();
@@ -127,11 +128,14 @@ export default function Home() {
           {busy && pending ? (
             <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingVertical: 28 }}>
               <Bubble who="You" text={pending} mine />
-              <Row gap={10} style={{ marginLeft: 4 }}><Spinner /><T w={600} color={t.text2}>{!multi && !to.replace(/[^0-9]/g, '') ? 'Finding the place and its number…' : 'Writing the call card…'}</T></Row>
+              <View style={{ marginLeft: 2 }}><Dots note={!multi && !to.replace(/[^0-9]/g, '') ? 'Finding the place and its number…' : 'Sounds good, one moment…'} /></View>
             </View>
           ) : null}
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280, display: busy && pending ? 'none' : 'flex' }}>
-            {scheduleMode ? <Small style={{ textAlign: 'center' }}>Write the request as usual. You pick the day and time on the call card.</Small> : null}
+            <View style={{ alignItems: 'center', gap: 8, paddingHorizontal: 12 }}>
+              <T w={500} size={28} style={{ textAlign: 'center', lineHeight: 33, letterSpacing: -0.8 }}>{scheduleMode ? 'What should I call about later?' : 'What should I call about?'}</T>
+              <Small style={{ textAlign: 'center', fontSize: 14, lineHeight: 19 }}>{scheduleMode ? 'Write it as usual. You pick the day and time next.' : 'Write it like a message. I plan the call, you tap Call, and you follow it in the chat.'}</Small>
+            </View>
           </View>
           {sched.length ? (
             <>
@@ -154,7 +158,7 @@ export default function Home() {
 
         <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(ins.bottom, 10) }}>
           <Glass style={{ borderRadius: 28, paddingVertical: 11, paddingHorizontal: 12, paddingLeft: 16 }}>
-            <TextInput value={text} onChangeText={setText} multiline placeholder="Request the call" placeholderTextColor={t.muted}
+            <TextInput value={text} onChangeText={setText} multiline placeholder="Move my dentist visit to Friday" placeholderTextColor={t.muted}
               style={{ fontFamily: font[500], fontSize: 17, lineHeight: 23, color: t.text, minHeight: 38, maxHeight: 130, paddingVertical: 4 }} />
             <View style={{ gap: 6, marginTop: 6 }}>
               <Row gap={6}>

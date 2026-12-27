@@ -246,7 +246,7 @@ import { store } from './store';
       },
       // opts.hold: one of several places called at once, so the AI asks to hold instead of booking.
       draft: function (text, to, business, replaces, callLanguage, opts) {
-        return srv('POST', '/calls/draft', { hold_only: opts && opts.hold ? true : undefined, request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
+        return srv('POST', '/calls/draft', { follow_up_of: (opts && opts.followUpOf) || undefined, hold_only: opts && opts.hold ? true : undefined, request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
       },
       schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at, tz: myZone() })).call; },
       unschedule: async function (id) { return (await srv('DELETE', '/calls/' + id + '/schedule')).call; },
@@ -261,6 +261,8 @@ import { store } from './store';
       retry: async function (id, inMinutes, fromDialess) { return (await srv('POST', '/calls/' + id + '/retry', { in_minutes: inMinutes || undefined, from_dialess: fromDialess || undefined })).call; },
       markDone: async function (id) { return (await srv('POST', '/calls/' + id + '/mark-done')).call; },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
+      // The chat: the same card again, as a new call under the earlier one (now, or in a few minutes).
+      again: async function (id, opts) { opts = opts || {}; return (await srv('POST', '/calls/' + id + '/again', { in_minutes: opts.inMinutes || undefined, from_dialess: opts.fromDialess || undefined })).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
       deleteAccount: async function () { await srv('DELETE', '/account'); drop(); },
       deleteCall: function (id) { return srv('DELETE', '/calls/' + id); },
@@ -303,7 +305,7 @@ import { store } from './store';
       },
       listCalls: async function () {
         var got = await Promise.all([
-          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at,agent_notes&order=created_at.desc&limit=200'),
+          rest('calls?user_id=eq.' + uid() + '&select=id,parent_call_id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at,agent_notes&order=created_at.desc&limit=200'),
           rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&order=created_at.desc&limit=200')
         ]);
         var byId = {};
@@ -863,8 +865,10 @@ import { store } from './store';
         return later({ id: pending.id, code: '482913', verified: false });
       },
       checkVerify: function () { return later(this._pending ? this._pending.status : 'failed'); },
-      draft: function (text, to, business, replaces, callLanguage) {
+      draft: function (text, to, business, replaces, callLanguage, opts) {
         if (replaces && calls[replaces] && calls[replaces].status === 'draft') { delete calls[replaces]; delete events[replaces]; delete offers[replaces]; }
+        var prev = opts && opts.followUpOf ? calls[opts.followUpOf] : null;
+        if (prev && !String(to || '').replace(/[^0-9]/g, '')) { to = prev.to_e164; business = business || prev.business_name; }
         // No number: in demo mode the "AI" finds a made-up place for the request.
         if (!String(to || '').replace(/[^0-9]/g, '')) { to = '+370 5 210 1500'; business = business || (/pizz|pica/i.test(text) ? 'Pizzeria Napoli' : 'Vilnius city info'); }
         var num = e164(to);
@@ -880,6 +884,7 @@ import { store } from './store';
           return new Promise(function (r) { setTimeout(function () { r({ call: clone(c2), blocked: true, category: card.category, reason: card.reason, alternatives: card.alternatives }); }, 700); });
         }
         var c = newCall(Object.assign({ request_text: masked, to_e164: num.e164, call_language: Lang.pick(callLanguage || profile.call_language, num.e164) }, card.call));
+        if (prev) { c.parent_call_id = prev.id; c.agent_notes = Object.assign({}, c.agent_notes, { user_said: masked }); }
         var cl = (c.agent_notes && c.agent_notes.clarify) || [];
         return new Promise(function (r) { setTimeout(function () { r({ call: clone(c), blocked: false, missing_info: cl.map(function (q) { return q.question; }), clarify: cl }); }, 900); });
       },
@@ -984,10 +989,21 @@ import { store } from './store';
         var c = newCall({ parent_call_id: cid, request_text: p.request_text, business_name: p.business_name, to_e164: p.to_e164, call_language: p.call_language,
           goal: p.goal + '. Call back: ' + (pick.label || ''), goal_lt: p.goal_lt, share_fields: p.share_fields,
           limits: Object.assign({}, p.limits, pick.start ? { time_windows: [{ from: pick.start, to: pick.start }] } : {}),
-          agent_notes: Object.assign({}, p.agent_notes, { pick: pick }), status: 'confirmed', confirmed_at: iso() });
+          agent_notes: Object.assign({}, p.agent_notes, { pick: pick, user_said: body.answer || pick.label || '' }), status: 'confirmed', confirmed_at: iso() });
         ev(c.id, { kind: 'system', text_user_lang: 'Calling ' + c.business_name + ' back' + (callerId ? ' from your number' : ' from the Dialess number'), meta: { type: 'dialing' } });
         runCall(c.id).catch(function (e) { console.error(e); });
         return later(clone(c));
+      },
+      again: function (cid, opts) {
+        opts = opts || {};
+        var p = calls[cid];
+        if (!p || p.status !== 'finished') return Promise.reject(ApiError('Only a finished call can be made again.', 'not_finished', 409));
+        var notes = Object.assign({}, p.agent_notes); delete notes.clarify; delete notes.pick; delete notes.user_said;
+        notes.user_said = opts.inMinutes ? 'Try again in ' + opts.inMinutes + ' minutes' : opts.fromDialess ? 'Call from the Dialess number' : 'Try again';
+        var c = newCall({ parent_call_id: cid, request_text: p.request_text, business_name: p.business_name, to_e164: p.to_e164, call_language: p.call_language,
+          goal: p.goal, goal_lt: p.goal_lt, share_fields: p.share_fields, limits: clone(p.limits), agent_notes: notes });
+        if (opts.inMinutes) { planCall(this, c.id, new Date(Date.now() + opts.inMinutes * 60000)); return later(clone(c)); }
+        return this.confirm(c.id).then(function () { return clone(calls[c.id]); });
       },
       callerIds: function () {
         return later([].concat(callerId ? [clone(callerId)] : [], [{ id: 'demo-dialess', phone_e164: '+13392307521', status: 'verified', twilio_caller_id_sid: 'dialess' }]));

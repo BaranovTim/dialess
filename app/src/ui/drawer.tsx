@@ -9,6 +9,7 @@ import * as Haptics from 'expo-haptics';
 import { useApp } from '../lib/state';
 import { allMeta, dropMeta, setMeta } from '../lib/callmeta';
 import { pretty, schedText, whenText } from '../lib/format';
+import { chainOf, isRoot, lastOf } from '../lib/chain';
 import type { Call } from '../lib/api';
 import { Avatar, Btn, H3, Row, Sheet, Small, StatusPill, T, Wordmark, tap } from './kit';
 import { Icon } from './icons';
@@ -42,7 +43,8 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const update = (id: string, patch: any) => { setMeta(id, patch); setMetaState(allMeta()); };
 
   const scheduled = calls.filter((c) => c.status === 'draft' && c.scheduled_for);
-  const rest = calls.filter((c) => !(c.status === 'draft' && c.scheduled_for));
+  // One row per chat: its first call's title, the newest call's status.
+  const rest = calls.filter((c) => !(c.status === 'draft' && c.scheduled_for) && isRoot(calls, c));
   const titleOf = (c: Call) => meta[c.id]?.title || (c.agent_notes as any)?.title || c.business_name || pretty(c.to_e164) || 'New call';
   const listed = rest.filter((c) => !!meta[c.id]?.archived === showArchived);
   const q = query.trim().toLowerCase(), num = /^[+\d\s()-]+$/.test(q) ? q.replace(/\D/g, '') : '';
@@ -55,15 +57,14 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
     <Pressable onPress={() => go('/call/' + c.id)}
       onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setMenuFor(c); }} delayLongPress={350}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: pressed ? t.surface2 : 'transparent' })}>
-      <Avatar name={titleOf(c)} size={34} />
       <View style={{ flex: 1 }}>
         <Row gap={6}>
           {meta[c.id]?.pinned ? <Icon name="pin" size={13} color={t.muted} /> : null}
           <T w={600} numberOfLines={1} style={{ flex: 1 }}>{titleOf(c)}</T>
         </Row>
-        <Small numberOfLines={1}>{c.headline || c.goal || c.request_text || ''}</Small>
+        <Small numberOfLines={1}>{lastOf(calls, c).headline || c.goal || c.request_text || ''}</Small>
       </View>
-      <StatusPill call={c} />
+      <StatusPill call={lastOf(calls, c)} />
     </Pressable>
     </SwipeRow>
   );
@@ -121,9 +122,14 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <MenuRow icon="brief" label={meta[menuFor.id]?.archived ? 'Move back to history' : 'Archive'} onPress={() => { update(menuFor.id, { archived: !meta[menuFor.id]?.archived }); setMenuFor(null); }} />
             <MenuRow icon="trash" label="Delete" danger onPress={() => {
               const c = menuFor; setMenuFor(null);
-              Alert.alert('Delete this call?', 'Its transcript and result are deleted too. This cannot be undone.', [
+              // A chat is deleted whole: every call in it.
+              const ids = chainOf(calls, c.id).reverse();
+              Alert.alert('Delete this chat?', 'Every call in it, with its transcript and result, is deleted too. This cannot be undone.', [
                 { text: 'Keep it', style: 'cancel' },
-                { text: 'Delete', style: 'destructive', onPress: () => api!.deleteCall(c.id).then(() => { dropMeta(c.id); setMetaState(allMeta()); refreshCalls(); toast('Call deleted'); }).catch((e) => toast(e?.message || 'Could not delete it.')) },
+                { text: 'Delete', style: 'destructive', onPress: async () => {
+                  try { for (const x of ids) await api!.deleteCall(x).catch(() => {}); dropMeta(c.id); setMetaState(allMeta()); refreshCalls(); toast('Chat deleted'); }
+                  catch (e: any) { toast(e?.message || 'Could not delete it.'); }
+                } },
               ]);
             }} />
           </View>

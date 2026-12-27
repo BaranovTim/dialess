@@ -268,7 +268,7 @@ function AddContactBtn({ name, number }: { name: string; number: string }) {
 
 // Opens Google Calendar's "new event" page prefilled (works without calendar permissions),
 // in the business's time zone. Null when no date was agreed, so the button is hidden.
-function calendarUrl(d: any, businessName?: string | null): string | null {
+export function calendarUrl(d: any, businessName?: string | null): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})/.exec(String(d?.start_local || ''));
   if (!m) return null;
   const p = (x: number) => String(x).padStart(2, '0');

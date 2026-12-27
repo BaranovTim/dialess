@@ -1,48 +1,52 @@
-// Dialess design tokens: Liquid Glass. Black, grey and white glass over a soft, slowly drifting
-// backdrop. Light blue only for the user's own bubbles. Green / yellow / red only for status:
-// confirmed, needs attention, not done.
+// Dialess design tokens: Quiet. Warm paper and ink, hairlines instead of shadows, the system
+// typeface, short calm motion. Colour only for status: confirmed, needs attention, not done.
+// Same palette as the website (web/styles.css, "Quiet").
 //
 // On iOS 26+ glass surfaces use the system material (see glass.tsx); `glass*` and `rim` are the
 // translucent fallback for Android and older iPhones. `surface2` / `surface3` are translucent
 // fills that sit inside glass (number fields, limit rows, avatars).
 export const light = {
-  bg: '#ECEEF2', surface: 'rgba(255,255,255,0.62)', surface2: 'rgba(118,118,128,0.12)', surface3: 'rgba(118,118,128,0.24)',
-  raised: 'rgba(255,255,255,0.94)',
-  text: '#0A0A0A', text2: '#48484D', muted: '#86868B', line: 'rgba(0,0,0,0.08)',
-  accent: '#0A0A0A', accentInk: '#FFFFFF', accentSoft: 'rgba(118,118,128,0.14)',
-  ok: '#12A150', okSoft: 'rgba(18,161,80,0.14)', warn: '#C27A00', warnSoft: 'rgba(214,140,0,0.16)', bad: '#E0364C', badSoft: 'rgba(224,54,76,0.13)',
-  end: '#E0364C',
-  aiBubble: 'rgba(255,255,255,0.74)', themBubble: 'rgba(118,118,128,0.14)', youBubble: 'rgba(186,222,255,0.9)', youInk: '#0A0A0A',
-  // Glass
-  glass: 'rgba(255,255,255,0.56)', glassThick: 'rgba(248,249,251,0.9)', glassClear: 'rgba(255,255,255,0.32)',
-  glassTint: 'rgba(255,255,255,0.45)', rim: 'rgba(255,255,255,0.88)',
-  field: 'rgba(255,255,255,0.72)', scrim: 'rgba(16,18,24,0.22)',
-  backdrop: { base: '#ECEEF2', blobs: ['#BCD6FF', '#DCD3F5', '#FFFFFF'], strength: 0.95 },
-  shadow: 'rgba(0,0,0,0.07)',
+  bg: '#F7F6F3', surface: '#FFFFFF', surface2: 'rgba(20,19,17,0.05)', surface3: 'rgba(20,19,17,0.14)',
+  raised: '#FFFFFF',
+  text: '#141311', text2: '#4E4C48', muted: '#8D8A84', line: 'rgba(20,19,17,0.09)',
+  accent: '#141311', accentInk: '#FFFFFF', accentSoft: 'rgba(20,19,17,0.06)',
+  ok: '#2E7A4E', okSoft: 'rgba(46,122,78,0.09)', warn: '#9A6700', warnSoft: 'rgba(154,103,0,0.09)', bad: '#B03A32', badSoft: 'rgba(176,58,50,0.08)',
+  end: '#B03A32',
+  aiBubble: 'rgba(20,19,17,0.045)', themBubble: 'rgba(20,19,17,0.045)', youBubble: '#141311', youInk: '#FFFFFF',
+  // Surfaces (the names come from the earlier glass design; they are solid now)
+  glass: '#FFFFFF', glassThick: '#FFFFFF', glassClear: '#FFFFFF',
+  glassTint: '#FFFFFF', rim: 'rgba(20,19,17,0.09)',
+  field: '#FFFFFF', scrim: 'rgba(20,19,17,0.28)',
+  backdrop: { base: '#F7F6F3', blobs: ['#F7F6F3', '#F7F6F3', '#F7F6F3'], strength: 0 },
+  shadow: 'rgba(0,0,0,0)',
   dark: false,
 };
 export type Theme = typeof light;
 export const dark: Theme = {
-  bg: '#07080A', surface: 'rgba(58,58,64,0.5)', surface2: 'rgba(118,118,128,0.22)', surface3: 'rgba(118,118,128,0.36)',
-  raised: 'rgba(255,255,255,0.16)',
-  text: '#F5F5F7', text2: '#C2C2C7', muted: '#8A8A90', line: 'rgba(255,255,255,0.09)',
-  accent: '#F5F5F7', accentInk: '#0A0A0A', accentSoft: 'rgba(118,118,128,0.24)',
-  ok: '#3DD68C', okSoft: 'rgba(61,214,140,0.16)', warn: '#F5B544', warnSoft: 'rgba(245,181,68,0.16)', bad: '#FF6B7D', badSoft: 'rgba(255,107,125,0.16)',
-  end: '#E0364C',
-  aiBubble: 'rgba(64,64,70,0.62)', themBubble: 'rgba(118,118,128,0.24)', youBubble: 'rgba(159,208,255,0.9)', youInk: '#0A0A0A',
-  glass: 'rgba(40,40,44,0.58)', glassThick: 'rgba(22,22,25,0.9)', glassClear: 'rgba(40,40,44,0.3)',
-  glassTint: 'rgba(18,18,20,0.45)', rim: 'rgba(255,255,255,0.14)',
-  field: 'rgba(255,255,255,0.07)', scrim: 'rgba(0,0,0,0.42)',
-  backdrop: { base: '#07080A', blobs: ['#173152', '#2A1E45', '#2B2D33'], strength: 0.9 },
-  shadow: 'rgba(0,0,0,0.5)',
+  bg: '#0F0F0E', surface: '#171716', surface2: 'rgba(255,255,255,0.06)', surface3: 'rgba(255,255,255,0.16)',
+  raised: '#171716',
+  text: '#ECEBE7', text2: '#B3B1AB', muted: '#7D7B76', line: 'rgba(255,255,255,0.08)',
+  accent: '#ECEBE7', accentInk: '#141311', accentSoft: 'rgba(255,255,255,0.07)',
+  ok: '#7CC495', okSoft: 'rgba(124,196,149,0.1)', warn: '#D9A44E', warnSoft: 'rgba(217,164,78,0.1)', bad: '#E2786F', badSoft: 'rgba(226,120,111,0.1)',
+  end: '#E2786F',
+  aiBubble: 'rgba(255,255,255,0.05)', themBubble: 'rgba(255,255,255,0.05)', youBubble: '#ECEBE7', youInk: '#141311',
+  glass: '#171716', glassThick: '#1A1A19', glassClear: '#171716',
+  glassTint: '#171716', rim: 'rgba(255,255,255,0.08)',
+  field: '#171716', scrim: 'rgba(0,0,0,0.5)',
+  backdrop: { base: '#0F0F0E', blobs: ['#0F0F0E', '#0F0F0E', '#0F0F0E'], strength: 0 },
+  shadow: 'rgba(0,0,0,0)',
   dark: true,
 };
 
+// One typeface: the iPhone's own (SF Pro). Quiet weights; the 700/800 keys stay for older screens.
 export const font = {
-  400: 'Figtree_400Regular',
-  500: 'Figtree_500Medium',
-  600: 'Figtree_600SemiBold',
-  700: 'Figtree_700Bold',
-  800: 'Figtree_800ExtraBold',
+  400: 'System',
+  500: 'System',
+  600: 'System',
+  700: 'System',
+  800: 'System',
 } as const;
 export type Weight = keyof typeof font;
+
+// The weight each key draws with: quiet, never heavier than semibold.
+export const weight = { 400: '400', 500: '500', 600: '600', 700: '600', 800: '600' } as const;

@@ -12,8 +12,9 @@ function detect() {
   if (Platform.OS !== 'ios') return false;
   try { return isLiquidGlassAvailable() && isGlassEffectAPIAvailable(); } catch { return false; }
 }
-/** True when the system Liquid Glass material is drawing the glass. */
-export const NATIVE_GLASS = detect();
+/** True when the system Liquid Glass material is drawing the glass. The Quiet design uses flat
+ *  surfaces with a hairline everywhere, so it is off; detect() stays for a later return of glass. */
+export const NATIVE_GLASS = false && detect();
 
 export type GlassKind = 'regular' | 'clear' | 'thick';
 type GlassProps = ViewProps & {
@@ -39,7 +40,7 @@ export function Glass({ kind = 'regular', tint, interactive, style, children, ..
   }
   const fill = tint || (kind === 'thick' ? t.glassThick : kind === 'clear' ? t.glassClear : t.glass);
   return (
-    <View {...rest} style={[{ backgroundColor: fill, borderWidth: 1, borderColor: tint ? 'rgba(255,255,255,0.16)' : t.rim }, style]}>
+    <View {...rest} style={[{ backgroundColor: fill, borderWidth: tint ? 0 : StyleSheet.hairlineWidth * 2, borderColor: t.rim }, style]}>
       {children}
     </View>
   );
@@ -68,6 +69,8 @@ function startDrift() {
 
 export function Backdrop() {
   const t = useTheme();
+  // Quiet: a plain paper (or ink) ground, nothing moving behind the content.
+  if (!t.backdrop.strength) return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: t.backdrop.base }]} />;
   const { width: W, height: H } = useWindowDimensions();
   const id = useRef('bd' + Math.random().toString(36).slice(2, 8)).current;
   useEffect(startDrift, []);

@@ -45,6 +45,8 @@ export type AgentNotes = {
   earlier_s?: number;
   /** Why a scheduled call did not happen, shown on its card. */
   schedule_problem?: string;
+  /** What the user wrote in the chat for this call, when it continues an earlier one (a follow-up, a call-back, "try again"). */
+  user_said?: string;
 };
 
 export type CallKind = 'booking' | 'info' | 'personal';

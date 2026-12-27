@@ -273,7 +273,7 @@
     var th = resolveTheme(currentTheme());
     document.documentElement.setAttribute('data-theme', th);
     var m = document.querySelector('meta[name="theme-color"]'); // browser bars and overscroll match the theme
-    if (m) m.setAttribute('content', th === 'dark' ? '#0B0E16' : '#E1E7F5');
+    if (m) m.setAttribute('content', th === 'dark' ? '#0F0F0E' : '#F7F6F3');
   }
   function setTheme(t, quiet) {
     store.set('dialess-theme', t);
@@ -361,6 +361,7 @@
     closeModal();
     S.route = parseRoute();
     if (S.route.name !== 'welcome' && window.DialessFx) DialessFx.stop();
+    var prevView = S.view;
     S.view = null; S.edit = null; S.pick = null;
     if (S.route.name !== 'call' && window.DialessListen) DialessListen.update(null);
     if (!Api.getSession()) {
@@ -384,7 +385,7 @@
     if (S.route.name === 'settings') return renderSettings();
     if (S.route.name === 'balance') return renderBalance();
     if (S.route.name === 'business') return renderBusiness();
-    if (S.route.name === 'call') { if (S.pendingSchedule === S.route.id) { S.edit = 'schedule'; S.pendingSchedule = null; } return openCall(S.route.id); }
+    if (S.route.name === 'call') { if (S.pendingSchedule === S.route.id) { S.edit = 'schedule'; S.pendingSchedule = null; } return openCall(S.route.id, prevView); }
     if (S.route.name === 'group') return openGroup(S.route.id);
   }
 
@@ -569,13 +570,15 @@
     var r = S.route;
     var meta = callMeta();
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
-    var items = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && !(meta[c.id] || {}).archived; })
-      .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); }).slice(0, 14).map(function (c) {
-      var k = statusKey(c);
+    // One row per chat: its first call's title, the newest call's status.
+    var openIds = r.name === 'call' && S.view && S.view.ids ? S.view.ids : [];
+    var items = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && isRoot(c) && !(meta[c.id] || {}).archived; })
+      .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); }).slice(0, 14).map(function (root) {
+      var c = lastOf(root), k = statusKey(c);
       var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : k === 'scheduled' ? 'info' : '';
       var sub = c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
-      return '<a class="side-item' + (r.name === 'call' && r.id === c.id ? ' on' : '') + '" href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '" title="Right-click to pin, rename, archive or delete"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
-        '<span class="grow"><b>' + ((meta[c.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
+      return '<a class="side-item' + (r.name === 'call' && (r.id === root.id || openIds.indexOf(root.id) >= 0) ? ' on' : '') + '" href="#/call/' + esc(root.id) + '" data-call="' + esc(root.id) + '" title="Right-click to pin, rename, archive or delete">' +
+        '<span class="grow"><b>' + ((meta[root.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(root)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
     }).join('');
     var name = (S.profile && S.profile.display_name) || 'You';
     side.innerHTML = '<div class="side-top"><a class="wordmark" href="#/" data-act="new-call" title="New call"><span class="mark"></span>Dialess</a>' +
@@ -708,9 +711,9 @@
         (pickable().length ? '<button type="button" class="icon-btn ghost" data-act="pick-contact" title="Saved numbers" aria-label="Saved numbers">' + ico('users', 'sm') + '</button>' : '') +
         '<input type="hidden" name="business" value="' + esc(S.firstBusiness != null ? S.firstBusiness : (demo ? 'Baltic Smile Dental' : '')) + '">';
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
-    $('#main').innerHTML = '<div class="home">' +
-      (S.scheduleMode ? '<p class="sub" style="margin-top:8px">Write the request as usual. You pick the day and time on the call card.</p>' : '') +
-      '<form class="composer" data-form="draft"><textarea name="text" rows="1" maxlength="1000" placeholder="Request the call" required>' + esc(S.draftText) + '</textarea>' +
+    $('#main').innerHTML = '<div class="home"><h1 class="home-title">' + (S.scheduleMode ? 'What should I call about later?' : 'What should I call about?') + '</h1>' +
+      '<p class="home-sub">' + (S.scheduleMode ? 'Write it as usual. You pick the day and time next.' : 'Write it like a message. I plan the call, you tap Call, and you follow it here.') + '</p>' +
+      '<form class="composer" data-form="draft"><textarea name="text" rows="1" maxlength="1000" placeholder="Move my dentist visit to Friday afternoon" required>' + esc(S.draftText) + '</textarea>' +
       '<div class="tools' + (multi ? ' multi' : '') + '">' + places +
       '<span class="grow"></span>' + micBtn('textarea[name=text]', 'lg') + '<button class="send" title="Write the call card" aria-label="Write the call card">' + ico('send') + '</button></div>' +
       '<div class="multi-toggle">' + (n < 3 ? '<button type="button" class="link small" data-act="add-place">' + ico('plus', 'sm') + ' Add another place</button>' : '') +
@@ -729,10 +732,54 @@
     ta.focus();
   }
 
-  // ---------------------------------------------------------------- call: load and poll
-  async function openCall(id) {
-    S.view = { id: id, phase: null, bundle: null, rendered: {}, footKey: null, sideKey: null };
-    $('#main').innerHTML = '<div class="calling"><span class="spinner"></span></div>';
+  // ---------------------------------------------------------------- the chat
+  // A chat is one request and every call that continues it (call-backs, "try again", follow-ups),
+  // linked by parent_call_id. It never ends: after any call, a new message carries on from it.
+  // Only the newest call in a chat takes actions; the earlier ones stay as they were.
+  function callById(id) { return S.calls.filter(function (c) { return c.id === id; })[0]; }
+  function chainOf(id) {
+    var by = {}; S.calls.forEach(function (c) { by[c.id] = c; });
+    var root = id, n = 0;
+    while (by[root] && by[root].parent_call_id && by[by[root].parent_call_id] && n++ < 50) root = by[root].parent_call_id;
+    var ids = [root];
+    for (var i = 0; i < ids.length; i++) S.calls.forEach(function (c) { if (c.parent_call_id === ids[i] && ids.indexOf(c.id) < 0) ids.push(c.id); });
+    if (ids.indexOf(id) < 0) ids.push(id);
+    var at = function (x) { return by[x] ? by[x].created_at : '~'; };
+    return ids.sort(function (a, b) { return at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0; });
+  }
+  function isRoot(c) { return !c.parent_call_id || !S.calls.some(function (x) { return x.id === c.parent_call_id; }); }
+  function lastOf(c) { var ids = chainOf(c.id); return callById(ids[ids.length - 1]) || c; }
+  function goChat(id) { S.keepChat = true; go('call/' + id); }
+  function bundleOf(el) { var id = el && el.dataset && el.dataset.id; return (id && S.view && S.view.bundles[id]) || cur(); }
+  // A calm, varied first word for the AI, the same every time for one call.
+  function lead(id, list) { var h = 0; String(id).split('').forEach(function (ch) { h = (h * 31 + ch.charCodeAt(0)) | 0; }); return list[Math.abs(h) % list.length]; }
+
+  function chatShell() {
+    return '<div class="chat"><div class="chat-scroll" id="chat"><div class="chat-col" id="chatcol"></div></div>' +
+      '<div class="chat-foot"><form class="chatbox" data-form="chat"><textarea name="text" rows="1" maxlength="1000" placeholder="Message" aria-label="Message"></textarea>' +
+      micBtn('textarea[name=text]') + '<button class="send" aria-label="Send">' + ico('send') + '</button></form></div></div>';
+  }
+  function bindBox(ta, max) {
+    if (!ta) return;
+    var grow = function () { ta.style.height = 'auto'; ta.style.height = Math.min(Math.max(ta.scrollHeight, 24), max || 160) + 'px'; };
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ta.form.requestSubmit(); } });
+    ta.addEventListener('input', grow);
+    ta._grow = grow;
+    grow();
+  }
+
+  async function openCall(id, prev) {
+    var ids = chainOf(id);
+    var keep = !!(S.keepChat && prev && $('#chatcol'));
+    S.keepChat = false;
+    var v = S.view = { id: ids[ids.length - 1], ids: ids, bundles: keep ? prev.bundles : {}, open: keep ? prev.open : {}, pending: null, bundle: null, painted: keep };
+    if (!keep) { $('#main').innerHTML = chatShell(); bindBox($('form[data-form=chat] textarea')); }
+    else if (prev.pending) v.pendingGone = prev.pending;
+    timers.tick = setInterval(tick, 500);
+    var need = ids.filter(function (x) { return x !== v.id && !v.bundles[x]; });
+    var got = await Promise.all(need.map(function (x) { return Api.load(x).catch(function () { return null; }); }));
+    if (S.view !== v) return;
+    got.forEach(function (b) { if (b) v.bundles[b.call.id] = b; });
     await refreshCall();
   }
   async function refreshCall() {
@@ -748,38 +795,350 @@
       return;
     }
     if (S.view !== v) return;
-    v.bundle = b;
+    v.bundles[v.id] = b; v.bundle = b;
     if (window.DialessListen) DialessListen.update(b.call, Api, b.events);
     var phase = phaseOf(b.call);
-    // "Writing the result" keeps the live screen on, so it is not a remount.
-    var mountKey = phase === 'writing' && v.phase === 'live' ? 'live' : phase;
-    if (mountKey !== v.mounted) {
-      var first = v.mounted == null;
-      v.mounted = mountKey; v.rendered = {}; v.footKey = null; v.sideKey = null;
-      mountCall(b, mountKey);
-      if (!first) refreshList(); else renderSide();
-    }
+    if (phase !== v.phase) { if (v.phase) refreshList(); else renderSide(); }
     if (phase === 'result' && v.phase && v.phase !== 'result') {
       var pq = pendingQuestion(b);
       if (pq) notify(b.call.id, (b.call.business_name || 'The business') + ' asked you a question', '“' + pq.text_user_lang + '” Answer it and I\'ll call them back.');
     }
     v.phase = phase;
-    if (mountKey === 'live' || mountKey === 'writing') updateLive(b);
     if (phase !== 'live' && Voice.call) hangUpVoice();
-    if (phase === 'calling' || phase === 'live' || phase === 'writing') {
-      timers.poll = setTimeout(refreshCall, phase === 'live' ? 700 : 1000);
-    } else if (phase === 'draft' && b.call.scheduled_for) {
-      timers.poll = setTimeout(refreshCall, 3000);
-    }
+    renderChat();
+    if (phase === 'calling' || phase === 'live' || phase === 'writing') timers.poll = setTimeout(refreshCall, phase === 'live' ? 700 : 1000);
+    else if (phase === 'draft' && b.call.scheduled_for) timers.poll = setTimeout(refreshCall, 3000);
   }
-  function mountCall(b, phase) {
-    clearInterval(timers.tick);
-    var m = $('#main');
-    if (phase === 'draft') m.innerHTML = viewDraft(b);
-    else if (phase === 'blocked') m.innerHTML = viewBlocked(b);
-    else if (phase === 'calling') m.innerHTML = viewCalling(b);
-    else if (phase === 'live' || phase === 'writing') { m.innerHTML = viewLive(b); timers.tick = setInterval(tick, 500); }
-    else { m.innerHTML = viewResult(b); m.scrollTop = 0; }
+
+  // Draws the chat as a list of keyed messages and only touches the ones that changed,
+  // so new messages slide in, the rest stay still, and nothing being typed is lost.
+  function renderChat() {
+    var v = S.view, col = $('#chatcol'), sc = $('#chat');
+    if (!v || !col) return;
+    var blocks = [];
+    v.ids.forEach(function (id) { var b = v.bundles[id]; if (b) blocks = blocks.concat(callBlocks(b, id === v.id)); });
+    if (v.pending) {
+      blocks.push(['p-u', userMsg(v.pending.text)]);
+      if (v.pending.note != null) blocks.push(['p-ai', aiMsg(dots(v.pending.note), 'typing')]);
+    }
+    var near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 160;
+    var gone = {};
+    Array.prototype.forEach.call(col.children, function (n) { gone[n.getAttribute('data-k')] = n; });
+    var keys = {}, prevNode = null, wasPending = (v.pendingGone && v.pendingGone.text) || '';
+    blocks.forEach(function (bl) {
+      keys[bl[0]] = 1;
+      var node = gone[bl[0]];
+      if (node && node._html === bl[1]) { prevNode = node; return; }
+      var wrap = document.createElement('div');
+      wrap.innerHTML = bl[1];
+      var fresh = wrap.firstElementChild;
+      fresh.setAttribute('data-k', bl[0]); fresh._html = bl[1];
+      if (node) { var o = node.querySelector('.tr-body'); node.replaceWith(fresh); keepTrScroll(o, fresh.querySelector('.tr-body')); }
+      else {
+        // The message you just sent comes back from the server: it is already on screen, so it doesn't slide in again.
+        var echo = (gone['p-u'] && gone['p-u']._html === bl[1]) || (wasPending && bl[1] === userMsg(wasPending));
+        if (v.painted && !echo) fresh.classList.add('enter');
+        if (prevNode) prevNode.after(fresh); else col.prepend(fresh);
+      }
+      prevNode = fresh;
+    });
+    Object.keys(gone).forEach(function (k) { if (!keys[k] && gone[k].parentNode) gone[k].remove(); });
+    v.pendingGone = null;
+    if (near || !v.painted) sc.scrollTop = sc.scrollHeight;
+    v.painted = true;
+    tick();
+    updateBox();
+  }
+  function keepTrScroll(o, f) {
+    if (!f) return;
+    if (!o) { f.scrollTop = f.scrollHeight; return; }
+    f.scrollTop = o.scrollHeight - o.scrollTop - o.clientHeight < 40 ? f.scrollHeight : o.scrollTop;
+  }
+  function userMsg(text, note) {
+    return '<div class="m you"><div class="bubble">' + esc(text) + '</div>' + (note ? '<div class="m-note">' + esc(note) + '</div>' : '') + '</div>';
+  }
+  function aiMsg(inner, cls) { return '<div class="m ai' + (cls ? ' ' + cls : '') + '">' + inner + '</div>'; }
+  function dots(note) { return '<span class="dots" aria-label="Working"><i></i><i></i><i></i></span>' + (note ? '<span class="dots-note">' + esc(note) + '</span>' : ''); }
+
+  // What you wrote for this call: the request, a follow-up, your pick on a call-back, or "Try again".
+  function userSaid(c) {
+    var n = c.agent_notes || {};
+    var raw = n.user_said || (c.parent_call_id && (/Call back: ([\s\S]*)$/.exec(c.goal || '') || [])[1]) || c.request_text || '';
+    var m = /^([\s\S]*?)\s*\nAnswers: ([\s\S]*)$/.exec(raw);
+    if (!m) return { main: raw };
+    return { main: m[1], answers: m[2].split('; ').map(function (x) { return x.replace(/^[\s\S]*?→\s*/, ''); }).join(' · ') };
+  }
+
+  function callBlocks(b, last) {
+    var c = b.call, id = c.id, out = [], said = userSaid(c);
+    out.push(['u' + id, userMsg(said.main)]);
+    if (said.answers) out.push(['ua' + id, userMsg(said.answers)]);
+    var ph = phaseOf(c);
+    if (ph === 'blocked') { out.push(['b' + id, blockedMsg(b, last)]); return out; }
+    if (ph === 'draft') {
+      var cq = (c.agent_notes && c.agent_notes.clarify) || [];
+      out.push(cq.length && !(S.extra[id] && S.extra[id].skipClarify) ? ['c' + id, clarifyMsg(b, last)] : ['d' + id, planMsg(b, last)]);
+      return out;
+    }
+    out.push(['g' + id, goMsg(c)]);
+    out.push(['k' + id, callCard(b)]);
+    // What they asked you during the call, your answers, and the notes you sent the AI.
+    b.events.forEach(function (e) {
+      if (e.kind === 'question') out.push(['q' + e.id, questionMsg(e, b, last)]);
+      else if (e.kind === 'answer') out.push(['a' + e.id, userMsg(e.text_user_lang)]);
+      else if (e.kind === 'hint') out.push(['h' + e.id, userMsg(e.text_user_lang, 'Note for the AI')]);
+    });
+    if (ph === 'result') out.push(['r' + id, resultMsg(b, last)]);
+    return out;
+  }
+
+  function nameOf(c) { return c.business_name || pretty(c.to_e164) || 'them'; }
+  function goMsg(c) {
+    var again = /^(Try again|Call from)/.test((c.agent_notes && c.agent_notes.user_said) || '');
+    var back = !!(c.parent_call_id && /Call back:/.test(c.goal || ''));
+    var first = again ? 'Calling again.' : back ? 'Got it. Calling them back.' : lead(c.id, ['On it.', 'Sounds good.', 'On it.']);
+    return aiMsg('<p>' + first + (back || again ? '' : ' Calling <b>' + esc(nameOf(c)) + '</b>.') + '</p>');
+  }
+
+  // ---- before the call: questions, then the plan with one Call button (nothing is dialled before it)
+  function ensureCallerChoices() {
+    if (S.callerChoices || S.callerChoicesLoading || !Api.callerIds) return;
+    S.callerChoicesLoading = true;
+    Api.callerIds().then(function (x) { S.callerChoices = x; renderChat(); }).catch(function () {});
+  }
+  function clarifyMsg(b, last) {
+    var c = b.call, qs = c.agent_notes.clarify;
+    if (!last) return aiMsg('<p>' + esc(qs.map(function (q) { return q.question; }).join(' ')) + '</p>');
+    var pg = S.pendingGroup && S.pendingGroup.firstId === c.id ? S.pendingGroup : null;
+    return aiMsg('<p>' + (qs.length > 1 ? 'Before I call' + (pg ? ' ' + pg.places.length + ' places' : '') + ', a couple of things:' : 'Before I call, one thing:') + '</p>' +
+      '<form data-form="clarify" class="clarify">' + qs.map(function (q) {
+        return '<div class="clarify-q"><p class="q-text">' + esc(q.question) + '</p>' +
+          (q.options && q.options.length ? '<div class="chips">' + q.options.map(function (o) { return '<button type="button" class="chip" data-act="clarify-pick" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' : '') + '</div>';
+      }).join('') +
+      '<div class="row-actions"><button class="btn primary small">Continue</button><button type="button" class="link small" data-act="clarify-skip">Skip</button></div>' +
+      '<p class="fine">Or type the answer below.</p></form>');
+  }
+  function planRow(k, v, editWhat) {
+    return '<div class="pr"><span class="pk">' + k + '</span><div class="pv">' + v + '</div>' + (editWhat ? '<button class="pe" data-act="edit" data-what="' + editWhat + '">Edit</button>' : '') + '</div>';
+  }
+  function planMsg(b, last) {
+    var c = b.call, L = c.limits || {};
+    if (last) ensureCallerChoices();
+    var ed = last;
+    var rows = '';
+    rows += S.edit === 'who' && ed
+      ? '<form data-form="who" class="plan-edit"><label class="field"><span>Who</span><input name="business" maxlength="120" value="' + esc(c.business_name) + '"></label>' +
+        '<label class="field"><span>Number</span><input name="to" inputmode="tel" value="' + esc(pretty(c.to_e164)) + '" required></label><div class="row-actions"><button class="btn primary small">Save</button><button type="button" class="link small" data-act="edit" data-what="">Cancel</button></div></form>'
+      : planRow('Calling', '<b>' + esc(c.business_name || 'Unknown business') + '</b><span class="muted">' + esc(pretty(c.to_e164)) + '</span>', ed && 'who');
+    rows += S.edit === 'goal' && ed
+      ? '<form data-form="goal" class="plan-edit"><textarea class="inp" name="goal" rows="3" maxlength="500" required>' + esc(c.goal) + '</textarea><div class="row-actions"><button class="btn primary small">Save</button><button type="button" class="link small" data-act="edit" data-what="">Cancel</button></div></form>'
+      : planRow('Goal', esc(c.goal), ed && 'goal');
+    rows += '<div class="pr limits"><span class="pk">Limits</span><div class="pv">' + limitsRows(c, ed) + '</div></div>';
+    var share = (c.share_fields || []).map(function (f) { return esc(f.value); }).join(' · ') || 'Only your name';
+    rows += planRow('Shares', share);
+    var forNum = Lang.forNumber(c.to_e164);
+    rows += planRow('Speaks', ed ? '<select class="inp" data-change="call-lang" aria-label="Call language">' + callLangOptions(callLang(c), false) + '</select>' +
+      (forNum && forNum !== callLang(c) ? '<span class="muted">This number is in a ' + esc(langName(forNum)) + '-speaking country.</span>' : '') : esc(nativeName(callLang(c))));
+    var from;
+    if ((S.callerChoices || []).length > 1 && ed) from = callerChoiceHtml(c);
+    else if (ownNumber()) from = 'Your number ' + esc(pretty(S.callerId.phone_e164));
+    else from = 'The Dialess number' + (ed ? ' <button class="link small" data-act="verify-first">Use my own</button>' : '');
+    rows += planRow('From', from);
+    var missing = (c.agent_notes && c.agent_notes.missing_info) || [];
+    var notes = (c.agent_notes && c.agent_notes.schedule_problem ? '<p class="note warn">The scheduled call did not start. ' + esc(c.agent_notes.schedule_problem) + '</p>' : '') +
+      (missing.length && ed ? '<p class="note">' + missing.map(esc).join(' ') + ' Edit the goal to add it.</p>' : '');
+    var head = c.scheduled_for ? 'Scheduled. I\'ll call <b>' + esc(nameOf(c)) + '</b> ' + esc(schedText(c.scheduled_for)) + '.'
+      : lead(c.id, ['Sounds good.', 'Got it.', 'On it.']) + ' Here\'s what I\'ll do.';
+    return aiMsg('<p>' + head + '</p><div class="plan">' + rows + '</div>' + notes + (last ? planActions(c) : ''));
+  }
+  function planActions(c) {
+    if (c.scheduled_for || S.edit === 'schedule') return scheduleBlock(c);
+    if (S.schedFlow === c.id) return '<div class="row-actions"><button class="btn primary" data-act="schedule-open">' + ico('clock', 'sm') + 'Pick a time</button><button class="btn quiet" data-act="confirm">Call now</button></div>';
+    var cost = costLine(c).replace(/^<br>/, '');
+    return '<div class="row-actions"><button class="btn primary" data-act="confirm">' + ico('phone', 'sm') + 'Call</button><button class="btn quiet" data-act="schedule-open">' + ico('clock', 'sm') + 'Later</button></div>' +
+      '<p class="fine">Nothing is dialled until you tap Call. I say I\'m an AI and that the call is transcribed.' + (cost ? '<br>' + cost : '') + '</p>';
+  }
+  function blockedMsg(b, last) {
+    var c = b.call, x = S.extra[c.id] || {};
+    var alts = x.alternatives || (c.agent_notes && c.agent_notes.alternatives) || [];
+    return aiMsg('<p>I can\'t make this call. ' + esc(c.blocked_reason || '') + '</p>' +
+      '<p class="fine">I never make payments, read out card or ID numbers, answer bank security questions or call emergency numbers.</p>' +
+      (alts.length && last ? '<p>I can do this instead:</p><div class="chips">' + alts.map(function (a, i) { return '<button class="chip" data-act="alt" data-i="' + i + '">' + esc(a) + '</button>'; }).join('') + '</div>' : ''));
+  }
+
+  // ---- the call itself: three dots while it rings, then a small card with the live transcript.
+  // The card stays in the chat after the call; only its status changes. Tap it to open the transcript.
+  function failLabel(b) {
+    var f = (b.result && b.result.failure) || {};
+    var r = f.reason || '';
+    return r === 'no-answer' || r === 'no_answer' ? 'No answer' : r === 'busy' ? 'Line busy' : r === 'canceled' ? 'Cancelled' : r === 'caller_blocked' ? 'Number not accepted' : 'Didn\'t connect';
+  }
+  function callCard(b) {
+    var c = b.call, id = c.id, st = c.status;
+    if (st === 'confirmed' || st === 'ringing') {
+      return aiMsg('<div class="ringline">' + dots(st === 'ringing' ? 'Ringing' : 'Dialling') + '<span class="grow"></span>' + listenBtn() +
+        '<button class="link small" data-act="end">Cancel</button></div>');
+    }
+    var turns = b.events.filter(function (e) { return e.kind === 'turn'; });
+    var live = st === 'in_call' || st === 'waiting_for_user', writing = st === 'ended';
+    if (st === 'finished' && !turns.length) {
+      return aiMsg('<div class="callcard flat"><span class="st ' + (c.outcome === 'failed' ? 'bad' : 'ok') + '"></span><span class="cc-label">' + esc(c.outcome === 'failed' ? failLabel(b) : 'Done') + '</span><span class="grow"></span><span class="muted">' + esc(nameOf(c)) + '</span></div>');
+    }
+    var open = !!S.view.open[id];
+    var label = live ? (c.speaking === 'user' ? 'You\'re talking' : 'Live') : writing ? 'Wrapping up' : c.outcome === 'failed' ? 'Ended' : 'Done';
+    var tone = live ? 'live' : writing ? 'busy' : c.outcome === 'failed' ? 'bad' : 'ok';
+    var time = st === 'finished' && c.duration_s != null ? '<span class="muted">' + mmss(c.duration_s) + '</span>' : '<span class="muted" data-timer="' + esc(id) + '"></span>';
+    var head = '<button class="cc-head" data-act="tr-toggle" data-id="' + esc(id) + '" aria-expanded="' + open + '"><span class="st ' + tone + '"></span><span class="cc-label">' + label + '</span>' + time +
+      '<span class="grow"></span><span class="muted cc-name">' + esc(nameOf(c)) + '</span>' + ico('chevd', 'sm cc-chev') + '</button>';
+    var body;
+    if (open) {
+      body = '<div class="tr-body">' + (b.events.map(function (e) { return e.kind === 'question' || e.kind === 'answer' ? '' : evHtml(e, c); }).join('') || '<p class="muted">Connected. Listening…</p>') + '</div>';
+    } else {
+      var lastTurn = turns[turns.length - 1];
+      body = '<div class="cc-peek">' + (lastTurn
+        ? '<span class="who">' + esc(lastTurn.speaker === 'ai' ? 'Dialess' : lastTurn.speaker === 'user' ? 'You' : nameOf(c)) + '</span>' + esc(lastTurn.text_user_lang != null ? lastTurn.text_user_lang : lastTurn.text_original || '')
+        : '<span class="muted">Connected. Listening…</span>') + '</div>';
+    }
+    var ctl = '';
+    if (live) {
+      ctl = '<div class="cc-ctl">' + (c.speaking === 'user'
+        ? '<span class="wave">' + new Array(8).join('<i></i>') + '</span><span class="muted">' + (Voice.call ? 'You\'re speaking' : Api.simulate || Api.mode === 'demo' ? 'Simulated, no audio' : 'Connecting your microphone…') + '</span><span class="grow"></span>' +
+          '<button class="btn quiet small" data-act="mute"><span id="mutelabel">' + (Voice.muted ? 'Unmute' : 'Mute') + '</span></button><button class="btn quiet small" data-act="handback">Hand back</button>'
+        : listenBtn() + '<button class="btn quiet small" data-act="takeover">' + ico('mic', 'sm') + 'Take over</button><span class="grow"></span>') +
+        '<button class="btn quiet small end" data-act="end">' + ico('phone-off', 'sm') + 'End</button></div>';
+    }
+    return aiMsg('<div class="callcard' + (open ? ' open' : '') + (live ? ' is-live' : '') + '">' + head + body + ctl + '</div>');
+  }
+  function questionMsg(e, b, last) {
+    var c = b.call, m = e.meta || {};
+    var waiting = last && m.status === 'waiting' && c.status === 'waiting_for_user';
+    var html = '<p class="q-lead">' + esc(nameOf(c)) + ' asks</p><p class="q-text">' + esc(e.text_user_lang) + '</p>' +
+      (showOriginal() && e.text_original && e.text_original !== e.text_user_lang ? '<p class="orig">' + esc(e.text_original) + '</p>' : '');
+    if (waiting) {
+      html += '<div class="chips">' + (m.options || []).map(function (o) { return '<button class="chip" data-act="answer" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' +
+        '<p class="fine"><span data-wait data-at="' + esc(m.asked_at || e.at) + '" data-limit="' + esc(m.timeout_s || 30) + '"></span> to answer. If you don\'t, I\'ll say I\'ll call back. ' +
+        '<button class="link small" data-act="answer" data-a="Not now, call them back later">Not now</button></p>';
+    } else if (m.status === 'expired') html += '<p class="fine">No answer in time, so I said I\'d call them back.</p>';
+    return aiMsg(html, 'q');
+  }
+
+  // ---- after the call: what happened, in a message. The chat goes on from here.
+  function resultMsg(b, last) {
+    var c = b.call, r = b.result, id = esc(c.id);
+    if (!r) return aiMsg('<p>The call ended, but no result was saved. You can still read the transcript above.</p>');
+    var d = r.details || {};
+    if (r.outcome === 'done') {
+      var sub = [d.provider, d.business || c.business_name].filter(Boolean).map(esc).join(' · ') + (d.note ? '<br>' + esc(d.note) : '');
+      return aiMsg('<p class="r-status ok">' + esc(r.status_line || 'Done') + '</p><p class="r-head">' + esc(r.headline || 'Done') + '</p>' + (sub ? '<p class="muted">' + sub + '</p>' : '') +
+        answersHtml(d) + (d.summary ? '<p>' + esc(d.summary) + '</p>' : '') +
+        ((r.limit_checks || []).length ? '<div class="checks">' + checksHtml(r.limit_checks) + '</div>' : '') +
+        '<div class="chips">' + (d.start_local ? '<button class="chip" data-act="ics" data-id="' + id + '">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
+        (hasContact(c.to_e164) ? '' : '<button class="chip" data-act="add-contact" data-id="' + id + '">' + ico('user', 'sm') + 'Save number</button>') +
+        '<button class="chip" data-act="share-result" data-id="' + id + '">' + ico('send', 'sm') + 'Share</button></div>');
+    }
+    var pq = r.outcome === 'needs_ok' ? pendingQuestion(b) : null;
+    if (pq) {
+      var held = (r.offers || []).filter(function (o) { return o.within_limits; })[0];
+      return aiMsg('<p class="r-status warn">Waiting for your answer</p><p>Only you can answer their question above, so I said I\'d call them back. Nothing is lost.</p>' +
+        (held || r.hold_until ? '<p class="muted">' + (held ? esc(String(held.label || '').split(' · ').slice(0, 2).join(' · ')) + ' is held for you' : 'They hold the offer') + (r.hold_until ? ' until ' + esc(String(r.hold_until).replace(/^until /i, '')) : '') + '.</p>' : '') +
+        (last ? '<div class="chips">' + (pq.meta.options || []).filter(function (o) { return !/don.?t know/i.test(o); }).map(function (o) {
+          return '<button class="chip" data-act="pq-answer" data-a="' + esc(o) + '">' + esc(o) + '</button>';
+        }).join('') + '</div><p class="fine">Answer here and I\'ll call them back with it.</p>' : ''));
+    }
+    if (r.outcome === 'needs_ok') {
+      var offs = r.offers || [];
+      return aiMsg('<p class="r-status warn">' + esc(r.status_line || 'Needs your OK') + '</p><p class="r-head">' + esc(r.headline || '') + '</p>' +
+        '<p>' + esc(d.summary || 'I said I\'d check with you and call back. Nothing is booked yet.') + '</p>' +
+        (r.hold_until ? '<p class="muted">They hold it until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '.</p>' : '') +
+        (last && offs.length ? '<div class="offers">' + offs.map(function (o) {
+          var parts = String(o.label || '').split(' · ');
+          var tag = o.within_limits ? '<span class="tag ok">Inside your limits</span>' : '<span class="tag warn">' + esc(o.tag || (o.fee_eur ? '+$' + o.fee_eur + ' fee' : 'Outside your limits')) + '</span>';
+          return '<button class="offer' + (S.pick === o.offer_id ? ' sel' : '') + '" data-act="pick" data-id="' + esc(o.offer_id) + '"><span class="radio"></span><span class="grow"><b>' + esc(parts[0]) + '</b>' +
+            (parts.length > 1 ? '<span class="muted">' + esc(parts.slice(1).join(' · ')) + '</span>' : '') + '</span>' + tag + '</button>';
+        }).join('') + '</div><div class="row-actions"><button class="btn primary" data-act="callback-pick"' + (S.pick ? '' : ' disabled') + '>' + ico('phone', 'sm') + 'Call back and book it</button></div>' : '') +
+        (last ? '<p class="fine">Or type what to tell them.</p>' : ''));
+    }
+    if (r.outcome === 'unsure') {
+      var uf = r.unsure_fields || [];
+      return aiMsg('<p class="r-status warn">' + esc(r.status_line || 'Unsure') + '</p><p class="r-head">' + esc(r.headline || '') + '</p>' +
+        '<p>' + esc(d.summary || 'I could not confirm everything, and I won\'t guess.') + '</p>' + answersHtml(d) +
+        '<div class="checks">' + checksHtml(r.limit_checks) + uf.map(function (f) {
+          return '<div class="check warn">' + ico('alert') + '<div>' + esc(f.field) + (f.options && f.options.length ? ': ' + f.options.map(esc).join(' or ') : ': not confirmed') +
+            (f.evidence_original ? '<span class="orig">“' + esc(f.evidence_original) + '”</span>' : '') + '</div></div>';
+        }).join('') + '</div>' +
+        (last ? '<div class="chips"><button class="chip" data-act="mark-done">' + ico('check', 'sm') + 'All good</button><button class="chip" data-act="callback-confirm">' + ico('phone', 'sm') + 'Call to confirm</button></div>' : ''));
+    }
+    var f = r.failure || {};
+    return aiMsg('<p class="r-status bad">' + esc(r.status_line || 'Not done · nothing changed') + '</p><p class="r-head">' + esc(r.headline || 'I couldn\'t get through') + '</p>' + (f.detail || d.summary ? '<p>' + esc(f.detail || d.summary) + '</p>' : '') +
+      (last ? '<div class="chips">' +
+        (f.reason === 'caller_blocked' ? '<button class="chip" data-act="again" data-from="dialess" data-label="Call from the Dialess number">' + ico('phone', 'sm') + 'Call from the Dialess number</button>' : '') +
+        '<button class="chip" data-act="again" data-label="Try again">' + ico('refresh', 'sm') + 'Try again</button>' +
+        '<button class="chip" data-act="again" data-min="15" data-label="Try again in 15 minutes">' + ico('clock', 'sm') + 'In 15 minutes</button>' +
+        '<button class="chip" data-act="phrase" data-id="' + id + '">' + ico('msg', 'sm') + 'What to say myself</button>' +
+        '<button class="chip" data-act="copy-number" data-id="' + id + '">' + ico('copy', 'sm') + 'Copy number</button></div>' +
+        '<p class="fine">Or tell me what to change, like another number or time.</p>' : ''));
+  }
+
+  // ---- the box at the bottom: what it does depends on where the newest call is.
+  function chatMode() {
+    var b = S.view && S.view.bundle;
+    if (!b) return { k: 'wait', ph: 'Message' };
+    var c = b.call, ph = phaseOf(c);
+    if (ph === 'draft') return (c.agent_notes && (c.agent_notes.clarify || []).length && !(S.extra[c.id] && S.extra[c.id].skipClarify))
+      ? { k: 'clarify', ph: 'Type your answer' } : { k: 'redraft', ph: 'Change something or tap Call' };
+    if (ph === 'calling') return { k: 'hint', ph: 'Add a note for the AI' };
+    if (ph === 'live') {
+      if (c.status === 'waiting_for_user') return { k: 'answer', ph: 'Type your answer' };
+      return { k: 'hint', ph: 'Tell the AI something' };
+    }
+    if (ph === 'writing') return { k: 'wait', ph: 'Writing up the call…' };
+    if (ph === 'result' && pendingQuestion(b)) return { k: 'later', ph: 'Your answer' };
+    if (ph === 'result' && b.result && b.result.outcome === 'needs_ok') return { k: 'choice', ph: 'Or tell me what to say' };
+    return { k: 'follow', ph: 'Reply or ask for more' };
+  }
+  function updateBox() {
+    var ta = $('form[data-form=chat] textarea');
+    if (!ta) return;
+    var m = chatMode();
+    if (ta.placeholder !== m.ph) ta.placeholder = m.ph;
+  }
+  async function chatDraft(text, c, o) {
+    var v = S.view;
+    var num = (/(\+?\d[\d ().-]{6,}\d)/.exec(o.shown || text) || [])[1] || '';
+    v.pending = { text: o.shown || text, note: num || o.follow ? 'Writing the plan…' : 'Updating the plan…' };
+    renderChat();
+    var d;
+    try {
+      d = await Api.draft(text, num || (o.follow ? '' : c.to_e164), num ? '' : (o.follow ? '' : c.business_name), o.replaces, lastCallLang(), { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined) });
+    } catch (e) { if (S.view === v) { v.pending = null; renderChat(); } throw e; }
+    if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
+    await refreshList();
+    goChat(d.call.id);
+  }
+  function clarifyAnswer(f, typed) {
+    var b = cur(), c = b.call, qs = (c.agent_notes && c.agent_notes.clarify) || [];
+    var answers = [], shown = [];
+    (f ? f.querySelectorAll('.clarify-q') : []).forEach(function (box, i) {
+      var sel = $('.chip.sel', box);
+      if (sel && qs[i]) { answers.push(qs[i].question + ' → ' + sel.dataset.a); shown.push(sel.dataset.a); }
+    });
+    if (typed) { answers.push((qs.length === 1 ? qs[0].question : 'Also') + ' → ' + typed); shown.push(typed); }
+    if (!answers.length) return toast('Pick an answer, or type it below.');
+    var text = c.request_text.replace(/\s*\nAnswers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; ');
+    var pg = S.pendingGroup;
+    if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(text, pg.places, c.id); }
+    return chatDraft(text, c, { replaces: c.id, shown: shown.join(' · ') });
+  }
+  function tick() {
+    document.querySelectorAll('[data-timer]').forEach(function (t) {
+      var b = S.view && S.view.bundles[t.getAttribute('data-timer')];
+      if (!b || !b.call.started_at) return;
+      var c = b.call, end = c.ended_at ? new Date(c.ended_at).getTime() : Date.now();
+      t.textContent = mmss((end - new Date(c.started_at).getTime()) / 1000);
+    });
+    document.querySelectorAll('[data-wait]').forEach(function (w) {
+      w.textContent = mmss(Math.max(0, (+w.getAttribute('data-limit') || 30) - (Date.now() - new Date(w.getAttribute('data-at')).getTime()) / 1000));
+    });
   }
 
   // ---------------------------------------------------------------- call card (draft)
@@ -809,20 +1168,6 @@
     return rows;
   }
 
-  function viewClarify(b) {
-    var c = b.call, qs = c.agent_notes.clarify;
-    var pg = S.pendingGroup && S.pendingGroup.firstId === c.id ? S.pendingGroup : null;
-    return '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">A few quick questions</div></div>' +
-      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
-      '<div class="msg ai" style="margin-bottom:16px"><div class="avatar ai sm"></div><div><div class="bubble">Before I call' + (pg ? ' ' + pg.places.length + ' places' : '') + ', I need to know this, so I don\'t agree to something you don\'t want.</div></div></div>' +
-      '<form data-form="clarify" class="card" style="padding:20px">' + qs.map(function (q, i) {
-        return '<div class="clarify-q"><div style="font-weight:700;margin-bottom:10px">' + esc(q.question) + '</div>' +
-          (q.options && q.options.length ? '<div class="chips">' + q.options.map(function (o) { return '<button type="button" class="chip" data-act="clarify-pick" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div>' : '') +
-          '<div class="hintbar" style="margin-top:10px"><input name="q' + i + '" maxlength="200" placeholder="' + (q.options && q.options.length ? 'Or type or say it…' : 'Type or say it…') + '" autocomplete="off">' + micBtn('input[name=q' + i + ']') + '</div></div>';
-      }).join('') +
-      '<button class="btn primary big block" style="margin-top:18px">' + ico('spark') + 'Update the call card</button></form>' +
-      '<p class="small center" style="margin-top:12px"><a class="link" href="#" data-act="clarify-skip">Skip, show me the card</a> · you can edit everything on the card</p></div>';
-  }
   // Calls from: your own verified number (default) or the Dialess number, when you have both.
   function callerChoiceHtml(c) {
     var list = S.callerChoices || [];
@@ -846,84 +1191,6 @@
       '<button class="btn primary small">Schedule</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></form>' +
       (e ? '<div class="notice warn" style="margin-top:10px">' + ico('alert') + '<div>' + esc(e.message) + (e.suggestion ? ' <button class="link" data-act="schedule-at" data-at="' + esc(e.suggestion) + '">Schedule for ' + esc(fmtLocal(e.suggestion)) + ' instead</button>' : '') + '</div></div>' : '') +
       '</div>';
-  }
-
-  function viewDraft(b) {
-    if (!S.callerChoices && !S.callerChoicesLoading && Api.callerIds) {
-      S.callerChoicesLoading = true;
-      Api.callerIds().then(function (x) { S.callerChoices = x; if (x.length > 1 && S.view && S.view.bundle && S.view.bundle.call.status === 'draft') remount(); }).catch(function () {});
-    }
-    var c = b.call;
-    var cq = (c.agent_notes && c.agent_notes.clarify) || [];
-    if (cq.length && !(S.extra[c.id] && S.extra[c.id].skipClarify)) return viewClarify(b);
-    var share = (c.share_fields || []).map(function (f) { return esc(f.value); }).join(' · ') || 'Only your name';
-    var missing = (c.agent_notes && c.agent_notes.missing_info) || [];
-    var who = S.edit === 'who'
-      ? '<form data-form="who" class="stack" style="margin-bottom:16px"><label class="field"><span>Who is it?</span><input name="business" maxlength="120" value="' + esc(c.business_name) + '"></label>' +
-        '<label class="field"><span>Number to call</span><input name="to" inputmode="tel" value="' + esc(pretty(c.to_e164)) + '" required></label><div class="btn-row"><button class="btn primary small">Save</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></div></form>'
-      : '<div class="row" style="margin-bottom:18px"><div class="avatar">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b style="font-size:17px">' + esc(c.business_name || 'Unknown business') + '</b>' +
-        '<div class="small">' + esc(pretty(c.to_e164)) + '</div></div><button class="chip soft" data-act="edit" data-what="who" title="Edit who to call">' + ico('edit', 'sm') + '</button></div>';
-    var goal = S.edit === 'goal'
-      ? '<form data-form="goal"><textarea class="inp" name="goal" rows="3" maxlength="500" style="width:100%;font-weight:500" required>' + esc(c.goal) + '</textarea><div class="btn-row" style="margin-top:8px"><button class="btn primary small">Save</button><button type="button" class="btn secondary small" data-act="edit" data-what="">Cancel</button></div></form>'
-      : '<div class="v">' + esc(c.goal) + ' <button class="link small" data-act="edit" data-what="goal">Edit</button></div>';
-    return '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call</div></div>' +
-      '<div class="cols"><div>' +
-      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
-      '<div class="card" style="padding:22px">' + who +
-      '<div class="kv">' + ico('spark') + '<div><div class="k">Goal</div>' + goal + '</div></div>' +
-      '<div class="kv">' + ico('user') + '<div><div class="k">I can share</div><div class="v">' + share + '</div></div></div>' +
-      '<div class="kv">' + ico('globe') + '<div class="grow"><div class="k">Call language · the AI speaks</div><div class="v"><select class="inp" data-change="call-lang" aria-label="Call language">' + callLangOptions(callLang(c), false) + '</select>' +
-        ' <span class="small">· you read in ' + esc(langName(c.user_language)) + '</span>' +
-        (Lang.forNumber(c.to_e164) && Lang.forNumber(c.to_e164) !== callLang(c) ? '<div class="small" style="margin-top:4px">' + ico('alert', 'sm') + ' This number is in a ' + esc(langName(Lang.forNumber(c.to_e164))) + '-speaking country.</div>' : '') + '</div></div></div>' +
-      (presets().length ? '<div class="kv">' + ico('msg') + '<div><div class="k">Ready answers · used without asking you</div><div class="v">' + presets().map(function (a) { return '“' + esc(a) + '”'; }).join('<br>') + '</div></div></div>' : '') +
-      '<div class="kv">' + ico('phone') + '<div class="grow"><div class="k">Calls from</div><div class="v">' + ((S.callerChoices || []).length > 1 ? callerChoiceHtml(c) : ownNumber()
-        ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
-        : '<div class="caller-choices"><button class="option sel" type="button" disabled style="cursor:default"><span class="radio"></span><div class="grow"><b>The Dialess number</b><div class="small">If they call back, the AI tells you</div></div></button>' +
-          '<button class="option" type="button" data-act="verify-first"><span class="radio"></span><div class="grow"><b>Your own number</b><div class="small">Not verified yet. Verify it once so they can call you back directly.</div></div><span class="small" style="font-weight:700;color:var(--text)">Verify</span></button></div>') + '</div></div></div></div>' +
-      (c.agent_notes && c.agent_notes.schedule_problem ? '<div class="notice warn" style="margin-top:14px">' + ico('clock') + '<div><b>The scheduled call did not start.</b> <span>' + esc(c.agent_notes.schedule_problem) + '</span></div></div>' : '') +
-      (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
-      '</div><div>' +
-      '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
-      '<div class="card" style="padding:10px">' + limitsRows(c, true) + '</div>' +
-      '<p class="small" style="margin:10px 4px 0">Anything outside these, I say "I\'ll check and call back" and ask you first.</p>' +
-      '<div class="notice info" style="margin-top:16px">' + ico('shield') + '<div>In my first sentence I say <b>I\'m an AI calling for you</b> and that <b>the call is transcribed for you</b> (audio is not recorded). I never share card numbers, ID numbers or bank answers, and never pay.</div></div>' +
-      (canCall() && c.scheduled_for ? scheduleBlock(c) : S.schedFlow === c.id && S.edit !== 'schedule'
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-open">' + ico('clock') + 'Schedule a call</button><p class="small center" style="margin-top:10px">Pick the day and time. <a class="link" href="#" data-act="confirm">Call now instead</a></p>'
-        : S.schedFlow === c.id ? scheduleBlock(c) : canCall()
-        ? '<button class="btn primary big block" style="margin-top:18px" data-act="confirm">' + ico('phone') + 'Confirm and call</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.' + costLine(c) + '</p>' + scheduleBlock(c)
-        : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button><p class="small center" style="margin-top:10px">Calls show your own number, so it has to be verified once.</p>') +
-      '</div></div></div>';
-  }
-
-  function viewBlocked(b) {
-    var c = b.call, x = S.extra[c.id] || {};
-    var alts = x.alternatives || (c.agent_notes && c.agent_notes.alternatives) || [];
-    return '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">New call</div></div>' +
-      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(c.request_text) + '</div></div></div>' +
-      '<div class="card"><div class="row" style="margin-bottom:10px"><div class="badge-ic bad" style="width:40px;height:40px">' + ico('ban') + '</div><b style="font-size:17px">I can\'t make this call</b></div>' +
-      '<p class="sub">' + esc(c.blocked_reason || 'Dialess cannot make this call.') + '</p><div class="divider"></div><div class="h3" style="margin-bottom:10px">I never</div>' +
-      ['Make payments or read out card numbers', 'Share personal code, passport or ID numbers', 'Answer bank security questions', 'Call emergency numbers. For 112, call yourself'].map(function (t) {
-        return '<div class="check no">' + ico('x') + '<div>' + t + '</div></div>';
-      }).join('') + '</div>' +
-      (alts.length ? '<div class="h3" style="margin:22px 0 10px 4px">I can do this instead</div>' + alts.map(function (a, i) {
-        return '<button class="option" data-act="alt" data-i="' + i + '"><div class="badge-ic info sm">' + ico('help') + '</div><div class="grow"><b>' + esc(a) + '</b></div>' + ico('chev', 'chev') + '</button>';
-      }).join('') : '') +
-      '<a class="btn secondary block" style="margin-top:22px" href="#/">Ask for something else</a></div>';
-  }
-
-  function viewCalling(b) {
-    var c = b.call;
-    var name = (S.profile && S.profile.display_name) || 'you';
-    var gen = (c.agent_notes && c.agent_notes.user_name_genitive_lt) || name;
-    return '<div class="calling"><div class="ring"><span></span><span></span><div class="ring-av">' + esc(initials(c.business_name || c.to_e164)) + '</div></div>' +
-      '<div class="small" style="margin-top:30px;font-weight:700">' + (c.status === 'ringing' ? 'Ringing…' : 'Calling…') + '</div>' +
-      '<div class="h1" style="margin-top:6px;font-size:32px">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="sub" style="margin-top:6px">' + esc(pretty(c.to_e164)) + '</div>' +
-      (canCall() ? '<div class="chip soft" style="margin-top:14px;font-size:13px">' + ico(localMode() ? 'sim' : 'phone', 'sm') + 'From ' + esc(fromText()) + '</div>' : '') +
-      '<div class="card" style="margin-top:30px;text-align:left;width:100%;max-width:460px"><div class="h3" style="margin-bottom:8px">My first sentence</div>' +
-      '<p style="font-weight:600">"' + esc(Lang.disclosure('en', name)) + '"</p>' +
-      (callLang(c) !== 'en' ? '<p class="small" style="font-style:italic;margin-top:6px">' + esc(Lang.disclosure(callLang(c), callLang(c) === 'lt' ? gen : name)) + '</p>' : '') +
-      '<div class="small" style="margin-top:8px">' + ico('shield', 'sm') + ' AI disclosure and GDPR notice, every call</div></div>' +
-      '<div class="btn-row" style="margin-top:28px;justify-content:center;align-items:center">' + listenBtn() + '<button class="btn danger" data-act="end">' + ico('phone-off') + 'Cancel</button></div></div>';
   }
 
   // Sound on/off for the live call audio (listen.js). Shows "tap to listen" when the browser is waiting for a click.
@@ -986,75 +1253,6 @@
     if (added && near) box.scrollTop = box.scrollHeight;
   }
 
-  function viewLive(b) {
-    var c = b.call;
-    return '<div class="livecall"><div class="live-main"><div class="callhead"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div>' +
-      '<div class="grow"><div class="name">' + esc(c.business_name || pretty(c.to_e164)) + '</div><div class="small"><span class="timer" id="timer">0:00</span> · ' + esc(nativeName(callLang(c))) + ' → <span>' + esc(langName(c.user_language)) + '</span></div></div>' +
-      listenBtn() + '<span class="pill live bad" id="livepill">LIVE</span></div>' +
-      '<div class="transcript" id="tr" aria-live="polite"></div><div class="live-foot" id="foot"></div></div>' +
-      '<aside class="live-side" id="lside"></aside></div>';
-  }
-  function updateLive(b) {
-    var v = S.view, c = b.call;
-    var box = $('#tr');
-    if (!box) return;
-    syncTranscript(box, b, v);
-
-    var ended = c.status === 'ended';
-    var q = c.status === 'waiting_for_user' ? b.events.filter(function (e) { return e.kind === 'question' && e.meta && e.meta.status === 'waiting'; }).pop() : null;
-    var mode = ended ? 'writing' : c.speaking === 'user' ? 'speaking' : q ? 'ask:' + q.id : 'hint';
-    if (mode !== v.footKey) {
-      v.footKey = mode;
-      var foot = $('#foot');
-      stopDictation();
-      if (ended) {
-        foot.innerHTML = '<div class="row" style="justify-content:center;padding:10px 0;font-weight:600"><span class="spinner"></span>The call has ended. Writing the result…</div>';
-      } else if (c.speaking === 'user') {
-        foot.innerHTML = '<div class="speaking"><div class="seg"><button disabled title="Coming soon">AI interprets for me · soon</button><button class="on">I speak ' + esc(langName(callLang(c))) + '</button></div>' +
-          '<div class="wave">' + new Array(13).join('<i></i>') + '</div><div style="font-weight:700">' + (Voice.call ? 'You\'re speaking' : (Api.simulate ? 'You\'re speaking (simulated, no audio)' : 'Connecting your microphone…')) + '</div>' +
-          '<div class="btn-row" style="justify-content:center"><button class="btn secondary small" data-act="mute">' + ico('mic', 'sm') + '<span id="mutelabel">Mute</span></button>' +
-          '<button class="btn primary small" data-act="handback">' + ico('spark', 'sm') + 'Hand back to the AI</button></div></div>';
-      } else if (q) {
-        var opts = (q.meta.options || []).map(function (o) { return '<button class="chip" data-act="answer" data-a="' + esc(o) + '">' + esc(o) + '</button>'; }).join('');
-        foot.innerHTML = '<div class="ask"><div class="row"><span class="pill info">' + ico('help', 'sm') + 'I need your answer</span><span class="grow"></span>' +
-          '<span class="small">' + ico('clock', 'sm') + ' <span id="waiting" data-at="' + esc(q.meta.asked_at || q.at) + '" data-limit="' + esc(q.meta.timeout_s || 30) + '">0:30</span> left</span></div>' +
-          '<div class="q">' + esc(q.text_user_lang) + '</div><div class="chips">' + opts + '</div>' +
-          '<form class="hintbar" data-form="answer"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Send answer">' + ico('send', 'sm') + '</button></form>' +
-          '<div class="row small" style="margin-top:10px;gap:8px">' + ico('bell', 'sm') + '<span class="grow">Busy? If you don\'t answer, I tell them I\'ll call back, and you answer later.</span>' +
-          '<button class="link small" data-act="answer" data-a="Not now, call them back later">Not now, call back later</button></div></div>';
-        var inp = $('input[name=a]', foot); if (inp) inp.focus();
-      } else {
-        foot.innerHTML = '<form class="hintbar" data-form="hint"><input name="h" maxlength="300" placeholder="Type or say a hint for the AI, e.g. ‘ask for Dr Petrauskas’" autocomplete="off">' + micBtn('input[name=h]') + '<button class="send sm" aria-label="Send hint">' + ico('send', 'sm') + '</button></form>';
-      }
-      box.scrollTop = box.scrollHeight;
-    }
-
-    var sideKey = (ended ? 'e' : 'l') + c.speaking;
-    if (sideKey !== v.sideKey) {
-      v.sideKey = sideKey;
-      var pillEl = $('#livepill');
-      if (pillEl && ended) { pillEl.className = 'pill info'; pillEl.textContent = 'Ended'; }
-      $('#lside').innerHTML = '<div class="side-info"><div class="h3" style="margin-bottom:8px">Goal</div><div style="font-weight:600">' + esc(c.goal) + '</div></div>' +
-        '<div class="side-info"><div class="h3" style="margin-bottom:8px">Your limits</div>' + limitsRows(c, false) + '</div>' +
-        (presets().length ? '<div class="side-info"><div class="h3" style="margin-bottom:8px">Ready answers</div>' + presets().map(function (a) { return '<div class="limit">' + ico('msg') + '<div>' + esc(a) + '</div></div>'; }).join('') + '</div>' : '') +
-        '<div class="side-info notice info">' + ico('lock') + '<div>Audio is not recorded. Only this text is kept, and the business was told so.</div></div>' +
-        (ended ? '' : '<div class="live-ctl">' + (c.speaking === 'user' ? '' : '<button class="btn secondary block" data-act="takeover">' + ico('mic') + 'Take over by voice</button>') +
-          '<button class="btn danger block" data-act="end">' + ico('phone-off') + 'End call</button></div>');
-    }
-    tick();
-  }
-  function tick() {
-    var v = S.view;
-    if (!v || !v.bundle) return;
-    var c = v.bundle.call, t = $('#timer');
-    if (t && c.started_at) {
-      var end = c.ended_at ? new Date(c.ended_at).getTime() : Date.now();
-      t.textContent = mmss((end - new Date(c.started_at).getTime()) / 1000);
-    }
-    var w = $('#waiting');
-    if (w) w.textContent = mmss(Math.max(0, (+w.getAttribute('data-limit') || 30) - (Date.now() - new Date(w.getAttribute('data-at')).getTime()) / 1000));
-  }
-
   // ---------------------------------------------------------------- take over by voice (Twilio Voice SDK)
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -1070,7 +1268,7 @@
     Voice.call = await Voice.device.connect({ params: t.connect_params || {} });
     Voice.muted = false;
     Voice.call.on('disconnect', function () { Voice.call = null; });
-    if (S.view) { S.view.footKey = null; updateLive(S.view.bundle); }
+    renderChat();
   }
   function hangUpVoice() {
     try { if (Voice.call) Voice.call.disconnect(); if (Voice.device) Voice.device.destroy(); } catch (e) { /* already gone */ }
@@ -1122,79 +1320,6 @@
   function resultActions() {
     return '<button class="btn secondary small" data-act="share-result">' + ico('send', 'sm') + 'Share</button><button class="btn secondary small" data-act="call-again">' + ico('refresh', 'sm') + 'Call again</button>';
   }
-  function viewResult(b) {
-    var c = b.call, r = b.result;
-    if (!r) return '<div class="page"><div class="hero"><div class="badge-ic info">' + ico('help') + '</div><div class="h2">No result was saved for this call</div></div>' + transcriptCard(b) + '</div>';
-    var d = r.details || {};
-    var left = '';
-    var head = '<div class="pagehead"><a class="icon-btn" href="#/" title="Close">' + ico('x') + '</a><div class="grow"></div>' + (c.parent_call_id ? '<a class="chip soft" href="#/call/' + esc(c.parent_call_id) + '">Earlier call ' + ico('chev', 'sm') + '</a>' : '') + '</div>';
-
-    if (r.outcome === 'done') {
-      var sub = [d.provider, d.business || c.business_name].filter(Boolean).map(esc).join(' · ') + (d.note ? '<br>' + esc(d.note) : '');
-      left = '<div class="hero"><div class="badge-ic ok">' + ico('check') + '</div><span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' +
-        '<div class="bigresult">' + bigHeadline(r.headline) + '</div><div class="sub">' + sub + '</div></div>' +
-        '<div class="btn-row" style="justify-content:center;flex-wrap:wrap">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
-        (hasContact(c.to_e164) ? '<span class="btn secondary small" aria-disabled="true">' + ico('check', 'sm') + 'In your contacts</span>' : '<button class="btn secondary small" data-act="add-contact">' + ico('user', 'sm') + 'Add to contacts</button>') + resultActions() + '</div>' + answersHtml(d) +
-        (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
-        ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
-        '<a class="btn primary big block" style="margin-top:18px" href="#/">Done</a>';
-    } else if (r.outcome === 'needs_ok' && pendingQuestion(b)) {
-      var pq = pendingQuestion(b);
-      var held = (r.offers || []).filter(function (o) { return o.within_limits; })[0];
-      left = '<div class="hero"><div class="badge-ic warn">' + ico('bell') + '</div><span class="pill warn">Waiting for your answer</span>' +
-        '<div class="h2">' + esc(r.headline || 'They asked something only you can answer') + '</div><div class="sub">You were away, so I said "I\'ll check and call you back". Nothing is lost.</div></div>' +
-        (held || r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>' + (held ? '<b>' + esc(String(held.label || '').split(' · ').slice(0, 2).join(' · ')) + '</b> is held for you' : 'They hold the offer') +
-          (r.hold_until ? ' <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>' : '') + '.</div></div>' : '') +
-        '<div class="card" style="margin-top:16px"><div class="h3" style="margin-bottom:8px">' + esc(c.business_name || 'They') + ' asked</div>' +
-        '<div class="q" style="font-size:19px;font-weight:700">' + esc(pq.text_user_lang) + '</div>' + (showOriginal() && pq.text_original ? '<div class="small" style="font-style:italic;margin-top:4px">' + esc(pq.text_original) + '</div>' : '') +
-        '<div class="chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' + (pq.meta.options || []).filter(function (o) { return !/don.?t know/i.test(o); }).map(function (o) {
-          return '<button class="chip" style="box-shadow:0 0 0 1px var(--line);font-weight:600" data-act="pq-answer" data-a="' + esc(o) + '">' + esc(o) + '</button>';
-        }).join('') + '</div>' +
-        '<form data-form="pq-answer" class="hintbar" style="margin-top:14px"><input name="a" maxlength="300" placeholder="Or type or say your answer…" autocomplete="off">' + micBtn('input[name=a]') + '<button class="send sm" aria-label="Answer and call back">' + ico('send', 'sm') + '</button></form></div>' +
-        '<p class="small center" style="margin-top:12px">' + ico('phone', 'sm') + ' When you answer, I call them back right away with your answer and finish the booking.</p>';
-    } else if (r.outcome === 'needs_ok') {
-      var offs = r.offers || [];
-      left = '<div class="hero"><div class="badge-ic warn">' + ico('clock') + '</div><span class="pill warn">' + esc(r.status_line || 'Needs your OK') + '</span>' +
-        '<div class="h2">' + esc(r.headline) + '</div><div class="sub">' + esc(d.summary || 'I said "I\'ll check and call back". Nothing is booked yet.') + '</div></div>' +
-        (r.hold_until ? '<div class="notice warn">' + ico('clock') + '<div>They will hold the offer <b>until ' + esc(String(r.hold_until).replace(/^until /i, '')) + '</b>. After that it may be gone.</div></div>' : '') +
-        '<div class="h3" style="margin:22px 0 10px 4px">What should I say?</div>' +
-        offs.map(function (o) {
-          var tag = o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">' + esc(o.tag || (o.fee_eur ? '+$' + o.fee_eur + ' fee' : 'Outside your limits')) + '</span>';
-          var parts = String(o.label || '').split(' · ');
-          return '<button class="option' + (S.pick === o.offer_id ? ' sel' : '') + '" data-act="pick" data-id="' + esc(o.offer_id) + '"><span class="radio"></span><div class="grow"><b>' + esc(parts[0]) + '</b>' +
-            (parts.length > 1 ? '<div class="small">' + esc(parts.slice(1).join(' · ')) + '</div>' : '') + '</div>' + tag + '</button>';
-        }).join('') +
-        '<form data-form="callback-text" class="hintbar" style="margin-top:14px"><input name="choice" maxlength="300" placeholder="Something else? e.g. ‘any day next week after 15:00’" autocomplete="off">' + micBtn('input[name=choice]') + '<button class="send sm" aria-label="Call back with this">' + ico('send', 'sm') + '</button></form>' +
-        '<button class="btn primary big block" style="margin-top:18px" data-act="callback-pick"' + (S.pick ? '' : ' disabled') + '>' + ico('phone') + 'Call back and book it</button>' +
-        '<p class="small center" style="margin-top:10px">Same number, same limits, plus your choice. Or <a class="link" href="#/">leave things as they are</a>.</p>';
-    } else if (r.outcome === 'unsure') {
-      var uf = r.unsure_fields || [];
-      left = '<div class="hero"><div class="badge-ic warn">' + ico('help') + '</div><span class="pill warn">' + esc(r.status_line || 'Unsure · please check') + '</span>' +
-        '<div class="bigresult" style="font-size:34px">' + bigHeadline(r.headline) + '</div><div class="sub">' + esc(d.summary || 'I could not confirm everything. I won\'t guess.') + '</div></div>' +
-        answersHtml(d) +
-        (uf.some(function (f) { return f.evidence_original || f.evidence_user_lang; }) ? '<div class="card"><div class="h3" style="margin-bottom:10px">Where it was unclear</div>' + uf.map(function (f) {
-          return f.evidence_original || f.evidence_user_lang ? '<div class="quote">' + (f.evidence_original ? '<span class="orig">"' + esc(f.evidence_original) + '"</span>' : '') + (f.evidence_user_lang ? esc(f.evidence_user_lang) : '') + '</div>' : '';
-        }).join('') + '</div>' : '') +
-        '<div class="card">' + checksHtml(r.limit_checks) + uf.map(function (f) {
-          return '<div class="check warn">' + ico('alert') + '<div>' + esc(f.field) + (f.options && f.options.length ? ': ' + f.options.map(esc).join(' or ') : ': not confirmed') + '</div></div>';
-        }).join('') + '</div>' +
-        '<div class="btn-row unsure-pick" style="margin-top:18px"><button class="btn status-ok" data-act="mark-done">' + ico('check', 'sm') + 'All good</button>' +
-        '<a class="btn status-warn" href="#/" data-act="keep-unsure">' + ico('help', 'sm') + 'Keep as unsure</a></div>' +
-        '<button class="btn secondary block" style="margin-top:10px" data-act="callback-confirm">' + ico('phone', 'sm') + 'Call again to confirm</button>';
-    } else {
-      var f = r.failure || {};
-      left = '<div class="hero"><div class="badge-ic bad">' + ico('phone-off') + '</div><span class="pill bad">' + esc(r.status_line || 'Not done · nothing changed') + '</span>' +
-        '<div class="h2">' + esc(r.headline || 'The call didn\'t work') + '</div><div class="sub">' + esc(f.detail || d.summary || 'Nothing changed.') + '</div></div>' +
-        '<div class="h3" style="margin:6px 0 10px 4px">What now?</div>' +
-        (f.reason === 'caller_blocked' ? '<button class="option" data-act="retry" data-from="dialess"><div class="badge-ic info sm">' + ico('phone') + '</div><div class="grow"><b>Call from the Dialess number</b><div class="small">You confirm the card first</div></div>' + ico('chev', 'chev') + '</button>' : '') +
-        '<button class="option" data-act="retry"><div class="badge-ic info sm">' + ico('refresh') + '</div><div class="grow"><b>Try again</b><div class="small">' + (f.reason === 'caller_blocked' ? 'Shows your number again' : 'Another person may answer') + '</div></div>' + ico('chev', 'chev') + '</button>' +
-        '<button class="option" data-act="retry" data-min="15"><div class="badge-ic info sm">' + ico('clock') + '</div><div class="grow"><b>Try again in 15 minutes</b><div class="small">I call by myself then, with the same limits</div></div>' + ico('chev', 'chev') + '</button>' +
-        '<button class="option" data-act="phrase"><div class="badge-ic info sm">' + ico('msg') + '</div><div class="grow"><b>Get a phrase card to call yourself</b><div class="small">' + (callLang(c) === 'lt' ? 'What to say in Lithuanian' : 'What to say in their language') + '</div></div>' + ico('chev', 'chev') + '</button>' +
-        '<button class="option" data-act="copy-number"><div class="badge-ic info sm">' + ico('copy') + '</div><div class="grow"><b>Copy their number</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div>' + ico('chev', 'chev') + '</button>';
-    }
-    return '<div class="page wide">' + head + '<div class="cols"><div>' + left + '</div><div>' + transcriptCard(b) + '</div></div></div>';
-  }
-
   // ---------------------------------------------------------------- history and settings
   // ---------------------------------------------------------------- side panel (phones): scheduled calls, then history
   // Pin, rename and archive are kept in this browser. Hold a call (or right-click it) for the menu.
@@ -1236,7 +1361,7 @@
   function drawerHtml() {
     var meta = callMeta(), showArch = !!S.drawerArchived;
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
-    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
+    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && isRoot(c); });
     var list = rest.filter(function (c) { return !!(meta[c.id] || {}).archived === showArch; })
       .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); });
     var archN = rest.filter(function (c) { return (meta[c.id] || {}).archived; }).length;
@@ -1249,8 +1374,9 @@
       '<div class="h3" style="margin:22px 0 6px 10px">' + (showArch ? 'Archived' : 'History') + '</div>' + searchHtml(list.length) + '<p class="small hist-none" style="margin:10px;display:none">No calls match.</p>' +
       (list.length ? list.map(function (c) {
         var m = meta[c.id] || {};
-        return '<a class="drawer-item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
-          '<span class="grow"><b>' + (m.pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</span></span>' + pill(c) + '</a>';
+        var z = lastOf(c);
+        return '<a class="drawer-item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '">' +
+          '<span class="grow"><b>' + (m.pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(z.headline || c.goal || c.request_text || '') + '</span></span>' + pill(z) + '</a>';
       }).join('') : '<p class="small" style="margin:6px 10px">' + (showArch ? 'Nothing archived.' : 'Your calls will show up here.') + '</p>') +
       (archN || showArch ? '<button class="link small" style="margin:14px 10px 0" data-act="drawer-archived">' + (showArch ? '← Back to history' : 'Archived (' + archN + ')') + '</button>' : '') +
       '<p class="small" style="margin:18px 10px 0">Hold a call to pin, rename, archive or delete it.</p>';
@@ -1322,13 +1448,14 @@
   });
   function renderHistory() {
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
-    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
+    var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0 && isRoot(c); });
     var groups = [['Scheduled', sched], ['Today', rest.filter(function (c) { return isToday(c.created_at); })], ['Earlier', rest.filter(function (c) { return !isToday(c.created_at); })]];
     var body = groups.map(function (g) {
       if (!g[1].length) return '';
       return '<div class="hist-group"><div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
-        return '<a class="item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(callTitle(c)) + '</b>' +
-          '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
+        var z = lastOf(c);
+        return '<a class="item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '"><div class="grow"><b>' + esc(callTitle(c)) + '</b>' +
+          '<div class="small">' + esc(z.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(z.created_at)) + '</span>' + pill(z) + '</a>';
       }).join('') + '</div></div>';
     }).join('');
     $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' + searchHtml(S.calls.length) + '<p class="sub center hist-none" style="margin-top:22px;display:none">No calls match.</p>' +
@@ -1933,7 +2060,7 @@
 
   // ---------------------------------------------------------------- actions (clicks)
   function cur() { return S.view && S.view.bundle; }
-  function remount() { var b = cur(); if (b) mountCall(b, S.view.mounted); }
+  function remount() { renderChat(); }
 
   var A = {
     topup: async function (el) {
@@ -1993,11 +2120,13 @@
     },
     'call-delete': function (el) {
       var id = el.dataset.id;
-      modal('<div class="h2">Delete this call?</div><p class="sub" style="margin:8px 0 18px">Its transcript and result are deleted too. This cannot be undone.</p>' +
+      modal('<div class="h2">Delete this chat?</div><p class="sub" style="margin:8px 0 18px">Every call in it, with its transcript and result, is deleted too. This cannot be undone.</p>' +
         '<div class="btn-row"><button class="btn danger" data-act="call-delete-yes" data-id="' + esc(id) + '">Delete</button><button class="btn secondary" data-close>Keep it</button></div>');
     },
     'call-delete-yes': function (el) {
-      return busy(el, async function () { await Api.deleteCall(el.dataset.id); closeModal(); await refreshList(); redrawDrawer(); toast('Call deleted'); if (S.route.name === 'call' && S.route.id === el.dataset.id) go(''); });
+      // A chat is deleted whole: every call in it.
+      var ids = chainOf(el.dataset.id), open = S.route.name === 'call' && ids.indexOf(S.route.id) >= 0;
+      return busy(el, async function () { for (var i = ids.length - 1; i >= 0; i--) await Api.deleteCall(ids[i]).catch(function () {}); closeModal(); await refreshList(); redrawDrawer(); toast('Chat deleted'); if (open) go(''); });
     },
     'pick-avatar': function (el) {
       store.set(avatarKey(), el.dataset.a);
@@ -2205,13 +2334,13 @@
       // Show "Calling…" at once; the server confirms in the background.
       var b = cur(), v = S.view;
       if (b && v && b.call.status === 'draft') {
-        var opt = Object.assign({}, b, { call: Object.assign({}, b.call, { status: 'confirmed' }) });
-        v.bundle = opt; v.mounted = 'calling'; mountCall(opt, 'calling');
+        var opt = Object.assign({}, b, { call: Object.assign({}, b.call, { status: 'confirmed', scheduled_for: null }) });
+        v.bundle = v.bundles[v.id] = opt; S.edit = null; renderChat();
       }
       return busy(el, async function () {
-        try { await Api.confirm(S.view.id); }
+        try { await Api.confirm(v.id); }
         catch (e) {
-          if (v && b) { v.bundle = b; v.mounted = 'draft'; mountCall(b, 'draft'); }
+          if (v && b && S.view === v) { v.bundle = v.bundles[v.id] = b; renderChat(); }
           if (e.code === 'insufficient_balance' || e.code === 'network') throw e;
           // The call may have failed to start on the server: show it as it is now (its result),
           // so the user is not left on a stale card that can no longer be confirmed.
@@ -2247,17 +2376,29 @@
       if (Voice.call) Voice.call.mute(Voice.muted);
       var l = $('#mutelabel'); if (l) l.textContent = Voice.muted ? 'Unmute' : 'Mute';
     },
-    pick: function (el) { S.pick = el.dataset.id; var m = $('#main'), y = m.scrollTop; remount(); m.scrollTop = y; },
+    pick: function (el) { S.pick = el.dataset.id; renderChat(); },
+    'tr-toggle': function (el) { var v = S.view; if (!v) return; v.open[el.dataset.id] = !v.open[el.dataset.id]; renderChat(); },
+    // The same call again, as a new call in this chat. "Try again" is the tap that confirms it.
+    again: async function (el) {
+      var b = bundleOf(el), v = S.view, min = Number(el.dataset.min) || 0;
+      if (min) askNotifyPermission(); else if (window.DialessListen) DialessListen.unlock();
+      v.pending = { text: el.dataset.label || 'Try again', note: min ? null : 'Calling…' }; renderChat();
+      var c;
+      try { c = await Api.again(b.call.id, { inMinutes: min || undefined, fromDialess: el.dataset.from === 'dialess' }); }
+      catch (e) { if (S.view === v) { v.pending = null; renderChat(); } throw e; }
+      if (min) toast('Planned. I\'ll call ' + (c.business_name || 'them') + ' ' + schedText(c.scheduled_for) + '.');
+      await refreshList(); goChat(c.id);
+    },
     'callback-pick': function (el) {
       if (!S.pick) return;
-      return busy(el, async function () { var c = await Api.callback(S.view.id, { offer_id: S.pick }); await refreshList(); go('call/' + c.id); });
+      return busy(el, async function () { var c = await Api.callback(S.view.id, { offer_id: S.pick }); await refreshList(); goChat(c.id); });
     },
     'callback-confirm': function (el) {
       var r = cur().result;
       var what = (r.unsure_fields || []).map(function (f) { return f.field + (f.options && f.options.length ? ' (' + f.options.join(' or ') + ')' : ''); }).join(', ');
       return busy(el, async function () {
         var c = await Api.callback(S.view.id, { choice: 'Please confirm the booking details' + (what ? ': ' + what : '') });
-        await refreshList(); go('call/' + c.id);
+        await refreshList(); goChat(c.id);
       });
     },
     // Same call, back to its card. With minutes it is planned: this tap is the confirmation.
@@ -2278,22 +2419,22 @@
       S.firstNumber = pretty(c.to_e164); S.firstBusiness = c.business_name || '';
       if (S.route.name === 'home') renderHome(); else go('');
     },
-    'share-result': async function () {
-      var text = resultText(cur());
+    'share-result': async function (el) {
+      var text = resultText(bundleOf(el));
       if (navigator.share) { try { await navigator.share({ text: text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
       copyText(text, 'Copied. Paste it anywhere.');
     },
-    phrase: function () {
-      var c = cur().call, ph = Lang.phrases(callLang(c)), en = Lang.phrases('en');
+    phrase: function (el) {
+      var c = bundleOf(el).call, ph = Lang.phrases(callLang(c)), en = Lang.phrases('en');
       modal('<div class="h2">What to say</div><p class="sub" style="margin:8px 0 16px">Call ' + esc(pretty(c.to_e164)) + ' and read this out.</p>' +
         '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:700;font-size:17px">' + esc(ph[0] + ' ' + ((c.agent_notes && c.agent_notes.opening_lt) || c.goal_lt || c.goal || '')) + '</p><p class="small" style="margin-top:8px">' + esc(en[0] + ' ' + (c.goal || '')) + '</p></div>' +
         '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:600">' + esc(ph[1]) + '</p><p class="small">Can you repeat that more slowly?</p>' +
         '<p style="font-weight:600;margin-top:10px">' + esc(ph[2]) + '</p><p class="small">Thank you, goodbye!</p></div>' +
         '<button class="btn primary block" style="margin-top:16px" data-close>Close</button>');
     },
-    'copy-number': function () { copyText(cur().call.to_e164, 'Number copied'); },
-    'add-contact': function () {
-      var b = cur(), d = (b.result && b.result.details) || {};
+    'copy-number': function (el) { copyText(bundleOf(el).call.to_e164, 'Number copied'); },
+    'add-contact': function (el) {
+      var b = bundleOf(el), d = (b.result && b.result.details) || {};
       addContact(d.business || b.call.business_name, b.call.to_e164);
       toast('Saved to your contacts');
       remount();
@@ -2324,8 +2465,8 @@
       if (f.text) f.text.focus();
     },
     'forget-contact': function (el) { removeContact(el.dataset.num); contactsModal(); },
-    ics: function () {
-      var b = cur(), d = b.result.details || {};
+    ics: function (el) {
+      var b = bundleOf(el), d = b.result.details || {};
       var t = calTimes(d);
       if (!t) return toast('No date was agreed on this call');
       var title = d.business || b.call.business_name || 'Appointment';
@@ -2392,45 +2533,51 @@
       }
     });
   }
+  // The first message of a new chat: shown at once, with the AI's dots, while the plan is written.
   function showDrafting(text, n, finding) {
     var m = $('#main');
     if (!m) return;
-    m.innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Check before I call' + (n > 1 ? ' ' + n + ' places' : '') + '</div></div>' +
-      '<div class="msg you" style="margin:0 0 16px auto"><div><div class="bubble">' + esc(text) + '</div></div></div>' +
-      '<div class="msg ai"><div class="avatar ai sm"></div><div><div class="bubble"><span class="spinner" style="vertical-align:-3px;margin-right:8px"></span>' + (finding ? 'Finding the place and its number…' : 'Writing the call card…') + '</div></div></div></div>';
+    m.innerHTML = chatShell();
+    bindBox($('form[data-form=chat] textarea'));
+    S.view = { id: null, ids: [], bundles: {}, open: {}, bundle: null, painted: false,
+      pending: { text: text, note: finding ? 'Finding the place and its number…' : n > 1 ? 'Planning ' + n + ' calls…' : lead(text, ['Sounds good, one moment…', 'On it…']) } };
+    renderChat();
+    S.view.painted = true;
   }
   async function draft(text, to, business, replaces) {
     if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1, !digits(to));
     var d;
     try { d = await Api.draft(text, to, business, replaces, lastCallLang()); }
-    catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
+    catch (e) { if (S.route.name === 'home') { S.draftText = text; S.view = null; renderHome(); } throw e; }
     if (S.scheduleMode && !d.blocked) { S.pendingSchedule = d.call.id; S.schedFlow = d.call.id; }
     S.scheduleMode = false;
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
     S.draftText = '';
     await refreshList();
-    go('call/' + d.call.id);
+    goChat(d.call.id);
   }
   async function answerLater(el, text) {
     text = String(text || '').trim();
     if (!text) return;
-    var b = cur(), pq = pendingQuestion(b);
+    var b = cur(), v = S.view, pq = pendingQuestion(b);
     var held = (b.result.offers || []).filter(function (o) { return o.within_limits; })[0];
     var choice = 'They asked: "' + (pq ? pq.text_user_lang : '') + '". My answer: ' + text + '.' + (held ? ' Then book ' + held.label + '.' : '');
     var n = $('.notif'); if (n) n.remove();
-    return busy(el, async function () {
-      var c = await Api.callback(S.view.id, { choice: choice.slice(0, 300), answer: text });
-      toast('Calling them back with your answer');
-      await refreshList(); go('call/' + c.id);
-    });
+    var run = async function () {
+      v.pending = { text: text, note: 'Calling them back…' }; renderChat();
+      var c;
+      try { c = await Api.callback(b.call.id, { choice: choice.slice(0, 300), answer: text }); }
+      catch (e) { if (S.view === v) { v.pending = null; renderChat(); } throw e; }
+      await refreshList(); goChat(c.id);
+    };
+    return el ? busy(el, run) : run();
   }
   async function sendAnswer(text) {
     text = String(text || '').trim();
-    if (!text || (S.view && S.view.answering)) return;
-    if (S.view) S.view.answering = true;
-    var foot = $('#foot');
-    if (foot) foot.innerHTML = '<div class="row" style="justify-content:center;padding:12px 0;font-weight:600"><span class="spinner"></span>Passing on your answer: “' + esc(text) + '”</div>';
-    try { await Api.answer(S.view.id, text); } finally { if (S.view) { S.view.answering = false; S.view.footKey = null; } }
+    var v = S.view;
+    if (!text || !v || v.answering) return;
+    v.answering = true; v.pending = { text: text, note: null }; renderChat();
+    try { await Api.answer(v.id, text); } finally { v.answering = false; v.pending = null; v.pendingGone = { text: text }; }
     clearTimeout(timers.poll);
     await refreshCall();
   }
@@ -2515,22 +2662,33 @@
         });
       } finally { btn.innerHTML = old; }
     },
-    clarify: async function (f) {
-      var b = cur(), c = b.call;
-      var qs = (c.agent_notes && c.agent_notes.clarify) || [];
-      var answers = [];
-      f.querySelectorAll('.clarify-q').forEach(function (box, i) {
-        var sel = $('.chip.sel', box), typed = $('input', box).value.trim();
-        var a = typed || (sel && sel.dataset.a) || '';
-        if (a) answers.push(qs[i].question + ' → ' + a);
-      });
-      if (!answers.length) return toast('Pick or type at least one answer, or skip.');
-      var text = c.request_text.replace(/\s*Answers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; ');
-      await busy($('button[type=submit], button:not([type])', f), async function () {
-        var pg = S.pendingGroup;
-        if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(text, pg.places, c.id); }
-        return draft(text, c.to_e164, c.business_name, c.id);
-      });
+    clarify: function (f) { return clarifyAnswer(f, ''); },
+    // The box at the bottom of a chat.
+    chat: async function (f) {
+      stopDictation();
+      var ta = f.text, text = ta.value.trim(), v = S.view;
+      if (!text || !v || !v.bundle) return;
+      var m = chatMode(), b = v.bundle, c = b.call;
+      if (m.k === 'wait') return toast('One moment, I\'m writing up the call.');
+      ta.value = ''; if (ta._grow) ta._grow();
+      try {
+        if (m.k === 'answer') return await sendAnswer(text);
+        if (m.k === 'hint') {
+          v.pending = { text: text, note: null }; renderChat();
+          try { await Api.hint(c.id, text); } finally { v.pending = null; v.pendingGone = { text: text }; }
+          clearTimeout(timers.poll); return await refreshCall();
+        }
+        if (m.k === 'later') return await answerLater(null, text);
+        if (m.k === 'choice') {
+          v.pending = { text: text, note: 'Calling them back…' }; renderChat();
+          var nc;
+          try { nc = await Api.callback(c.id, { choice: text }); } catch (e) { v.pending = null; renderChat(); throw e; }
+          await refreshList(); return goChat(nc.id);
+        }
+        if (m.k === 'clarify') return await clarifyAnswer($('form[data-form=clarify]'), text);
+        if (m.k === 'redraft') return await chatDraft(userSaid(c).main.replace(/[.\s]*$/, '') + '. ' + text, c, { replaces: c.id, shown: text });
+        return await chatDraft(text, c, { follow: true });
+      } catch (e) { if (!ta.value) { ta.value = text; if (ta._grow) ta._grow(); } throw e; }
     },
     schedule: function (f) { return doSchedule($('button', f), f.d.value + 'T' + f.t.value); },
     who: function (f) { return patch({ business_name: f.business.value.trim(), to: f.to.value.trim() }); },
@@ -2572,7 +2730,7 @@
     'callback-text': async function (f) {
       var text = f.choice.value.trim();
       if (!text) return;
-      await busy($('button', f), async function () { var c = await Api.callback(S.view.id, { choice: text }); await refreshList(); go('call/' + c.id); });
+      await busy($('button', f), async function () { var c = await Api.callback(S.view.id, { choice: text }); await refreshList(); goChat(c.id); });
     },
     name: async function (f) {
       S.profile = (await Api.updateProfile({ display_name: f.name.value.trim() })) || S.profile;

@@ -164,7 +164,7 @@ export interface Api {
   getCallerId(): Promise<CallerId | null>;
   startVerify(phone: string): Promise<{ id: string; code: string; verified: boolean }>;
   checkVerify(id: string): Promise<string>;
-  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string, opts?: { hold?: boolean }): Promise<DraftResponse>;
+  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string, opts?: { hold?: boolean; followUpOf?: string }): Promise<DraftResponse>;
   schedule(id: string, at: string): Promise<Call>;
   unschedule(id: string): Promise<Call>;
   patchCall(id: string, patch: Json): Promise<Call>;
@@ -177,6 +177,7 @@ export interface Api {
   markDone(id: string): Promise<Call>;
   retry(id: string, inMinutes?: number, fromDialess?: boolean): Promise<Call>;
   callback(id: string, body: { offer_id?: string; choice?: string; answer?: string; release?: boolean }): Promise<Call>;
+  again(id: string, opts?: { inMinutes?: number; fromDialess?: boolean }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteAccount(): Promise<void>;
   deleteCall(id: string): Promise<{ deleted: number }>;
