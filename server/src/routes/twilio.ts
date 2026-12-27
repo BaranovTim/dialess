@@ -8,7 +8,7 @@ import { registerCall } from '../providers/elevenlabs.ts';
 import * as twilio from '../providers/twilio.ts';
 import type { Call, CallerId } from '../types.ts';
 import { dynamicVariables } from '../core/agent.ts';
-import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, retryFromDialess, scheduleResult } from '../core/calls.ts';
+import { endAsFailed, failureReasonForTwilio, getProfile, loadCall, retryFromDialess, ownNumberBlocked, OWN_NUMBER_BLOCKED, scheduleResult } from '../core/calls.ts';
 import { addEvent, addTurn, listEvents } from '../core/events.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import { streamStart } from '../core/listen.ts';
@@ -117,10 +117,11 @@ export function registerTwilioRoutes(r: Router) {
     } else if (status === 'in-progress') {
       await moveTo(call.id, 'in_call', call.started_at ? {} : { started_at: new Date().toISOString() });
     } else if (status === 'completed') {
-      // Never rang and never answered: carriers often drop calls from abroad that show a local
-      // mobile number. If the user's own number was shown, try again from the Dialess number.
+      // Never rang and never answered: carriers often drop calls from abroad that show a local number.
       if (!call.started_at && call.status !== 'ringing' && (await retryFromDialess(call).catch(() => false))) return xml('<Response/>');
-      if (!call.started_at) {
+      if (call.status !== 'ringing' && (await ownNumberBlocked(call))) {
+        await endAsFailed(call, 'caller_blocked', OWN_NUMBER_BLOCKED);
+      } else if (!call.started_at) {
         await endAsFailed(call, 'no_answer', 'Nobody answered. Nothing changed.');
       } else {
         const duration = Number(req.form.CallDuration);
@@ -132,12 +133,15 @@ export function registerTwilioRoutes(r: Router) {
       }
     } else {
       const reason = failureReasonForTwilio(status);
-      // A call that failed, or was refused before it ever rang, is retried once from the Dialess number.
+      // A call that failed, or was refused before it ever rang: a local Dialess number is retried from the
+      // default one, the user's own number is reported to them.
       const neverRang = call.status !== 'ringing' && !call.started_at;
       if (reason && (reason === 'failed' || neverRang) && (await retryFromDialess(call).catch((e) => { log.warn('retry from the Dialess number failed', e?.message); return false; }))) {
         return xml('<Response/>');
       }
-      if (reason) {
+      if (reason && (reason === 'failed' || (neverRang && reason === 'no_answer')) && (await ownNumberBlocked(call))) {
+        await endAsFailed(call, 'caller_blocked', OWN_NUMBER_BLOCKED);
+      } else if (reason) {
         const detail =
           reason === 'busy' ? 'The line was busy. Nothing changed.' : reason === 'no_answer' ? 'Nobody answered. Nothing changed.' : 'The call could not be connected. Nothing changed.';
         await endAsFailed(call, reason, detail);

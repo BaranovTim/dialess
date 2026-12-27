@@ -225,7 +225,8 @@ export function ResultView({ b, reload }: ViewProps) {
     <Screen header={header}>
       <Hero tone="bad" icon="phone-off" pill={r.status_line || 'Not done · nothing changed'} title={r.headline || 'The call didn\'t work'} sub={f.detail || d.summary || 'Nothing changed.'} />
       <H3 style={{ marginBottom: 10, marginLeft: 4 }}>What now?</H3>
-      {opt('refresh', 'Try again', 'Another person may answer', async () => { await api!.retry(c.id); refreshCalls(); await reload(); })}
+      {f.reason === 'caller_blocked' ? opt('phone', 'Call from the Dialess number', 'You confirm the card first', async () => { await api!.retry(c.id, undefined, true); refreshCalls(); await reload(); }) : null}
+      {opt('refresh', 'Try again', f.reason === 'caller_blocked' ? 'Shows your number again' : 'Another person may answer', async () => { await api!.retry(c.id); refreshCalls(); await reload(); })}
       {opt('clock', 'Try again in 15 minutes', 'I call by myself then, with the same limits', async () => {
         try {
           const nc = await api!.retry(c.id, 15);

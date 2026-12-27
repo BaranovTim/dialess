@@ -181,43 +181,50 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
     try {
       tw = await dial(caller.phone_e164);
     } catch (e: any) {
-      // Twilio refused the user's own number as caller ID (for example a number saved on an old
-      // draft that Twilio never validated), or the local number's carrier refused the call:
-      // place the call from the Dialess number instead (the default one after a local number).
-      const dialess = caller.twilio_caller_id_sid !== 'dialess'
-        ? await dialessCallerId(userId, confirmed.to_e164)
-        : config.twilio.localNumbers.includes(caller.phone_e164) ? await defaultDialessCallerId(userId) : null;
-      if (dialess && dialess.phone_e164 === caller.phone_e164) throw e;
-      if (!dialess) throw e;
-      log.warn('createCall from the user\'s number failed, retrying from the Dialess number', e?.message);
+      // The user's own number is never swapped for the Dialess number behind their back: the call fails,
+      // says why, and offers the Dialess number. Only a local Dialess number falls back by itself.
+      const dialess = caller.twilio_caller_id_sid === 'dialess' && config.twilio.localNumbers.includes(caller.phone_e164)
+        ? await defaultDialessCallerId(userId) : null;
+      if (!dialess || dialess.phone_e164 === caller.phone_e164) throw e;
+      log.warn('createCall from the local number failed, retrying from the default Dialess number', e?.message);
       tw = await dial(dialess.phone_e164);
       await db.update('calls', { id: eq(confirmed.id) }, { caller_id_id: dialess.id });
-      await addEvent(confirmed, { kind: 'system', text_user_lang: `Your number couldn't be used, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
     }
     const [updated] = await db.update<Call>('calls', { id: eq(confirmed.id) }, { twilio_call_sid: tw.sid, twilio_status: tw.status });
     return updated ?? confirmed;
   } catch (e: any) {
     log.error('Twilio createCall failed', e?.message);
-    await endAsFailed(confirmed, 'failed', `The call could not be started: ${e?.message || 'unknown error'}`);
+    // 21210 / 21212: Twilio itself does not accept the number shown.
+    if (caller.twilio_caller_id_sid !== 'dialess' && /2121[02]|not (yet )?verified/.test(`${e?.code} ${e?.message}`)) await endAsFailed(confirmed, 'caller_blocked', OWN_NUMBER_BLOCKED);
+    else await endAsFailed(confirmed, 'failed', `The call could not be started: ${e?.message || 'unknown error'}`);
     throw e;
   }
 }
 
-// When the call from the user's own number is rejected before it rings (some carriers block calls
-// from abroad that show a local mobile number), try once more from the Dialess number. A call from a
-// local Dialess number that fails the same way is tried once more from the default Dialess number.
+/**
+ * Networks in some countries (Moldova, Romania, …) block calls from abroad that show a local number.
+ * The user chose their own number, so the call is not repeated from another one: they decide.
+ */
+export async function ownNumberBlocked(call: Call): Promise<boolean> {
+  if (call.started_at || !call.caller_id_id) return false;
+  const used = await db.one<CallerId>('caller_ids', { id: eq(call.caller_id_id) });
+  return !!used && used.twilio_caller_id_sid !== 'dialess';
+}
+export const OWN_NUMBER_BLOCKED = "The call didn't get through while showing your number. Some phone networks block calls from abroad that show a local number. Nothing changed.";
+
+// A call from a local Dialess number that is rejected before it rings is tried once more from the
+// default Dialess number.
 export async function retryFromDialess(call: Call): Promise<boolean> {
   if (call.started_at || (call.agent_notes as any)?.retried_from_dialess) return false;
   const used = call.caller_id_id ? await db.one<CallerId>('caller_ids', { id: eq(call.caller_id_id) }) : null;
   if (!used) return false;
-  const dialess = used.twilio_caller_id_sid !== 'dialess'
-    ? await dialessCallerId(call.user_id, call.to_e164)
-    : config.twilio.localNumbers.includes(used.phone_e164) ? await defaultDialessCallerId(call.user_id) : null;
+  const dialess = used.twilio_caller_id_sid === 'dialess' && config.twilio.localNumbers.includes(used.phone_e164)
+    ? await defaultDialessCallerId(call.user_id) : null;
   if (!dialess || dialess.phone_e164 === used.phone_e164) return false;
   const allowance = await callAllowance(call.user_id, await callPriceCents(call, dialess.phone_e164));
   const notes = { ...(call.agent_notes || {}), retried_from_dialess: true };
   await db.update('calls', { id: eq(call.id) }, { caller_id_id: dialess.id, agent_notes: notes });
-  await addEvent(call, { kind: 'system', text_user_lang: `Your number couldn't get through, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
+  await addEvent(call, { kind: 'system', text_user_lang: `The local number couldn't get through, so I'm calling from the Dialess number ${prettyLt(dialess.phone_e164)} instead`, meta: { type: 'dialing' } });
   const tw = await twilio.createCall({
     to: call.to_e164,
     from: dialess.phone_e164,

@@ -860,5 +860,10 @@
   "Our phone provider couldn't call this number. Check it and try again. Until then, calls keep showing the Dialess number.": "Наш телефонный оператор не смог позвонить на этот номер. Проверьте его и попробуйте ещё раз. Пока звонки идут с номера Dialess.",
   "Call started · audio is not recorded": "Звонок начался · звук не записывается",
   "You took over · you speak to them directly": "Вы взяли разговор · вы говорите с ними сами",
-  "You took over · you speak to them directly on your phone": "Вы взяли разговор · вы говорите с ними сами по телефону"
+  "You took over · you speak to them directly on your phone": "Вы взяли разговор · вы говорите с ними сами по телефону",
+  "Call from the Dialess number": "Позвонить с номера Dialess",
+  "You confirm the card first": "Сначала вы подтвердите карточку",
+  "Shows your number again": "Снова покажет ваш номер",
+  "Your number was not accepted": "Ваш номер не приняли",
+  "The call didn't get through while showing your number. Some phone networks block calls from abroad that show a local number. Nothing changed.": "Звонок не прошёл с вашим номером. Некоторые сети блокируют звонки из-за границы, которые показывают местный номер. Ничего не изменилось."
 }

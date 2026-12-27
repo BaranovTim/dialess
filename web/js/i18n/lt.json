@@ -737,5 +737,10 @@
  "Our phone provider couldn't call this number. Check it and try again. Until then, calls keep showing the Dialess number.": "Mūsų ryšio tiekėjui nepavyko paskambinti šiuo numeriu. Patikrinkite jį ir bandykite dar kartą. Kol kas skambučiai rodomi iš Dialess numerio.",
  "Call started · audio is not recorded": "Skambutis prasidėjo · garsas neįrašomas",
  "You took over · you speak to them directly": "Perėmėte pokalbį · kalbate su jais patys",
- "You took over · you speak to them directly on your phone": "Perėmėte pokalbį · kalbate su jais patys savo telefonu"
+ "You took over · you speak to them directly on your phone": "Perėmėte pokalbį · kalbate su jais patys savo telefonu",
+ "Call from the Dialess number": "Skambinti iš Dialess numerio",
+ "You confirm the card first": "Pirmiausia patvirtinsite kortelę",
+ "Shows your number again": "Vėl rodys jūsų numerį",
+ "Your number was not accepted": "Jūsų numeris nepriimtas",
+ "The call didn't get through while showing your number. Some phone networks block calls from abroad that show a local number. Nothing changed.": "Skambutis su jūsų numeriu nepraėjo. Kai kurie tinklai blokuoja skambučius iš užsienio, kurie rodo vietinį numerį. Niekas nepasikeitė."
 }

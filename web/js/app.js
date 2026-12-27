@@ -1186,7 +1186,8 @@
       left = '<div class="hero"><div class="badge-ic bad">' + ico('phone-off') + '</div><span class="pill bad">' + esc(r.status_line || 'Not done · nothing changed') + '</span>' +
         '<div class="h2">' + esc(r.headline || 'The call didn\'t work') + '</div><div class="sub">' + esc(f.detail || d.summary || 'Nothing changed.') + '</div></div>' +
         '<div class="h3" style="margin:6px 0 10px 4px">What now?</div>' +
-        '<button class="option" data-act="retry"><div class="badge-ic info sm">' + ico('refresh') + '</div><div class="grow"><b>Try again</b><div class="small">Another person may answer</div></div>' + ico('chev', 'chev') + '</button>' +
+        (f.reason === 'caller_blocked' ? '<button class="option" data-act="retry" data-from="dialess"><div class="badge-ic info sm">' + ico('phone') + '</div><div class="grow"><b>Call from the Dialess number</b><div class="small">You confirm the card first</div></div>' + ico('chev', 'chev') + '</button>' : '') +
+        '<button class="option" data-act="retry"><div class="badge-ic info sm">' + ico('refresh') + '</div><div class="grow"><b>Try again</b><div class="small">' + (f.reason === 'caller_blocked' ? 'Shows your number again' : 'Another person may answer') + '</div></div>' + ico('chev', 'chev') + '</button>' +
         '<button class="option" data-act="retry" data-min="15"><div class="badge-ic info sm">' + ico('clock') + '</div><div class="grow"><b>Try again in 15 minutes</b><div class="small">I call by myself then, with the same limits</div></div>' + ico('chev', 'chev') + '</button>' +
         '<button class="option" data-act="phrase"><div class="badge-ic info sm">' + ico('msg') + '</div><div class="grow"><b>Get a phrase card to call yourself</b><div class="small">' + (callLang(c) === 'lt' ? 'What to say in Lithuanian' : 'What to say in their language') + '</div></div>' + ico('chev', 'chev') + '</button>' +
         '<button class="option" data-act="copy-number"><div class="badge-ic info sm">' + ico('copy') + '</div><div class="grow"><b>Copy their number</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div>' + ico('chev', 'chev') + '</button>';
@@ -2263,7 +2264,7 @@
     retry: async function (el) {
       var min = Number(el.dataset.min) || 0;
       if (min) askNotifyPermission();
-      var c = await Api.retry(S.view.id, min || undefined);
+      var c = await Api.retry(S.view.id, min || undefined, el.dataset.from === 'dialess');
       if (min) toast('Scheduled. I\'ll call ' + (c.business_name || 'them') + ' ' + schedText(c.scheduled_for) + '.');
       refreshList(); await onRoute();
     },

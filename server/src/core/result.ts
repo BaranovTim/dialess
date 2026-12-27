@@ -109,6 +109,7 @@ export function failureResult(call: Call, reason: string, detail: string, lang =
     busy: 'The line was busy',
     hung_up: `${call.business_name || 'They'} hung up`,
     failed: "The call couldn't be connected",
+    caller_blocked: 'Your number was not accepted',
     canceled: 'Call cancelled',
     wrong_number: 'Wrong number',
     other: "The call didn't work",

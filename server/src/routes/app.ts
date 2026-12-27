@@ -471,11 +471,14 @@ export function registerAppRoutes(r: Router) {
     const { retried_from_dialess, clarify, schedule_problem, ...notes } = (call.agent_notes || {}) as any; // the questions were already answered
     // The same row is dialled again, so remember that this is another attempt (it is charged and counted
     // separately) and how long the earlier ones talked (the monthly budget counts it).
+    // Their own number was not accepted: the card comes back set to the Dialess number, to confirm.
+    const dialess = req.body?.from_dialess === true ? await dialessCallerId(user.id, call.to_e164) : null;
     notes.attempt = (Number(notes.attempt) || 1) + 1;
     notes.earlier_s = (Number(notes.earlier_s) || 0) + (call.duration_s ?? 0);
     const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('finished'), outcome: eq('failed') }, {
       status: 'draft', outcome: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null,
       twilio_call_sid: null, twilio_status: null, scheduled_for: later ? new Date(Date.now() + later * 60_000).toISOString() : null, speaking: 'ai', el_conversation_ids: [], agent_notes: notes,
+      ...(dialess ? { caller_id_id: dialess.id } : {}),
     });
     if (!updated) throw conflict('This call changed meanwhile. Open it again.', 'not_failed');
     if (later) rememberPlanned(updated.id);

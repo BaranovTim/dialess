@@ -801,3 +801,37 @@ test('try again is charged and counted, late scheduled calls are not dialled, pl
     throw err;
   }
 });
+
+test('a call that shows your own number is never repeated from the Dialess number without asking', async () => {
+  const U = '88888888-8888-4888-8888-888888888888';
+  const A = { authorization: `Bearer user-${U}`, 'content-type': 'application/json' };
+  const OWN = '+37061234588';
+  fakes.tables.profiles!.push({ id: U, display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: U, phone_e164: OWN, status: 'verified', verified_at: new Date().toISOString() });
+  const { base, logs } = await startServer({ WELCOME_CREDIT_CENTS: '2000', DIALESS_NUMBER: '+16085550100' });
+  const row = (id: string) => fakes.tables.calls!.find((c) => c.id === id)!;
+  try {
+    await api(base, 'GET', '/billing', undefined, A);
+    const id = (await api(base, 'POST', '/calls/draft', { request_text: 'Move my appointment to Friday afternoon', to: '+37052123456' }, A)).json.call.id;
+    const n = fakes.twilioCalls.length;
+    assert.equal((await api(base, 'POST', `/calls/${id}/confirm`, undefined, A)).status, 200);
+    assert.equal(fakes.twilioCalls[n]!.From, OWN);
+
+    // The network refuses it before it rings.
+    await twilioPost(base, `/twilio/status/${id}`, { CallSid: fakes.twilioCalls[n]!.sid, CallStatus: 'failed' });
+    await waitFor(() => row(id).status === 'finished');
+    assert.equal(fakes.twilioCalls.length, n + 1, 'not dialled again from another number');
+    const res = fakes.tables.results!.find((r) => r.call_id === id)!;
+    assert.equal(res.failure.reason, 'caller_blocked');
+
+    // They choose the Dialess number: the card comes back with it, and is dialled only when confirmed.
+    const back = await api(base, 'POST', `/calls/${id}/retry`, { from_dialess: true }, A);
+    assert.equal(back.json.call.status, 'draft');
+    assert.equal(fakes.twilioCalls.length, n + 1);
+    assert.equal((await api(base, 'POST', `/calls/${id}/confirm`, undefined, A)).status, 200);
+    assert.equal(fakes.twilioCalls[n + 1]!.From, '+16085550100');
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});

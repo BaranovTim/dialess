@@ -263,7 +263,7 @@
       takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'direct' }); },
       handback: function (id) { return srv('POST', '/calls/' + id + '/handback'); },
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
-      retry: async function (id, inMinutes) { return (await srv('POST', '/calls/' + id + '/retry', inMinutes ? { in_minutes: inMinutes } : undefined)).call; },
+      retry: async function (id, inMinutes, fromDialess) { return (await srv('POST', '/calls/' + id + '/retry', { in_minutes: inMinutes || undefined, from_dialess: fromDialess || undefined })).call; },
       markDone: async function (id) { return (await srv('POST', '/calls/' + id + '/mark-done')).call; },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
