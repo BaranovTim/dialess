@@ -371,11 +371,11 @@ export async function twilioReportText(): Promise<string | null> {
 
 export async function sendTwilioReport(): Promise<{ sent: number; text: string | null; error?: string }> {
   const text = await twilioReportText();
-  const from = process.env.DIALESS_NUMBER || '';
   const to = reportRecipients();
   if (!text) return { sent: 0, text, error: 'Twilio balance not readable' };
-  if (!from || !to.length) return { sent: 0, text, error: 'DIALESS_NUMBER or owner phone not set' };
-  const { sendSms } = await import('../providers/twilio.ts');
+  const { sendSms, firstOwnedNumber } = await import('../providers/twilio.ts');
+  const from = process.env.DIALESS_NUMBER || (await firstOwnedNumber().catch(() => null)) || '';
+  if (!from || !to.length) return { sent: 0, text, error: !from ? 'no Twilio number to send from' : 'owner phone not set (TWILIO_REPORT_TO)' };
   let sent = 0;
   let error: string | undefined;
   for (const p of to) {

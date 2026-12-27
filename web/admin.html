@@ -296,7 +296,8 @@
           kpi('Twilio last 7 days', usd(t.last_7_days_usd), t.avg_per_day_7_usd != null ? usd(t.avg_per_day_7_usd) + ' a day on average' : '') +
           kpi('Days of balance left', t.days_left == null ? '–' : n(t.days_left), t.days_left == null ? 'needs balance and recent spend' : 'at the last 7 days\' pace') +
         '</div>' +
-        (t.series ? '<div class="card" style="margin-bottom:12px"><h2>Twilio spend per day <span class="sub">' + usd(t.period_usd) + ' in this period, UTC days</span></h2><div class="chart" data-chart="twilio"></div></div>' : '');
+        (t.series ? '<div class="card" style="margin-bottom:12px"><h2>Twilio spend per day <span class="sub">' + usd(t.period_usd) + ' in this period, UTC days</span>' +
+          '<button data-twilio-sms style="margin-left:auto;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;background:var(--surface-2);color:var(--text-2)" title="The same text arrives every morning at 9">Text me the balance now</button></h2><div class="chart" data-chart="twilio"></div></div>' : '');
     }
 
     function row(name, val, note) {
@@ -364,6 +365,14 @@
         document.querySelectorAll('[data-days]').forEach(function (x) { x.classList.toggle('on', x === b); });
         load();
       } else if (b.hasAttribute('data-refresh')) load();
+      else if (b.hasAttribute('data-twilio-sms')) {
+        b.disabled = true; b.textContent = 'Sending…';
+        token().then(function (t) {
+          return fetch('/admin/twilio-report', { method: 'POST', headers: { authorization: 'Bearer ' + t } });
+        }).then(function (r) { return r.json(); }).then(function (j) {
+          b.textContent = j.sent ? 'Sent' : 'Not sent: ' + (j.error || 'unknown');
+        }).catch(function () { b.textContent = 'Not sent'; });
+      }
       else if (b.hasAttribute('data-theme-toggle')) {
         var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');

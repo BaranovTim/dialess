@@ -2,7 +2,7 @@
 import { checkConfig, config } from './config.ts';
 import { createServer, Router } from './http.ts';
 import { log } from './log.ts';
-import { registerAdminRoutes } from './routes/admin.ts';
+import { registerAdminRoutes, startTwilioDailyReport } from './routes/admin.ts';
 import { registerAppRoutes } from './routes/app.ts';
 import { registerBillingRoutes } from './routes/billing.ts';
 import { registerBusinessRoutes } from './routes/business.ts';
@@ -55,6 +55,7 @@ server.listen(config.port, () => {
 setTimeout(sweepStuckCalls, 5_000);
 setInterval(sweepStuckCalls, 60_000).unref();
 setInterval(sweepStuckReceptionCalls, 120_000).unref();
+startTwilioDailyReport();
 setInterval(runScheduledCalls, Number(process.env.SCHEDULE_SWEEP_MS) || 30_000).unref();
 
 process.on('unhandledRejection', (e) => log.error('Unhandled promise rejection:', e));
