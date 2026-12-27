@@ -9,6 +9,7 @@ import { registerBusinessRoutes } from './routes/business.ts';
 import { sweepStuckReceptionCalls } from './core/reception.ts';
 import { registerElevenLabsRoutes } from './routes/elevenlabs.ts';
 import { registerTwilioRoutes } from './routes/twilio.ts';
+import { registerTtsRoutes } from './routes/tts.ts';
 import { runScheduledCalls, sweepStuckCalls } from './core/calls.ts';
 import { handleUpgrade } from './core/listen.ts';
 
@@ -40,6 +41,7 @@ registerBusinessRoutes(router);
 registerAdminRoutes(router);
 registerTwilioRoutes(router);
 registerElevenLabsRoutes(router);
+registerTtsRoutes(router);
 
 const server = createServer(router, { staticDir: config.webDir });
 server.requestTimeout = 60_000; // ask_user long-polls for up to ~20 s

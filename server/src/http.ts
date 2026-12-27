@@ -23,7 +23,8 @@ export type Req = {
 export type Res =
   | { status?: number; json: unknown; headers?: Record<string, string> }
   | { status?: number; xml: string; headers?: Record<string, string> }
-  | { status?: number; text: string; headers?: Record<string, string> };
+  | { status?: number; text: string; headers?: Record<string, string> }
+  | { status?: number; data: Buffer; type: string; headers?: Record<string, string> };
 
 export type Handler = (req: Req) => Promise<Res> | Res;
 
@@ -159,7 +160,7 @@ export function createServer(router: Router, opts: { staticDir?: string } = {}) 
     const method = (req.method || 'GET').toUpperCase();
     const cors = corsHeaders(req.headers.origin);
 
-    const send = (status: number, headers: Record<string, string>, body: string) => {
+    const send = (status: number, headers: Record<string, string>, body: string | Buffer) => {
       res.writeHead(status, { ...cors, ...headers });
       res.end(body);
       if (u.pathname !== '/health') log.info(`${method} ${u.pathname} ${status} ${Date.now() - started}ms`);
@@ -244,6 +245,7 @@ export function createServer(router: Router, opts: { staticDir?: string } = {}) 
       const status = out.status ?? 200;
       if ('xml' in out) return send(status, { 'content-type': 'text/xml; charset=utf-8', ...out.headers }, out.xml);
       if ('text' in out) return send(status, { 'content-type': 'text/plain; charset=utf-8', ...out.headers }, out.text);
+      if ('data' in out) return send(status, { 'content-type': out.type, ...out.headers }, out.data);
       return send(status, { 'content-type': 'application/json; charset=utf-8', ...out.headers }, JSON.stringify(out.json));
     } catch (e) {
       if (e instanceof HttpError) {

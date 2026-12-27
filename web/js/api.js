@@ -475,8 +475,10 @@
         var lang = c.call_language || 'lt';
         var orig = lang === 'lt' ? lt : lang === 'en' ? en : null;
         if (lang !== 'lt' && speaker === 'ai' && /^Laba diena! Aš esu dirbtinio/.test(lt)) orig = Lang.disclosure(lang, name);
-        ev(callId, { kind: 'turn', speaker: speaker, text_original: orig, text_user_lang: en });
-        await guard(pause || 1900);
+        var line = ev(callId, { kind: 'turn', speaker: speaker, text_original: orig, text_user_lang: en });
+        // The next line waits until this one has been read aloud (at once when the sound is off).
+        var heard = window.DialessListen && DialessListen.heard ? await DialessListen.heard(line.id, 30000) : false;
+        await guard(heard ? Math.min(pause || 1900, 600) : pause || 1900);
       };
       var dayIso = (c.limits.time_windows[0] && c.limits.time_windows[0].from.slice(0, 10)) || nextFriday();
       try {

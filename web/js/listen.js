@@ -3,7 +3,8 @@
 // app.js calls DialessListen.update(call, api, events) on every poll of an open call, and update(null) when it closes.
 //
 // MODE 'translate' (default): instead of the raw call audio (two languages talking over each other), each new line
-// of the transcript is read aloud in the user's language, the business and Dialess in two different voices.
+// of the transcript is read aloud in the user's language, the business and Dialess in two different voices
+// (real ElevenLabs voices from the server in the demo, the browser's own speech on real calls).
 // MODE 'raw': the original audio of both sides.
 (function () {
   'use strict';
@@ -127,22 +128,75 @@
   function changed() { listeners.forEach(function (f) { try { f(); } catch (e) { /* ignore */ } }); }
 
   // ---------------------------------------------------------------- read the translated lines aloud
+  // The demo reads its lines with two real voices from the server (POST /tts, ElevenLabs), played in
+  // order through the same AudioContext as the ringing. Real calls, and the demo when the server has no
+  // voice, use the browser's own speech, with the most natural voice it has and no pitch tricks.
   var synth = window.speechSynthesis || null;
-  var spoken = {}, spokenCall = null;
+  var spoken = {}, spokenCall = null, done = {};
+  var cloud = false, cloudOk = true, gen = 0, chain = null, current = null;
+
+  function rank(v) {
+    var n = String(v.name || '');
+    var r = 0;
+    if (/natural|neural|premium|enhanced|online|wavenet|studio/i.test(n)) r += 4;
+    if (/google|microsoft|siri|samantha|ava|zoe|evan|allison|serena|daniel|karen|moira|tessa/i.test(n)) r += 2;
+    if (/compact|espeak|albert|bad news|bells|boing|bubbles|cellos|jester|organ|trinoids|whisper|zarvox|wobble|superstar|junior|ralph|fred|kathy|grandma|grandpa|eddy|flo|reed|rocko|sandy|shelley/i.test(n)) r -= 6;
+    if (v.localService === false) r += 1;
+    return r;
+  }
   function pickVoices(lang) {
     var all = synth ? synth.getVoices() : [];
-    var mine = all.filter(function (v) { return String(v.lang || '').toLowerCase().indexOf(lang) === 0; });
+    var mine = all.filter(function (v) { return String(v.lang || '').toLowerCase().indexOf(lang) === 0; })
+      .sort(function (a, b) { return rank(b) - rank(a); });
     return [mine[0] || null, mine[1] || mine[0] || null];
   }
-  function say(text, lang, who) {
-    if (!synth || muted || !text) return;
+  function sayBrowser(text, lang, who, id) {
+    if (!synth || muted || !text) { if (id) done[id] = 1; return; }
     var u = new SpeechSynthesisUtterance(text);
-    var v = pickVoices(lang)[who === 'ai' ? 1 : 0];
+    var vs = pickVoices(lang), v = vs[who === 'ai' ? 1 : 0];
     if (v) u.voice = v;
     u.lang = (v && v.lang) || lang;
-    u.rate = 1.05;
-    u.pitch = who === 'ai' ? 1.15 : 0.9; // two voices you can tell apart, even with one installed voice
+    u.rate = 1;
+    if (vs[0] === vs[1]) u.pitch = who === 'ai' ? 1.06 : 0.94; // one voice only: a small difference, not a cartoon
+    u.onend = u.onerror = function () { if (id) done[id] = 1; };
     synth.speak(u);
+  }
+
+  function fetchLine(text, who) {
+    return fetch(location.origin + '/tts', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text, who: who })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('tts ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) {
+      var c = context();
+      if (!c) throw new Error('no audio');
+      return new Promise(function (ok, no) { c.decodeAudioData(b, ok, no); });
+    });
+  }
+  function playBuffer(buf, g) {
+    return new Promise(function (resolve) {
+      if (g !== gen || muted || !ctx || ctx.state !== 'running') return resolve();
+      var src = ctx.createBufferSource();
+      src.buffer = buf; src.connect(out);
+      current = src;
+      src.onended = function () { if (current === src) current = null; resolve(); };
+      src.start(ctx.currentTime + 0.05);
+    });
+  }
+  function sayCloud(text, lang, who, id) {
+    var g = gen, audio = fetchLine(text, who);
+    chain = (chain || Promise.resolve()).then(function () {
+      return audio.then(function (buf) { return playBuffer(buf, g); }, function () {
+        cloudOk = false; // no voice on this server: the rest of the call uses the browser's
+        if (g === gen) sayBrowser(text, lang, who);
+      });
+    }).then(function () { if (id) done[id] = 1; });
+  }
+  function say(text, lang, who, id) {
+    if (muted || !text) { if (id) done[id] = 1; return; }
+    if (cloud && cloudOk) sayCloud(text, lang, who, id);
+    else sayBrowser(text, lang, who, id);
   }
   function speakNew(call, events) {
     if (!events) return;
@@ -153,10 +207,28 @@
       if (e.kind !== 'turn' || (e.speaker !== 'business' && e.speaker !== 'ai') || spoken[e.id]) return;
       if (e.text_user_lang == null) return; // still translating: read it once the translation is there
       spoken[e.id] = 1;
-      if (!first) say(e.text_user_lang, lang, e.speaker); // lines from before the screen opened are not read
+      if (!first) say(e.text_user_lang, lang, e.speaker, e.id); // lines from before the screen opened are not read
+      else done[e.id] = 1;
     });
   }
-  function stopSpeech() { if (synth) try { synth.cancel(); } catch (e) { /* ignore */ } }
+  function stopSpeech() {
+    gen++; chain = null;
+    if (current) { try { current.stop(); } catch (e) { /* ended */ } current = null; }
+    if (synth) try { synth.cancel(); } catch (e) { /* ignore */ }
+  }
+  /** The demo waits for a line to be heard before the next one. Resolves true once it was read, false when nothing is read aloud. */
+  function heard(id, maxMs) {
+    var t0 = Date.now();
+    return new Promise(function (resolve) {
+      (function check() {
+        var silent = !callId || muted || paused || (ctx && ctx.state !== 'running' && !(synth && synth.speaking));
+        var waited = Date.now() - t0;
+        if (done[id] && spoken[id]) return resolve(true);
+        if (silent || waited > (maxMs || 30000) || (!spoken[id] && waited > 4000)) return resolve(false);
+        setTimeout(check, 120);
+      })();
+    });
+  }
 
   /** The state of the call decides what plays. `call` null = no call screen open. */
   function update(call, api, events) {
@@ -169,6 +241,8 @@
     paused = call.speaking === 'user';
     wantRing = (call.status === 'confirmed' || call.status === 'ringing') && !paused;
     wantAudio = MODE === 'raw' && !(api && api.simulate);
+    cloud = !!(api && api.mode === 'demo');
+    if (MODE === 'translate' && cloud) context();
     if (MODE === 'translate' && !paused) speakNew(call, events);
     if (wantRing || wantAudio) context();
     setRing(wantRing);
@@ -188,6 +262,7 @@
   window.DialessListen = {
     update: update,
     unlock: unlock,
+    heard: heard,
     toggle: function () { if (ctx && ctx.state === 'suspended') { unlock(); if (muted) setMuted(false); return; } setMuted(!muted); },
     muted: function () { return muted; },
     /** true when sound can't start yet: the browser waits for a tap on the page. */

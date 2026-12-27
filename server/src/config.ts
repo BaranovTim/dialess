@@ -108,6 +108,14 @@ export const config = {
     agentId: str('ELEVENLABS_AGENT_ID'),
     webhookSecret: str('ELEVENLABS_WEBHOOK_SECRET'),
     apiBase: str('ELEVENLABS_API_BASE', 'https://api.elevenlabs.io').replace(/\/+$/, ''),
+    // The website reads the demo call aloud with these two voices (POST /tts). Premade voices, any language.
+    readerVoices: {
+      ai: str('READER_VOICE_AI', 'cgSgspJ2msm6clMCkdW9'), // Jessica: warm, conversational
+      business: str('READER_VOICE_BUSINESS', 'cjVigY5qzO86Huf0OWal'), // Eric: smooth, conversational
+    },
+    readerModel: str('READER_TTS_MODEL', 'eleven_flash_v2_5'),
+    // Characters a day that may go to ElevenLabs for the reader (lines already said once are cached and free).
+    readerDailyChars: num('READER_DAILY_CHARS', 20_000),
   },
 
   // Secret used to sign per-call tool tokens. The agent sends the token back on every tool call.
