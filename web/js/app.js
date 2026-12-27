@@ -880,6 +880,7 @@
         ? 'Your number ' + esc(pretty(S.callerId.phone_e164)) + ' <span class="pill ok" style="margin-left:4px">' + ico('check', 'sm') + 'Verified</span>'
         : '<div class="caller-choices"><button class="option sel" type="button" disabled style="cursor:default"><span class="radio"></span><div class="grow"><b>The Dialess number</b><div class="small">If they call back, the AI tells you</div></div></button>' +
           '<button class="option" type="button" data-act="verify-first"><span class="radio"></span><div class="grow"><b>Your own number</b><div class="small">Not verified yet. Verify it once so they can call you back directly.</div></div><span class="small" style="font-weight:700;color:var(--text)">Verify</span></button></div>') + '</div></div></div></div>' +
+      (c.agent_notes && c.agent_notes.schedule_problem ? '<div class="notice warn" style="margin-top:14px">' + ico('clock') + '<div><b>The scheduled call did not start.</b> <span>' + esc(c.agent_notes.schedule_problem) + '</span></div></div>' : '') +
       (missing.length ? '<div class="notice warn" style="margin-top:14px">' + ico('help') + '<div><b>Before I call:</b> ' + missing.map(esc).join(' ') + ' Edit the goal to add it.</div></div>' : '') +
       '</div><div>' +
       '<div class="h3" style="margin:4px 0 10px 4px">Your limits · I only agree inside these</div>' +
@@ -1105,6 +1106,22 @@
       tz: d.timezone || 'Europe/Vilnius'
     };
   }
+  // What they answered, question by question (calls that ask for prices, opening hours, …).
+  function answersHtml(d) {
+    var list = (d.answers || []).filter(function (a) { return a && a.answer; });
+    return list.length ? '<div class="card answers" style="margin-top:18px"><div class="h3" style="margin-bottom:4px">What they said</div>' + list.map(function (a) {
+      return '<div class="answer"><span class="small">' + esc(a.question) + '</span><b>' + esc(a.answer) + '</b></div>';
+    }).join('') + '</div>' : '';
+  }
+  // The result as plain text, to send to someone.
+  function resultText(b) {
+    var c = b.call, d = b.result.details || {};
+    return [d.business || c.business_name, b.result.headline, [d.provider, d.note, d.address].filter(Boolean).join(' · ')]
+      .concat((d.answers || []).map(function (a) { return a.question + ': ' + a.answer; }), [d.summary, pretty(c.to_e164)]).filter(Boolean).join('\n');
+  }
+  function resultActions() {
+    return '<button class="btn secondary small" data-act="share-result">' + ico('send', 'sm') + 'Share</button><button class="btn secondary small" data-act="call-again">' + ico('refresh', 'sm') + 'Call again</button>';
+  }
   function viewResult(b) {
     var c = b.call, r = b.result;
     if (!r) return '<div class="page"><div class="hero"><div class="badge-ic info">' + ico('help') + '</div><div class="h2">No result was saved for this call</div></div>' + transcriptCard(b) + '</div>';
@@ -1116,8 +1133,8 @@
       var sub = [d.provider, d.business || c.business_name].filter(Boolean).map(esc).join(' · ') + (d.note ? '<br>' + esc(d.note) : '');
       left = '<div class="hero"><div class="badge-ic ok">' + ico('check') + '</div><span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' +
         '<div class="bigresult">' + bigHeadline(r.headline) + '</div><div class="sub">' + sub + '</div></div>' +
-        '<div class="btn-row" style="justify-content:center">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
-        (hasContact(c.to_e164) ? '<span class="btn secondary small" aria-disabled="true">' + ico('check', 'sm') + 'In your contacts</span>' : '<button class="btn secondary small" data-act="add-contact">' + ico('user', 'sm') + 'Add to contacts</button>') + '</div>' +
+        '<div class="btn-row" style="justify-content:center;flex-wrap:wrap">' + (d.start_local ? '<button class="btn secondary small" data-act="ics">' + ico('cal', 'sm') + 'Add to calendar</button>' : '') +
+        (hasContact(c.to_e164) ? '<span class="btn secondary small" aria-disabled="true">' + ico('check', 'sm') + 'In your contacts</span>' : '<button class="btn secondary small" data-act="add-contact">' + ico('user', 'sm') + 'Add to contacts</button>') + resultActions() + '</div>' + answersHtml(d) +
         (d.summary ? '<p class="sub center" style="margin-top:18px">' + esc(d.summary) + '</p>' : '') +
         ((r.limit_checks || []).length ? '<div class="card" style="margin-top:18px"><div class="h3" style="margin-bottom:12px">Checked against your limits</div>' + checksHtml(r.limit_checks) + '</div>' : '') +
         '<a class="btn primary big block" style="margin-top:18px" href="#/">Done</a>';
@@ -1154,6 +1171,7 @@
       var uf = r.unsure_fields || [];
       left = '<div class="hero"><div class="badge-ic warn">' + ico('help') + '</div><span class="pill warn">' + esc(r.status_line || 'Unsure · please check') + '</span>' +
         '<div class="bigresult" style="font-size:34px">' + bigHeadline(r.headline) + '</div><div class="sub">' + esc(d.summary || 'I could not confirm everything. I won\'t guess.') + '</div></div>' +
+        answersHtml(d) +
         (uf.some(function (f) { return f.evidence_original || f.evidence_user_lang; }) ? '<div class="card"><div class="h3" style="margin-bottom:10px">Where it was unclear</div>' + uf.map(function (f) {
           return f.evidence_original || f.evidence_user_lang ? '<div class="quote">' + (f.evidence_original ? '<span class="orig">"' + esc(f.evidence_original) + '"</span>' : '') + (f.evidence_user_lang ? esc(f.evidence_user_lang) : '') + '</div>' : '';
         }).join('') + '</div>' : '') +
@@ -1169,7 +1187,8 @@
         '<div class="h2">' + esc(r.headline || 'The call didn\'t work') + '</div><div class="sub">' + esc(f.detail || d.summary || 'Nothing changed.') + '</div></div>' +
         '<div class="h3" style="margin:6px 0 10px 4px">What now?</div>' +
         '<button class="option" data-act="retry"><div class="badge-ic info sm">' + ico('refresh') + '</div><div class="grow"><b>Try again</b><div class="small">Another person may answer</div></div>' + ico('chev', 'chev') + '</button>' +
-        '<button class="option" data-act="phrase"><div class="badge-ic info sm">' + ico('msg') + '</div><div class="grow"><b>Get a phrase card to call yourself</b><div class="small">What to say in Lithuanian</div></div>' + ico('chev', 'chev') + '</button>' +
+        '<button class="option" data-act="retry" data-min="15"><div class="badge-ic info sm">' + ico('clock') + '</div><div class="grow"><b>Try again in 15 minutes</b><div class="small">I call by myself then, with the same limits</div></div>' + ico('chev', 'chev') + '</button>' +
+        '<button class="option" data-act="phrase"><div class="badge-ic info sm">' + ico('msg') + '</div><div class="grow"><b>Get a phrase card to call yourself</b><div class="small">' + (callLang(c) === 'lt' ? 'What to say in Lithuanian' : 'What to say in their language') + '</div></div>' + ico('chev', 'chev') + '</button>' +
         '<button class="option" data-act="copy-number"><div class="badge-ic info sm">' + ico('copy') + '</div><div class="grow"><b>Copy their number</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div>' + ico('chev', 'chev') + '</button>';
     }
     return '<div class="page wide">' + head + '<div class="cols"><div>' + left + '</div><div>' + transcriptCard(b) + '</div></div></div>';
@@ -1226,10 +1245,10 @@
         (sched.length ? sched.length + ' planned · next ' + esc(schedText(sched[0].scheduled_for)) : 'Plan a call for later') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
       '<a class="drawer-sched" style="margin-top:10px" href="#/balance" data-act="drawer-close">' + ico('euro') + '<div class="grow"><b>Balance</b><div class="small">' +
         (S.billing && S.billing.enabled ? esc(money(S.billing.balance_cents)) + (S.billing.can_call ? ' · about ' + S.billing.minutes_left + ' min of calls' : ' · add money to call') : 'Add money for calls') + '</div></div>' + ico('chev', 'sm chev') + '</a>' +
-      '<div class="h3" style="margin:22px 0 6px 10px">' + (showArch ? 'Archived' : 'History') + '</div>' +
+      '<div class="h3" style="margin:22px 0 6px 10px">' + (showArch ? 'Archived' : 'History') + '</div>' + searchHtml(list.length) + '<p class="small hist-none" style="margin:10px;display:none">No calls match.</p>' +
       (list.length ? list.map(function (c) {
         var m = meta[c.id] || {};
-        return '<a class="drawer-item" href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
+        return '<a class="drawer-item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '" data-call="' + esc(c.id) + '"><span class="avatar sm">' + esc(initials(callTitle(c))) + '</span>' +
           '<span class="grow"><b>' + (m.pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(c)) + '</b><span class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</span></span>' + pill(c) + '</a>';
       }).join('') : '<p class="small" style="margin:6px 10px">' + (showArch ? 'Nothing archived.' : 'Your calls will show up here.') + '</p>') +
       (archN || showArch ? '<button class="link small" style="margin:14px 10px 0" data-act="drawer-archived">' + (showArch ? '← Back to history' : 'Archived (' + archN + ')') + '</button>' : '') +
@@ -1237,13 +1256,18 @@
   }
   function openDrawer() {
     closeDrawer(true);
+    S.histQ = '';
     var back = document.createElement('div');
     back.className = 'drawer-back'; back.setAttribute('data-act', 'drawer-close');
     var d = document.createElement('aside');
     d.className = 'drawer'; d.id = 'drawer'; d.innerHTML = drawerHtml();
     document.body.appendChild(back); document.body.appendChild(d);
     requestAnimationFrame(function () { back.classList.add('on'); d.classList.add('on'); });
-    refreshList().then(function () { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); });
+    refreshList().then(function () {
+      var x = $('#drawer');
+      if (!x || x.contains(document.activeElement)) return; // already typing in the search
+      x.innerHTML = drawerHtml(); applySearch(x);
+    });
   }
   function closeDrawer(now) {
     var d = $('#drawer'), b = $('.drawer-back');
@@ -1258,12 +1282,13 @@
     var m = callMeta()[id] || {};
     modal('<div class="h2">' + esc(callTitle(c)) + '</div><div class="list" style="margin-top:16px">' +
       '<button class="item" data-act="call-pin" data-id="' + esc(id) + '">' + ico('pin') + '<div class="grow">' + (m.pinned ? 'Unpin' : 'Pin to top') + '</div></button>' +
+      (c.status === 'finished' ? '<button class="item" data-act="call-again" data-id="' + esc(id) + '">' + ico('refresh') + '<div class="grow">Call again</div></button>' : '') +
       '<button class="item" data-act="call-rename" data-id="' + esc(id) + '">' + ico('edit') + '<div class="grow">Rename</div></button>' +
       '<button class="item" data-act="call-archive" data-id="' + esc(id) + '">' + ico('brief') + '<div class="grow">' + (m.archived ? 'Move back to history' : 'Archive') + '</div></button>' +
       '<button class="item" style="color:var(--bad)" data-act="call-delete" data-id="' + esc(id) + '">' + ico('trash') + '<div class="grow">Delete</div></button></div>' +
       '<button class="btn secondary block" style="margin-top:16px" data-close>Close</button>');
   }
-  function redrawDrawer() { var x = $('#drawer'); if (x) x.innerHTML = drawerHtml(); renderSide(); }
+  function redrawDrawer() { var x = $('#drawer'); if (x) { x.innerHTML = drawerHtml(); applySearch(x); } renderSide(); }
   function renderScheduled() {
     var list = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; }).sort(function (a, b) { return a.scheduled_for < b.scheduled_for ? -1 : 1; });
     $('#main').innerHTML = '<div class="page"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="h2">Scheduled calls</div></div>' +
@@ -1273,20 +1298,42 @@
       '<button class="btn primary big block" style="margin-top:18px" data-act="schedule-new">' + ico('clock') + 'Schedule a call</button></div>';
   }
 
+  // Search in the history: hides what doesn't match, so typing never redraws the list.
+  function searchHtml(n) {
+    return n > 5 ? '<div class="hintbar hist-search"><input type="search" data-search placeholder="Search your calls" aria-label="Search your calls" autocomplete="off" value="' + esc(S.histQ || '') + '"></div>' : '';
+  }
+  function searchKey(c) { return ' data-q="' + esc([callTitle(c), c.business_name, digits(c.to_e164), c.headline, c.goal, c.request_text].filter(Boolean).join(' ').toLowerCase()) + '"'; }
+  function applySearch(root) {
+    if (!root || !root.querySelector('[data-search]')) return;
+    var q = (S.histQ || '').trim().toLowerCase(), num = /^[+\d\s()-]+$/.test(q) ? digits(q) : '', shown = 0;
+    root.querySelectorAll('[data-q]').forEach(function (el) {
+      var hit = !q || el.dataset.q.indexOf(q) >= 0 || (num.length > 2 && el.dataset.q.indexOf(num) >= 0);
+      el.style.display = hit ? '' : 'none'; if (hit) shown += 1;
+    });
+    root.querySelectorAll('.hist-group').forEach(function (g) {
+      g.style.display = [].some.call(g.querySelectorAll('[data-q]'), function (x) { return x.style.display !== 'none'; }) ? '' : 'none';
+    });
+    var none = root.querySelector('.hist-none'); if (none) none.style.display = shown ? 'none' : '';
+  }
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches || !e.target.matches('[data-search]')) return;
+    S.histQ = e.target.value; applySearch(e.target.closest('#drawer') || $('#main'));
+  });
   function renderHistory() {
     var sched = S.calls.filter(function (c) { return c.status === 'draft' && c.scheduled_for; });
     var rest = S.calls.filter(function (c) { return sched.indexOf(c) < 0; });
     var groups = [['Scheduled', sched], ['Today', rest.filter(function (c) { return isToday(c.created_at); })], ['Earlier', rest.filter(function (c) { return !isToday(c.created_at); })]];
     var body = groups.map(function (g) {
       if (!g[1].length) return '';
-      return '<div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
-        return '<a class="item" href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(callTitle(c)) + '</b>' +
+      return '<div class="hist-group"><div class="h3" style="margin:22px 0 10px 4px">' + g[0] + '</div><div class="list">' + g[1].map(function (c) {
+        return '<a class="item"' + searchKey(c) + ' href="#/call/' + esc(c.id) + '"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(callTitle(c)) + '</b>' +
           '<div class="small">' + esc(c.headline || c.goal || c.request_text || '') + '</div></div><span class="small">' + esc(c.scheduled_for && c.status === 'draft' ? schedText(c.scheduled_for) : whenText(c.created_at)) + '</span>' + pill(c) + '</a>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>';
     }).join('');
-    $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' +
+    $('#main').innerHTML = '<div class="page"><div class="h2">History</div>' + searchHtml(S.calls.length) + '<p class="sub center hist-none" style="margin-top:22px;display:none">No calls match.</p>' +
       (body || '<div class="card center" style="margin-top:22px;padding:36px"><p class="sub">No calls yet.</p><a class="btn primary" style="margin-top:14px" href="#/">Make your first call</a></div>') +
       '<p class="small center" style="margin-top:20px">' + ico('lock', 'sm') + ' Text only. Audio is never stored.</p></div>';
+    applySearch($('#main'));
   }
 
   // ---------------------------------------------------------------- balance and top-ups
@@ -1704,14 +1751,18 @@
   async function draftGroup(text, places, replaces) {
     showDrafting(text, places.length);
     var first;
-    try { first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang()); }
+    try { first = await Api.draft(text, places[0].to, places[0].business, replaces, lastCallLang(), { hold: true }); }
     catch (e) { if (S.route.name === 'home') { S.draftText = text; renderHome(); } throw e; }
     var cq = (first.call.agent_notes && first.call.agent_notes.clarify) || first.clarify || [];
     if (first.blocked) { S.extra[first.call.id] = { alternatives: first.alternatives || [] }; await refreshList(); return go('call/' + first.call.id); }
     if (cq.length) { S.pendingGroup = { firstId: first.call.id, places: places }; await refreshList(); return go('call/' + first.call.id); }
-    var ids = [first.call.id];
+    return finishGroup(first.call.id, text, places);
+  }
+  // The first card is ready: write the others and open them together.
+  async function finishGroup(firstId, text, places) {
+    var ids = [firstId];
     for (var i = 1; i < places.length; i++) {
-      var d = await Api.draft(text, places[i].to, places[i].business, undefined, lastCallLang());
+      var d = await Api.draft(text, places[i].to, places[i].business, undefined, lastCallLang(), { hold: true });
       if (!d.blocked) ids.push(d.call.id);
     }
     var g = { id: 'g' + Date.now().toString(36), ids: ids, text: text, created_at: new Date().toISOString(), picked: null, released: [] };
@@ -1758,7 +1809,7 @@
     if (G.mounted !== phase) {
       G.mounted = phase; G.qKey = null; G.resKey = null;
       $('#main').innerHTML = '<div class="page wide"><div class="pagehead"><a class="icon-btn" href="#/" title="Back">' + ico('back') + '</a><div class="grow"><div class="h2">' +
-        (phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places at once' : 'Pick the best one') + '</div><div class="small">' + esc(first.goal) + '</div></div>' +
+        (phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places at once' : isAsk(first) ? 'What they said' : 'Pick the best one') + '</div><div class="small">' + esc(first.goal) + '</div></div>' +
         (phase === 'live' ? '<button class="btn danger small" data-act="group-end">' + ico('phone-off', 'sm') + 'End all</button>' : '') + '</div>' +
         '<div id="gq"></div><div class="gpanels" id="gp"></div><div id="gres"></div></div>';
     }
@@ -1770,7 +1821,7 @@
         return '<div class="gpanel"><div class="row"><div class="avatar sm">' + esc(initials(c.business_name || c.to_e164)) + '</div><div class="grow"><b>' + esc(c.business_name || pretty(c.to_e164)) + '</b><div class="small">' + esc(pretty(c.to_e164)) + '</div></div><span class="pill info">Ready</span></div></div>';
       }).join('');
       $('#gres').innerHTML = '<div class="cols" style="margin-top:18px"><div><div class="h3" style="margin:4px 0 10px 4px">Same limits for every place</div><div class="card" style="padding:10px">' + limitsRows(first, false) + '</div></div>' +
-        '<div><div class="notice info">' + ico('shield') + '<div>Each AI says it\'s an AI and that the call is transcribed. They <b>ask to hold</b> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.</div></div>' +
+        '<div><div class="notice info">' + ico('shield') + '<div>Each AI says it\'s an AI and that the call is transcribed. ' + (isAsk(first) ? '<span>You get every answer side by side.</span>' : 'They <b>ask to hold</b> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.') + '</div></div>' +
         (canCall() ? '<button class="btn primary big block" style="margin-top:18px" data-act="group-confirm">' + ico('phone') + 'Confirm and call all ' + bs.length + '</button><p class="small center" style="margin-top:10px">Nothing is dialled until you confirm.</p>'
           : '<button class="btn primary big block" style="margin-top:18px" data-act="verify-first">' + ico('phone') + 'Verify your number to call</button>') + '</div></div>';
       return;
@@ -1829,16 +1880,24 @@
     $('#gres').innerHTML = (picked ? '<div class="h3" style="margin:22px 0 10px 4px">You picked ' + esc(picked.call.business_name) + '</div>' + followHtml : '') +
       '<div class="h3" style="margin:22px 0 10px 4px">' + (picked ? 'All answers' : 'What they offered') + '</div>' + opts.map(function (x) {
         var c = x.b.call, o = x.o, r = x.b.result;
-        var tag = !o ? '<span class="pill bad">' + esc((r && r.status_line) || 'No offer') + '</span>' : o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">Outside your limits</span>';
-        var sub = o ? esc(o.label || '') + (r && r.details && r.details.note ? ' · ' + esc(r.details.note) : '') : esc((r && (r.details && r.details.summary)) || '');
+        var tag = !o && r && r.outcome === 'done' ? '<span class="pill ok">' + esc(r.status_line || 'Done') + '</span>' : !o ? '<span class="pill bad">' + esc((r && r.status_line) || 'No offer') + '</span>' : o.within_limits ? '<span class="pill ok">Inside your limits</span>' : '<span class="pill warn">Outside your limits</span>';
+        var sub = o ? esc(o.label || '') + (r && r.details && r.details.note ? ' · ' + esc(r.details.note) : '') : esc((r && r.details && ((r.details.answers || []).map(function (a) { return a.question + ': ' + a.answer; }).join(' · ') || r.details.summary)) || '');
         return '<div class="option"><div class="avatar sm">' + esc(initials(c.business_name)) + '</div><div class="grow"><b>' + esc(c.business_name) + '</b><div class="small">' + sub + '</div></div>' + tag +
           (o && o.within_limits && !g.picked ? '<button class="btn primary small" data-act="group-pick" data-call="' + esc(c.id) + '" data-offer="' + esc(o.offer_id) + '">Book this</button>' : '') + '</div>';
       }).join('') +
-      (picked ? '' : '<p class="small center" style="margin-top:12px">Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</p>');
+      (picked || !opts.some(function (x) { return x.o && x.o.within_limits; }) ? '' : '<p class="small center" style="margin-top:12px">Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</p>');
   }
+  // Only questions to ask (prices, opening hours): there is nothing to hold or book.
+  function isAsk(c) { var k = c.agent_notes && c.agent_notes.kind; return k === 'info' || k === 'personal'; }
   async function groupConfirm() {
-    var g = G.group;
-    for (var i = 0; i < g.ids.length; i++) await Api.confirm(g.ids[i]);
+    var g = G.group, started = 0, problem = null;
+    for (var i = 0; i < g.ids.length; i++) {
+      var had = G.bundles[g.ids[i]];
+      if (had && had.call.status !== 'draft') continue; // already called
+      try { await Api.confirm(g.ids[i]); started += 1; } catch (e) { problem = e; }
+    }
+    if (problem && !started) throw problem;
+    if (problem) toast(problem.message);
     G.mounted = null;
     clearTimeout(timers.poll);
     await refreshGroup();
@@ -1860,7 +1919,7 @@
       var b = G.bundles[g.ids[i]];
       if (g.ids[i] === callId || !b || !b.result) continue;
       if ((b.result.offers || []).some(function (o) { return o.within_limits; })) {
-        var rel = await Api.callback(g.ids[i], { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.' }).catch(function () { return null; });
+        var rel = await Api.callback(g.ids[i], { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.', release: true }).catch(function () { return null; });
         if (rel) g.released.push(rel.id);
       }
     }
@@ -2121,7 +2180,11 @@
       el.classList.toggle('sel');
       var inp = $('input', box); if (inp && el.classList.contains('sel')) inp.value = '';
     },
-    'clarify-skip': function () { S.extra[S.view.id] = Object.assign({}, S.extra[S.view.id], { skipClarify: true }); remount(); },
+    'clarify-skip': async function (el) {
+      var pg = S.pendingGroup;
+      if (pg && pg.firstId === S.view.id) { S.pendingGroup = null; return busy(el, function () { return finishGroup(pg.firstId, cur().call.request_text, pg.places); }); }
+      S.extra[S.view.id] = Object.assign({}, S.extra[S.view.id], { skipClarify: true }); remount();
+    },
     'schedule-open': function () { S.edit = 'schedule'; remount(); },
     'schedule-at': function (el) { return doSchedule(el, el.dataset.at); },
     'unschedule': async function () { var c = await Api.unschedule(S.view.id); S.view.bundle.call = c; S.edit = null; remount(); refreshList(); toast('Schedule cancelled. It is a draft again.'); },
@@ -2196,13 +2259,35 @@
         await refreshList(); go('call/' + c.id);
       });
     },
-    retry: async function () { await Api.retry(S.view.id); refreshList(); await onRoute(); }, // same call, back to its card
+    // Same call, back to its card. With minutes it is planned: this tap is the confirmation.
+    retry: async function (el) {
+      var min = Number(el.dataset.min) || 0;
+      if (min) askNotifyPermission();
+      var c = await Api.retry(S.view.id, min || undefined);
+      if (min) toast('Scheduled. I\'ll call ' + (c.business_name || 'them') + ' ' + schedText(c.scheduled_for) + '.');
+      refreshList(); await onRoute();
+    },
+    // A new request with the same words, place and number. Nothing is dialled until the new card is confirmed.
+    'call-again': function (el) {
+      var c = el.dataset.id ? S.calls.filter(function (x) { return x.id === el.dataset.id; })[0] : cur().call;
+      if (!c) return;
+      closeModal(); closeDrawer();
+      S.multi = false; S.placeCount = 1; S.multiPrefill = null;
+      S.draftText = String(c.request_text || c.goal || '').replace(/\s*Answers:[\s\S]*$/, '');
+      S.firstNumber = pretty(c.to_e164); S.firstBusiness = c.business_name || '';
+      if (S.route.name === 'home') renderHome(); else go('');
+    },
+    'share-result': async function () {
+      var text = resultText(cur());
+      if (navigator.share) { try { await navigator.share({ text: text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      copyText(text, 'Copied. Paste it anywhere.');
+    },
     phrase: function () {
-      var c = cur().call;
+      var c = cur().call, ph = Lang.phrases(callLang(c)), en = Lang.phrases('en');
       modal('<div class="h2">What to say</div><p class="sub" style="margin:8px 0 16px">Call ' + esc(pretty(c.to_e164)) + ' and read this out.</p>' +
-        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:700;font-size:17px">Laba diena! ' + esc(c.goal_lt || '') + '</p><p class="small" style="margin-top:8px">Good afternoon! ' + esc(c.goal || '') + '</p></div>' +
-        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:600">Ar galite pakartoti lėčiau?</p><p class="small">Can you repeat that more slowly?</p>' +
-        '<p style="font-weight:600;margin-top:10px">Ačiū, viso gero!</p><p class="small">Thank you, goodbye!</p></div>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:700;font-size:17px">' + esc(ph[0] + ' ' + ((c.agent_notes && c.agent_notes.opening_lt) || c.goal_lt || c.goal || '')) + '</p><p class="small" style="margin-top:8px">' + esc(en[0] + ' ' + (c.goal || '')) + '</p></div>' +
+        '<div class="card" style="box-shadow:0 0 0 1px var(--line)"><p style="font-weight:600">' + esc(ph[1]) + '</p><p class="small">Can you repeat that more slowly?</p>' +
+        '<p style="font-weight:600;margin-top:10px">' + esc(ph[2]) + '</p><p class="small">Thank you, goodbye!</p></div>' +
         '<button class="btn primary block" style="margin-top:16px" data-close>Close</button>');
     },
     'copy-number': function () { copyText(cur().call.to_e164, 'Number copied'); },
@@ -2410,7 +2495,7 @@
         try {
           var st = await Api.checkVerify(v.id);
           if (st === 'verified') { S.callerId = await Api.getCallerId(); afterVerified(); }
-          else if (st === 'failed') { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); toast('Our phone provider couldn\'t call this number (calls to Lithuania are blocked on its side right now). Calls keep showing the Dialess number.'); }
+          else if (st === 'failed') { clearInterval(timers.verify); $('#verify').innerHTML = verifyForm(); toast('Our phone provider couldn\'t call this number. Check it and try again. Until then, calls keep showing the Dialess number.'); }
         } catch (e) { /* keep polling */ }
       }, 2000);
     },

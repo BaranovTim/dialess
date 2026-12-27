@@ -26,10 +26,11 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [renaming, setRenaming] = useState<Call | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (open) {
-      setVisible(true); setMetaState(allMeta()); refreshCalls();
+      setVisible(true); setMetaState(allMeta()); setQuery(''); refreshCalls();
       Animated.timing(x, { toValue: 0, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     } else if (visible) {
       Animated.timing(x, { toValue: -width, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => setVisible(false));
@@ -43,7 +44,9 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const scheduled = calls.filter((c) => c.status === 'draft' && c.scheduled_for);
   const rest = calls.filter((c) => !(c.status === 'draft' && c.scheduled_for));
   const titleOf = (c: Call) => meta[c.id]?.title || (c.agent_notes as any)?.title || c.business_name || pretty(c.to_e164) || 'New call';
-  const visibleCalls = rest.filter((c) => !!meta[c.id]?.archived === showArchived)
+  const listed = rest.filter((c) => !!meta[c.id]?.archived === showArchived);
+  const q = query.trim().toLowerCase(), num = /^[+\d\s()-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+  const visibleCalls = listed.filter((c) => !q || (num.length > 2 && c.to_e164.includes(num)) || [titleOf(c), c.business_name, c.headline, c.goal, c.request_text].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (meta[b.id]?.pinned ? 1 : 0) - (meta[a.id]?.pinned ? 1 : 0));
   const archivedCount = rest.filter((c) => meta[c.id]?.archived).length;
 
@@ -76,7 +79,7 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
         <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
           <Pressable onPress={() => { onClose(); router.dismissTo('/'); }}><Wordmark /></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 20 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 20 }}>
           <Pressable onPress={() => go('/scheduled')} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: pressed ? t.surface2 : t.surface, borderWidth: 1, borderColor: t.dark ? t.line : t.rim })}>
             <Icon name="clock" color={t.text} />
             <View style={{ flex: 1 }}>
@@ -95,7 +98,11 @@ export function HistoryDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </Pressable>
 
           <H3 style={{ marginTop: 22, marginBottom: 6, marginLeft: 10 }}>{showArchived ? 'Archived' : 'History'}</H3>
-          {visibleCalls.length ? visibleCalls.map(row) : <Small style={{ marginLeft: 10, marginTop: 6 }}>{showArchived ? 'Nothing archived.' : 'Your calls will show up here.'}</Small>}
+          {listed.length > 5 ? (
+            <TextInput value={query} onChangeText={setQuery} placeholder="Search your calls" placeholderTextColor={t.muted} accessibilityLabel="Search your calls" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search"
+              style={{ fontFamily: font[500], fontSize: 15, color: t.text, backgroundColor: t.field, borderWidth: 1, borderColor: t.dark ? t.line : t.rim, borderRadius: 999, paddingHorizontal: 16, height: 42, marginBottom: 6 }} />
+          ) : null}
+          {visibleCalls.length ? visibleCalls.map(row) : <Small style={{ marginLeft: 10, marginTop: 6 }}>{q ? 'No calls match.' : showArchived ? 'Nothing archived.' : 'Your calls will show up here.'}</Small>}
           {archivedCount || showArchived ? (
             <Pressable onPress={() => setShowArchived(!showArchived)} style={{ marginTop: 14, marginLeft: 10 }}>
               <Small style={{ fontFamily: font[700] }} color={t.text2}>{showArchived ? '← Back to history' : 'Archived (' + archivedCount + ')'}</Small>

@@ -164,7 +164,7 @@ export interface Api {
   getCallerId(): Promise<CallerId | null>;
   startVerify(phone: string): Promise<{ id: string; code: string; verified: boolean }>;
   checkVerify(id: string): Promise<string>;
-  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string): Promise<DraftResponse>;
+  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string, opts?: { hold?: boolean }): Promise<DraftResponse>;
   schedule(id: string, at: string): Promise<Call>;
   unschedule(id: string): Promise<Call>;
   patchCall(id: string, patch: Json): Promise<Call>;
@@ -175,8 +175,8 @@ export interface Api {
   handback(id: string): Promise<Json>;
   end(id: string): Promise<Json>;
   markDone(id: string): Promise<Call>;
-  retry(id: string): Promise<Call>;
-  callback(id: string, body: { offer_id?: string; choice?: string; answer?: string }): Promise<Call>;
+  retry(id: string, inMinutes?: number): Promise<Call>;
+  callback(id: string, body: { offer_id?: string; choice?: string; answer?: string; release?: boolean }): Promise<Call>;
   deleteHistory(): Promise<{ deleted: number }>;
   deleteAccount(): Promise<void>;
   deleteCall(id: string): Promise<{ deleted: number }>;
@@ -210,6 +210,8 @@ export const Lang: {
   CALL_LANGS: string[];
   forNumber(e164: string): string | null;
   pick(choice: string | undefined, e164: string): string;
+  /** Greeting, "Can you repeat that more slowly?" and goodbye, in the call language. */
+  phrases(lang: string): string[];
   disclosure(lang: string, name: string): string;
 };
 export function ApiError(message: string, code?: string, status?: number): ApiErrorT;

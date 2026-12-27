@@ -45,7 +45,7 @@ export default function CallerIdScreen() {
             <Row gap={8}>{code.split('').map((d, i) => (
               <View key={i} style={{ width: 40, height: 52, borderRadius: 12, backgroundColor: t.surface2, alignItems: 'center', justifyContent: 'center' }}><T w={800} size={24}>{d}</T></View>
             ))}</Row>
-            {noCall ? <Notice tone="warn" icon="alert" style={{ marginTop: 16 }}>Our phone provider couldn't call this number. Calls to Lithuanian numbers are blocked on its side right now, and we're getting that fixed. Until then, your calls simply show the Dialess number. Nothing else changes.</Notice> : null}
+            {noCall ? <Notice tone="warn" icon="alert" style={{ marginTop: 16 }}>Our phone provider couldn't call this number. Check it and try again. Until then, your calls simply show the Dialess number. Nothing else changes.</Notice> : null}
             <Pressable onPress={() => { clearInterval(poll.current); setCode(null); setNoCall(false); }} style={{ marginTop: 14 }}><Small>Try again</Small></Pressable>
           </Card>
         ) : (

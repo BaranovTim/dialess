@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Linking, Modal, Platform, Pressable, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, Share, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useApp, useCallerInfo } from '../../lib/state';
-import { durText, pendingQuestion, pretty, whenText } from '../../lib/format';
+import { Lang } from '../../lib/api';
+import { callLang, durText, pendingQuestion, pretty, schedText, whenText } from '../../lib/format';
 import { Bold, Btn, Card, Chip, H2, H3, IconBtn, InputBar, Notice, Pill, Row, Screen, Small, Sub, T, TopBar, toneColors } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
 import { EventRow } from './Transcript';
@@ -35,6 +36,23 @@ function Checks({ list }: { list: { label: string; ok: boolean }[] }) {
   ))}</>;
 }
 
+// What they answered, question by question (calls that ask for prices, opening hours, …).
+function Answers({ list }: { list?: { question: string; answer: string }[] }) {
+  const { t } = useApp();
+  const rows = (list || []).filter((a) => a && a.answer);
+  if (!rows.length) return null;
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <H3 style={{ marginBottom: 4 }}>What they said</H3>
+      {rows.map((a, i) => (
+        <Row key={i} gap={16} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
+          <Small style={{ flex: 1 }}>{a.question}</Small><T w={700} style={{ flexShrink: 1, textAlign: 'right' }}>{a.answer}</T>
+        </Row>
+      ))}
+    </Card>
+  );
+}
+
 export function ResultView({ b, reload }: ViewProps) {
   const { api, refreshCalls, toast, t } = useApp();
   const { showOriginal } = useCallerInfo();
@@ -59,6 +77,15 @@ export function ResultView({ b, reload }: ViewProps) {
 
   if (!r) return <Screen header={header}><Hero tone="warn" icon="help" pill="No result" title="No result was saved for this call" />{transcript}</Screen>;
   const d = r.details || {};
+  // The result as plain text, to send to someone.
+  const share = () => Share.share({
+    message: [d.business || c.business_name, r.headline, [d.provider, d.note, d.address].filter(Boolean).join(' · '),
+      ...(d.answers || []).map((a: any) => a.question + ': ' + a.answer), d.summary, pretty(c.to_e164)].filter(Boolean).join('\n'),
+  }).catch(() => {});
+  // A new request with the same words, place and number. Nothing is dialled until the new card is confirmed.
+  const callAgain = () => router.dismissTo({ pathname: '/', params: {
+    text: String(c.request_text || c.goal || '').replace(/\s*Answers:[\s\S]*$/, ''), to: pretty(c.to_e164), biz: c.business_name || '', again: String(Date.now()),
+  } });
 
   if (r.outcome === 'done') {
     const sub = [[d.provider, d.business || c.business_name].filter(Boolean).join(' · '), d.note].filter(Boolean).join('\n');
@@ -71,6 +98,11 @@ export function ResultView({ b, reload }: ViewProps) {
           }} /> : null}
           <AddContactBtn name={d.business || c.business_name || ''} number={c.to_e164} />
         </Row>
+        <Row gap={10} style={{ marginTop: 10 }}>
+          <Btn small kind="secondary" icon="send" title="Share" style={{ flex: 1, alignSelf: 'auto' }} onPress={share} />
+          <Btn small kind="secondary" icon="refresh" title="Call again" style={{ flex: 1, alignSelf: 'auto' }} onPress={callAgain} />
+        </Row>
+        <Answers list={d.answers} />
         {d.summary ? <Sub style={{ textAlign: 'center', marginTop: 18 }}>{d.summary}</Sub> : null}
         {r.limit_checks?.length ? <Card style={{ marginTop: 18 }}><H3 style={{ marginBottom: 12 }}>Checked against your limits</H3><Checks list={r.limit_checks} /></Card> : null}
         {transcript}
@@ -162,6 +194,7 @@ export function ResultView({ b, reload }: ViewProps) {
         </>
       }>
         <Hero tone="warn" icon="help" pill={r.status_line || 'Unsure · please check'} title={r.headline} sub={d.summary || 'I could not confirm everything. I won\'t guess.'} big />
+        {d.answers?.length ? <View style={{ marginBottom: 12, marginTop: -18 }}><Answers list={d.answers} /></View> : null}
         {uf.some((f) => f.evidence_original || f.evidence_user_lang) ? (
           <Card style={{ marginBottom: 12 }}>
             <H3 style={{ marginBottom: 10 }}>Where it was unclear</H3>
@@ -181,6 +214,7 @@ export function ResultView({ b, reload }: ViewProps) {
     );
   }
 
+  const phrases = Lang.phrases(callLang(c));
   const f = r.failure || ({} as any);
   const opt = (icon: string, title: string, sub: string, onPress: () => any) => (
     <Pressable onPress={onPress}>
@@ -192,7 +226,14 @@ export function ResultView({ b, reload }: ViewProps) {
       <Hero tone="bad" icon="phone-off" pill={r.status_line || 'Not done · nothing changed'} title={r.headline || 'The call didn\'t work'} sub={f.detail || d.summary || 'Nothing changed.'} />
       <H3 style={{ marginBottom: 10, marginLeft: 4 }}>What now?</H3>
       {opt('refresh', 'Try again', 'Another person may answer', async () => { await api!.retry(c.id); refreshCalls(); await reload(); })}
-      {opt('msg', 'Get a phrase card to call yourself', 'What to say in Lithuanian', () => setPhrase(true))}
+      {opt('clock', 'Try again in 15 minutes', 'I call by myself then, with the same limits', async () => {
+        try {
+          const nc = await api!.retry(c.id, 15);
+          toast('Scheduled. I\'ll call ' + (nc.business_name || 'them') + ' ' + schedText(nc.scheduled_for!) + '.');
+          refreshCalls(); await reload();
+        } catch (e: any) { toast(e?.message || 'Could not plan the call.'); }
+      })}
+      {opt('msg', 'Get a phrase card to call yourself', 'What to say in ' + (callLang(c) === 'lt' ? 'Lithuanian' : 'their language'), () => setPhrase(true))}
       {opt('copy', 'Copy their number', pretty(c.to_e164), async () => { await Clipboard.setStringAsync(c.to_e164); toast('Number copied'); })}
       {opt('phone', 'Call them yourself', pretty(c.to_e164), () => Linking.openURL('tel:' + c.to_e164))}
       {transcript}
@@ -201,11 +242,11 @@ export function ResultView({ b, reload }: ViewProps) {
           <Card pad={20} kind="thick">
             <H2>What to say</H2>
             <Sub style={{ marginTop: 6, marginBottom: 14 }}>Call {pretty(c.to_e164)} and read this out.</Sub>
-            <T w={700} size={18}>Laba diena! {c.goal_lt || ''}</T>
-            <Small style={{ marginTop: 6 }}>Good afternoon! {c.goal}</Small>
+            <T w={700} size={18}>{phrases[0]} {(c.agent_notes as any)?.opening_lt || c.goal_lt || c.goal}</T>
+            <Small style={{ marginTop: 6 }}>Hello! {c.goal}</Small>
             <View style={{ height: 1, backgroundColor: t.line, marginVertical: 12 }} />
-            <T w={600}>Ar galite pakartoti lėčiau?</T><Small>Can you repeat that more slowly?</Small>
-            <T w={600} style={{ marginTop: 10 }}>Ačiū, viso gero!</T><Small>Thank you, goodbye!</Small>
+            <T w={600}>{phrases[1]}</T><Small>Can you repeat that more slowly?</Small>
+            <T w={600} style={{ marginTop: 10 }}>{phrases[2]}</T><Small>Thank you, goodbye!</Small>
             <Btn title="Close" style={{ marginTop: 16 }} onPress={() => setPhrase(false)} />
           </Card>
         </Pressable>

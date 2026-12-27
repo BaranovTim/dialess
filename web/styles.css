@@ -612,3 +612,9 @@ label.item { cursor: pointer; position: relative; }
   .hours .inp { width: 84px; }
   .biz-tabs button { padding: 0 8px; font-size: 13px; }
 }
+
+/* What they answered, question by question; and the search in the history */
+.answer { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; padding: 10px 0; border-top: 1px solid var(--line); }
+.h3 + .answer { border-top: 0; }
+.answer b { text-align: right; }
+.hist-search { margin: 12px 0 8px; padding: 9px 18px; box-shadow: none; background: var(--surface-2); }

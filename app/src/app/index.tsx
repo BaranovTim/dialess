@@ -23,7 +23,7 @@ export default function Home() {
   const s = useSession();
   const { api, calls, refreshCalls, profile, identity, toast, extra, t } = useApp();
   const ins = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ schedule?: string; fresh?: string }>();
+  const params = useLocalSearchParams<{ schedule?: string; fresh?: string; again?: string; text?: string; to?: string; biz?: string }>();
   const scheduleMode = params.schedule === '1';
   const [menu, setMenu] = useState(false);
   const demo = api?.mode === 'demo';
@@ -46,6 +46,12 @@ export default function Home() {
     setText(''); setMore([]); setPending('');
     setTo(demo ? '+370 5 212 3456' : ''); setBiz(demo ? 'Baltic Smile Dental' : '');
   }, [params.fresh]);
+
+  // "Call again" on a result: the same words, place and number, ready to edit.
+  useEffect(() => {
+    if (!params.again) return;
+    setMore([]); setPending(''); setText(params.text || ''); setTo(params.to || ''); setBiz(params.biz || '');
+  }, [params.again]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (s === 'welcome') return <Redirect href="/welcome" />;
   if (s === 'loading') return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;

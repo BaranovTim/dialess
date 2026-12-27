@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { useApp } from '../../lib/state';
 import type { Bundle } from '../../lib/api';
 import { phaseOf, pretty, STATUS, statusKey } from '../../lib/format';
-import { groups, saveGroup, type Group } from '../../lib/groups';
+import { groups, isAsk, saveGroup, type Group } from '../../lib/groups';
 import { Avatar, Btn, Card, Chip, H3, InputBar, Notice, Pill, Row, Screen, Small, Spinner, StatusPill, T, TopBar, Bold } from '../../ui/kit';
 import { LimitRows } from '../../screens/call/Draft';
 
@@ -43,12 +43,17 @@ export default function GroupScreen() {
   if (!first) return <Screen><View style={{ marginTop: 160, alignItems: 'center' }}><Spinner /></View></Screen>;
   const phase = bs.every((b) => b.call.status === 'draft') ? 'draft' : bs.every((b) => ['result', 'blocked'].includes(phaseOf(b.call))) ? 'result' : 'live';
 
-  const title = phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places' : 'Pick the best one';
+  const title = phase === 'draft' ? 'Check before I call ' + bs.length + ' places' : phase === 'live' ? 'Calling ' + bs.length + ' places' : isAsk(first) ? 'What they said' : 'Pick the best one';
   const header = <TopBar title={title} right={phase === 'live' ? <Chip label="End all" icon="phone-off" onPress={async () => { for (const x of g.ids) await api!.end(x).catch(() => {}); }} /> : undefined} />;
 
   if (phase === 'draft') {
     return (
-      <Screen header={header} footer={<><Btn title={'Confirm and call all ' + bs.length} icon="phone" onPress={async () => { for (const x of g.ids) await api!.confirm(x); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); load(); refreshCalls(); }} />
+      <Screen header={header} footer={<><Btn title={'Confirm and call all ' + bs.length} icon="phone" onPress={async () => {
+        let started = 0, problem: any = null;
+        for (const b of bs) { if (b.call.status !== 'draft') continue; try { await api!.confirm(b.call.id); started += 1; } catch (e) { problem = e; } }
+        if (problem) toast(problem.message || 'The call could not be started.');
+        if (!started) return;
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); load(); refreshCalls(); }} />
             <Small style={{ textAlign: 'center', marginTop: 8 }}>Nothing is dialled until you confirm.</Small></>}>
         <Small style={{ marginBottom: 12 }}>{first.goal}</Small>
         {bs.map((b) => (
@@ -58,7 +63,7 @@ export default function GroupScreen() {
         ))}
         <H3 style={{ marginTop: 14, marginBottom: 10, marginLeft: 4 }}>Same limits for every place</H3>
         <Card pad={10}><LimitRows c={first} /></Card>
-        <Notice icon="shield" style={{ marginTop: 14 }}><T size={13.5}>Each AI says it's an AI and that the call is transcribed. They <Bold>ask to hold</Bold> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.</T></Notice>
+        <Notice icon="shield" style={{ marginTop: 14 }}><T size={13.5}>Each AI says it's an AI and that the call is transcribed. {isAsk(first) ? 'You get every answer side by side.' : <>They <Bold>ask to hold</Bold> a table instead of booking, and you pick the best one. I then book it and tell the others they can release theirs.</>}</T></Notice>
       </Screen>
     );
   }
@@ -80,7 +85,7 @@ export default function GroupScreen() {
       const b = bundles[x];
       if (x === callId || !b || !b.result) continue;
       if ((b.result.offers || []).some((o) => o.within_limits)) {
-        const rel = await api!.callback(x, { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.' }).catch(() => null);
+        const rel = await api!.callback(x, { choice: 'Release the hold politely: we booked a table elsewhere. Thank them.', release: true }).catch(() => null);
         if (rel) ng.released.push(rel.id);
       }
     }
@@ -125,14 +130,14 @@ export default function GroupScreen() {
                 <Avatar name={b.call.business_name} size={34} />
                 <View style={{ flex: 1 }}>
                   <T w={700}>{b.call.business_name}</T>
-                  <Small>{o ? (o.label || '') + (b.result?.details?.note ? ' · ' + b.result.details.note : '') : b.result?.details?.summary || ''}</Small>
+                  <Small>{o ? (o.label || '') + (b.result?.details?.note ? ' · ' + b.result.details.note : '') : (b.result?.details?.answers || []).map((a: any) => a.question + ': ' + a.answer).join(' · ') || b.result?.details?.summary || ''}</Small>
                 </View>
-                {!o ? <Pill tone="bad" label={b.result?.status_line || 'No offer'} /> : o.within_limits ? <Pill tone="ok" label="Inside limits" /> : <Pill tone="warn" label="Outside limits" />}
+                {!o ? <Pill tone={b.result?.outcome === 'done' ? 'ok' : 'bad'} label={b.result?.status_line || 'No offer'} /> : o.within_limits ? <Pill tone="ok" label="Inside limits" /> : <Pill tone="warn" label="Outside limits" />}
               </Row>
               {o && o.within_limits && !g.picked ? <Btn small title="Book this" icon="check" style={{ marginTop: 12, alignSelf: 'stretch' }} onPress={() => pickOne(b.call.id, o.offer_id)} /> : null}
             </Card>
           ))}
-          {!g.picked ? <Small style={{ textAlign: 'center', marginTop: 6 }}>Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</Small> : null}
+          {!g.picked && opts.some((x) => x.o?.within_limits) ? <Small style={{ textAlign: 'center', marginTop: 6 }}>Tables are held for 30 minutes. When you pick one, I book it and politely release the others.</Small> : null}
         </>
       ) : null}
 

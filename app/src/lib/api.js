@@ -26,6 +26,28 @@ import { store } from './store';
     pt: 'Bom dia! Sou um assistente de inteligência artificial e ligo em nome de {name}. A chamada é transcrita em texto; o áudio não é gravado.',
     tr: 'İyi günler! Ben bir yapay zekâ asistanıyım ve {name} adına arıyorum. Görüşme metne dökülüyor, ses kaydedilmiyor.'
   };
+  // The phrase card ("call yourself"): a greeting, "Can you repeat that more slowly?" and a goodbye in each call language.
+  var PHRASES = {
+    lt: ['Laba diena!', 'Ar galite pakartoti lėčiau?', 'Ačiū, viso gero!'],
+    en: ['Hello!', 'Can you repeat that more slowly?', 'Thank you, goodbye!'],
+    lv: ['Labdien!', 'Vai varat atkārtot lēnāk?', 'Paldies, uz redzēšanos!'],
+    et: ['Tere!', 'Kas saaksite aeglasemalt korrata?', 'Aitäh, head aega!'],
+    pl: ['Dzień dobry!', 'Czy może Pan/Pani powtórzyć wolniej?', 'Dziękuję, do widzenia!'],
+    uk: ['Добрий день!', 'Чи можете повторити повільніше?', 'Дякую, до побачення!'],
+    ru: ['Здравствуйте!', 'Можете повторить медленнее?', 'Спасибо, до свидания!'],
+    de: ['Guten Tag!', 'Können Sie das bitte langsamer wiederholen?', 'Danke, auf Wiederhören!'],
+    fr: ['Bonjour !', 'Pouvez-vous répéter plus lentement ?', 'Merci, au revoir !'],
+    es: ['¡Buenos días!', '¿Puede repetirlo más despacio?', '¡Gracias, adiós!'],
+    it: ['Buongiorno!', 'Può ripetere più lentamente?', 'Grazie, arrivederci!'],
+    pt: ['Bom dia!', 'Pode repetir mais devagar?', 'Obrigado, adeus!'],
+    tr: ['İyi günler!', 'Daha yavaş tekrar edebilir misiniz?', 'Teşekkürler, hoşça kalın!'],
+    ar: ['مرحبًا!', 'هل يمكنك أن تعيد ذلك ببطء؟', 'شكرًا، مع السلامة!'],
+    hi: ['नमस्ते!', 'क्या आप इसे धीरे-धीरे दोहरा सकते हैं?', 'धन्यवाद, नमस्ते!'],
+    zh: ['您好！', '您能慢一点再说一遍吗？', '谢谢，再见！'],
+    ja: ['こんにちは。', 'もう少しゆっくり言っていただけますか？', 'ありがとうございます。失礼します。'],
+    ko: ['안녕하세요!', '조금 천천히 다시 말씀해 주시겠어요?', '감사합니다, 안녕히 계세요!'],
+    vi: ['Xin chào!', 'Bạn có thể nhắc lại chậm hơn không?', 'Cảm ơn, tạm biệt!']
+  };
   var Lang = {
     CALL_LANGS: CALL_LANGS,
     forNumber: function (e164) {
@@ -38,8 +60,12 @@ import { store } from './store';
       var n = Lang.forNumber(e164);
       return n && CALL_LANGS.indexOf(n) >= 0 ? n : 'lt';
     },
+    phrases: function (lang) { return PHRASES[lang] || PHRASES.en; },
     disclosure: function (lang, name) { return (DISCLOSURE[lang] || DISCLOSURE.en).replace('{name}', name); }
   };
+
+  // The time zone of this device, so a planned call starts at the time the user sees here.
+  function myZone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } }
 
   function ApiError(message, code, status) {
     var e = new Error(message);
@@ -206,8 +232,9 @@ import { store } from './store';
         return rows[0] || null;
       },
       getCallerId: async function () {
-        var rows = await rest('caller_ids?user_id=eq.' + uid() + '&status=eq.verified&order=verified_at.desc&limit=1&select=id,phone_e164,status,twilio_caller_id_sid');
-        return rows[0] || null;
+        var rows = await rest('caller_ids?user_id=eq.' + uid() + '&status=eq.verified&order=verified_at.desc&limit=10&select=id,phone_e164,status,twilio_caller_id_sid');
+        // The Dialess number has a row here too: the user's own number comes first.
+        return rows.filter(function (r) { return r.twilio_caller_id_sid !== 'dialess'; })[0] || rows[0] || null;
       },
       startVerify: async function (phone) {
         var j = await srv('POST', '/caller-ids', { phone: phone });
@@ -217,10 +244,11 @@ import { store } from './store';
         var j = await srv('GET', '/caller-ids/' + id);
         return j.caller_id.status;
       },
-      draft: function (text, to, business, replaces, callLanguage) {
-        return srv('POST', '/calls/draft', { request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
+      // opts.hold: one of several places called at once, so the AI asks to hold instead of booking.
+      draft: function (text, to, business, replaces, callLanguage, opts) {
+        return srv('POST', '/calls/draft', { hold_only: opts && opts.hold ? true : undefined, request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
       },
-      schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at })).call; },
+      schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at, tz: myZone() })).call; },
       unschedule: async function (id) { return (await srv('DELETE', '/calls/' + id + '/schedule')).call; },
       patchCall: async function (id, patch) { return (await srv('PATCH', '/calls/' + id, patch)).call; },
       confirm: function (id) { return srv('POST', '/calls/' + id + '/confirm'); },
@@ -230,7 +258,7 @@ import { store } from './store';
       takeover: function (id) { return srv('POST', '/calls/' + id + '/takeover', { mode: 'phone' }); },
       handback: function (id) { return srv('POST', '/calls/' + id + '/handback'); },
       end: function (id) { return srv('POST', '/calls/' + id + '/end'); },
-      retry: async function (id) { return (await srv('POST', '/calls/' + id + '/retry')).call; },
+      retry: async function (id, inMinutes) { return (await srv('POST', '/calls/' + id + '/retry', inMinutes ? { in_minutes: inMinutes } : undefined)).call; },
       markDone: async function (id) { return (await srv('POST', '/calls/' + id + '/mark-done')).call; },
       callback: async function (id, body) { return (await srv('POST', '/calls/' + id + '/callback', body)).call; },
       deleteHistory: function () { return srv('DELETE', '/history'); },
@@ -275,8 +303,8 @@ import { store } from './store';
       },
       listCalls: async function () {
         var got = await Promise.all([
-          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at,agent_notes&order=created_at.desc&limit=60'),
-          rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&limit=200')
+          rest('calls?user_id=eq.' + uid() + '&select=id,business_name,to_e164,goal,request_text,status,outcome,scheduled_for,call_language,created_at,agent_notes&order=created_at.desc&limit=200'),
+          rest('results?user_id=eq.' + uid() + '&select=call_id,headline,status_line&order=created_at.desc&limit=200')
         ]);
         var byId = {};
         got[1].forEach(function (r) { byId[r.call_id] = r; });
@@ -698,7 +726,8 @@ import { store } from './store';
       var sat = day(((6 - new Date().getDay() + 7) % 7) || 7), sun = day((((6 - new Date().getDay() + 7) % 7) || 7) + 1), fri = nextFriday();
       mk({ business_name: 'Bike shop Ratas', to_e164: '+37052345678', request_text: 'Ask the bike shop if they are open on Saturday and how much a brake repair costs.', goal: 'Ask Saturday opening hours and the price of a brake repair', goal_lt: 'Paklausti šeštadienio darbo laiko ir stabdžių remonto kainos' },
         { outcome: 'done', status_line: 'Answered · confirmed by the shop', headline: 'Open Sat 10–16, repair €25',
-          details: { business: 'Bike shop Ratas', note: 'No booking needed, just come in', summary: 'The shop is open on Saturday from 10:00 to 16:00. A brake repair costs €25.' },
+          details: { business: 'Bike shop Ratas', note: 'No booking needed, just come in', summary: 'The shop is open on Saturday from 10:00 to 16:00. A brake repair costs €25.',
+            answers: [{ question: 'Open on Saturday', answer: '10:00–16:00' }, { question: 'Price of a brake repair', answer: '€25' }] },
           limit_checks: [{ label: 'I read it back and the shop said "Taip" (Yes)', ok: true }], readback: { done: true, quote_original: 'Taip', quote_user_lang: 'Yes' } },
         [['sys', 'Call started · audio is not recorded'], ['ai', 'Laba diena! Aš esu dirbtinio intelekto asistentas, skambinu Amaros Okafor vardu. Ar dirbate šeštadienį?', 'Good afternoon! I’m an AI assistant calling on behalf of Amara Okafor. Are you open on Saturday?'],
           ['business', 'Taip, nuo 10 iki 16. Stabdžių remontas kainuoja 25 eurus.', 'Yes, from 10 to 16. A brake repair costs 25 euros.'], ['ai', 'Ačiū! Tai šeštadienį 10–16, remontas 25 eurai. Teisingai?', 'Thank you! So Saturday 10–16, repair 25 euros. Correct?'], ['business', 'Taip.', 'Yes.']], null, 60 * 50);
@@ -783,6 +812,12 @@ import { store } from './store';
       return local;
     }
     function localNow() { var d = new Date(); return day(0) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    // Dials a draft by itself at that time (the demo has no server, so this page has to stay open).
+    function planCall(api, cid, when) {
+      set(cid, { scheduled_for: when.toISOString() });
+      var wait = when - Date.now();
+      if (wait < 2147483647) setTimeout(function () { if (calls[cid] && calls[cid].status === 'draft' && calls[cid].scheduled_for === when.toISOString()) { set(cid, { scheduled_for: null }); api.confirm(cid).catch(function () {}); } }, wait);
+    }
     function maskCards(s) {
       return s.replace(/\b(?:\d[ -]?){12,18}\d\b/g, function (m) { var d = m.replace(/\D/g, ''); return d.slice(0, 4) + ' •••• •••• ' + d.slice(-4); });
     }
@@ -854,11 +889,8 @@ import { store } from './store';
         if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at || '')) return Promise.reject(ApiError('Pick a date and a time.', 'bad_time', 400));
         if (at <= localNow()) return Promise.reject(ApiError('Pick a time in the future.', 'in_past', 400));
         var m = at.split(/[-T:]/), when = new Date(+m[0], +m[1] - 1, +m[2], +m[3], +m[4]);
-        set(cid, { scheduled_for: when.toISOString() });
         ev(cid, { kind: 'system', text_user_lang: 'Scheduled for ' + fmt(at), meta: { type: 'scheduled', at: at } });
-        var api = this;
-        var wait = when - Date.now();
-        if (wait < 2147483647) setTimeout(function () { if (calls[cid] && calls[cid].status === 'draft' && calls[cid].scheduled_for === when.toISOString()) { set(cid, { scheduled_for: null }); api.confirm(cid).catch(function () {}); } }, wait);
+        planCall(this, cid, when);
         return later(clone(c));
       },
       unschedule: function (cid) {
@@ -909,7 +941,7 @@ import { store } from './store';
         var c = calls[cid];
         if (!c || ['in_call', 'waiting_for_user'].indexOf(c.status) < 0) return Promise.reject(ApiError('You can take over once the call is connected.', 'call_not_connected', 409));
         set(cid, { speaking: 'user' });
-        ev(cid, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak Lithuanian directly', meta: { direction: 'takeover' } });
+        ev(cid, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak to them directly', meta: { direction: 'takeover' } });
         return later({ simulated: true, token: null });
       },
       handback: function (cid) {
@@ -917,11 +949,12 @@ import { store } from './store';
         ev(cid, { kind: 'takeover', speaker: 'ai', text_user_lang: 'The AI is back on the call', meta: { direction: 'handback' } });
         return later({ ok: true });
       },
-      retry: function (cid) {
+      retry: function (cid, inMinutes) {
         var c = calls[cid];
         if (!c || c.status !== 'finished' || c.outcome !== 'failed') return Promise.reject(ApiError('Only a call that failed can be tried again.', 'not_failed', 409));
         Object.assign(c, { status: 'draft', outcome: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null, scheduled_for: null });
         delete results[cid]; events[cid] = []; offers[cid] = [];
+        if (inMinutes) planCall(this, cid, new Date(Date.now() + inMinutes * 60000));
         return later(clone(c));
       },
       markDone: function (cid) {

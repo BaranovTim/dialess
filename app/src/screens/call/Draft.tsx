@@ -4,7 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useApp, useCallerInfo } from '../../lib/state';
 import { Lang } from '../../lib/api';
 import { callLang, fmtLocal, fmtWindow, langName, localInput, nativeName, pretty, schedText } from '../../lib/format';
-import { draftGroup } from '../../lib/groups';
+import { draftGroup, finishGroup } from '../../lib/groups';
 import { Avatar, Bold, Btn, Bubble, Card, Chip, H3, InputBar, ListGroup, ListItem, MicBtn, Notice, Pill, Row, Screen, Sheet, Small, T, TopBar, AiAvatar } from '../../ui/kit';
 import { Icon } from '../../ui/icons';
 import { font } from '../../ui/theme';
@@ -47,7 +47,14 @@ function Clarify({ b, setB }: ViewProps) {
       <Screen header={<TopBar title="A few quick questions" />} footer={
         <>
           <Btn title="Update the call card" icon="spark" onPress={submit} />
-          <Pressable onPress={() => { extra[c.id] = { ...(extra[c.id] || {}), skipClarify: true }; setB({ ...b }); }} style={{ alignItems: 'center', marginTop: 10 }}>
+          <Pressable onPress={async () => {
+            if (pg) {
+              extra.pendingGroup = null;
+              try { const href = await finishGroup(api!, c.id, c.request_text, pg.places); await refreshCalls(); router.replace(href as any); } catch (e: any) { toast(e?.message || 'Something went wrong.'); }
+              return;
+            }
+            extra[c.id] = { ...(extra[c.id] || {}), skipClarify: true }; setB({ ...b });
+          }} style={{ alignItems: 'center', marginTop: 10 }}>
             <Small>Skip, show me the card · you can edit everything on it</Small>
           </Pressable>
         </>
@@ -254,6 +261,7 @@ export function DraftView(props: ViewProps) {
           </View>
         ))}
       </Card>
+      {c.agent_notes?.schedule_problem ? <Notice tone="warn" icon="clock" style={{ marginTop: 12 }}><T size={13.5}><Bold>The scheduled call did not start.</Bold> {c.agent_notes.schedule_problem}</T></Notice> : null}
       {missing.length ? <Notice tone="warn" icon="help" style={{ marginTop: 12 }}><T size={13.5}><Bold>Before I call:</Bold> {missing.join(' ')} Edit the goal to add it.</T></Notice> : null}
 
       <H3 style={{ marginTop: 22, marginBottom: 10, marginLeft: 4 }}>Your limits · I only agree inside these</H3>
