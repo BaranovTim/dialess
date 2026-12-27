@@ -248,6 +248,8 @@
           '</div></div>' +
         '</div>' +
 
+        twilioCard(d.twilio) +
+
         '<div class="grid four">' +
           listCard('Countries called', d.breakdown.countries_called) +
           listCard('Call languages', d.breakdown.call_languages, function (k) { return LANG[k] || k; }) +
@@ -282,6 +284,21 @@
       drawCharts();
     }
 
+    function usd(v) { return v == null ? '–' : (v < 0 ? '−$' : '$') + Math.abs(v).toFixed(2); }
+    function twilioCard(t) {
+      if (!t) return '';
+      var b = t.balance;
+      var low = b && (t.days_left != null ? t.days_left < 7 : b.amount < 5);
+      var bal = b ? '<span style="color:' + (b.amount <= 0 ? 'var(--bad)' : low ? 'var(--warn)' : 'inherit') + '">' + usd(b.amount) + '</span>' + (b.currency !== 'USD' ? ' ' + esc(b.currency) : '') : '–';
+      return '<div class="grid kpis">' +
+          kpi('Twilio balance', bal, b ? 'left on the account now' : 'not available') +
+          kpi('Twilio spend today', usd(t.today_usd), 'yesterday ' + usd(t.yesterday_usd)) +
+          kpi('Twilio last 7 days', usd(t.last_7_days_usd), t.avg_per_day_7_usd != null ? usd(t.avg_per_day_7_usd) + ' a day on average' : '') +
+          kpi('Days of balance left', t.days_left == null ? '–' : n(t.days_left), t.days_left == null ? 'needs balance and recent spend' : 'at the last 7 days\' pace') +
+        '</div>' +
+        (t.series ? '<div class="card" style="margin-bottom:12px"><h2>Twilio spend per day <span class="sub">' + usd(t.period_usd) + ' in this period, UTC days</span></h2><div class="chart" data-chart="twilio"></div></div>' : '');
+    }
+
     function row(name, val, note) {
       return '<div class="row"><div class="name">' + esc(name) + '</div><div class="val">' + esc(val) + (note ? '<small>' + esc(note) + '</small>' : '') + '</div></div>';
     }
@@ -291,8 +308,8 @@
     function drawCharts() {
       document.querySelectorAll('[data-chart]').forEach(function (el) {
         var kind = el.getAttribute('data-chart');
-        var s = data.series;
-        var vals = s.map(function (x) { return kind === 'calls' ? x.calls : x.signups; });
+        var s = kind === 'twilio' ? data.twilio.series : data.series;
+        var vals = s.map(function (x) { return kind === 'twilio' ? x.usd : kind === 'calls' ? x.calls : x.signups; });
         var W = el.clientWidth, H = el.clientHeight, L = 28, B = 22, T = 6;
         var max = niceMax(Math.max.apply(null, vals.concat([1])));
         var pw = W - L, ph = H - B - T, step = pw / s.length;
@@ -301,7 +318,7 @@
         [0, .5, 1].forEach(function (f) {
           var y = T + ph - f * ph;
           out += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>';
-          out += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(max * f) + '</text>';
+          out += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + (kind === 'twilio' ? '$' : '') + Math.round(max * f) + '</text>';
         });
         vals.forEach(function (v, i) {
           if (!v) return;
@@ -314,7 +331,7 @@
           out += '<text x="' + x + '" y="' + (H - 4) + '" text-anchor="' + (j === 0 && ticks.length > 1 ? 'start' : j === ticks.length - 1 && ticks.length > 1 ? 'end' : 'middle') + '">' + esc(dayLabel(s[i].day)) + '</text>';
         });
         out += '<rect data-hit x="' + L + '" y="0" width="' + pw + '" height="' + (T + ph) + '" fill="transparent"/>';
-        el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (kind === 'calls' ? 'Calls' : 'Sign-ups') + ' per day"><g data-hl></g>' + out + '</svg><div class="tip" hidden></div>';
+        el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (kind === 'calls' ? 'Calls' : kind === 'twilio' ? 'Twilio spend' : 'Sign-ups') + ' per day"><g data-hl></g>' + out + '</svg><div class="tip" hidden></div>';
         var tip = el.querySelector('.tip'), hl = el.querySelector('[data-hl]');
         function move(ev) {
           var rect = el.getBoundingClientRect();
@@ -325,6 +342,7 @@
           tip.hidden = false;
           tip.innerHTML = '<b>' + esc(dayLabel(x.day)) + '</b><br>' + (kind === 'calls'
             ? n(x.calls) + ' calls · ' + n(x.done) + ' done · ' + n(x.failed) + ' failed<br>' + n(x.minutes) + ' min' + (x.revenue_cents ? ' · ' + esc(money(x.revenue_cents)) + ' top-ups' : '')
+            : kind === 'twilio' ? usd(x.usd) + ' Twilio spend'
             : n(x.signups) + ' sign-ups');
           var tx = Math.max(70, Math.min(rect.width - 70, L + i * step + step / 2));
           var v = vals[i], top = T + ph - (v / max) * ph;

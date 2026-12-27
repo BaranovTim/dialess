@@ -65,6 +65,41 @@ async function twilioThisMonth(): Promise<{ usd: number; currency: string } | nu
   }
 }
 
+const twilioGet = async <T>(pathAndQuery: string): Promise<T | null> => {
+  if (!config.twilio.accountSid || !config.twilio.authToken || config.simulateCalls) return null;
+  try {
+    const res = await fetch(`${config.twilio.apiBase}/2010-04-01/Accounts/${config.twilio.accountSid}/${pathAndQuery}`, {
+      headers: { authorization: 'Basic ' + Buffer.from(`${config.twilio.accountSid}:${config.twilio.authToken}`).toString('base64') },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) {
+      log.warn(`admin stats: Twilio ${pathAndQuery.split('?')[0]} -> ${res.status}`);
+      return null;
+    }
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+};
+
+/** What is left on the Twilio account right now (can be negative), or null. */
+async function twilioBalance(): Promise<{ amount: number; currency: string } | null> {
+  const j = await twilioGet<{ balance?: string; currency?: string }>('Balance.json');
+  if (!j || j.balance == null) return null;
+  return { amount: Number(j.balance) || 0, currency: (j.currency || 'USD').toUpperCase() };
+}
+
+/** Twilio's total spend per day (UTC days, as Twilio counts them), day -> amount. Null when it can't be read. */
+async function twilioDaily(startDay: string, endDay: string): Promise<Map<string, number> | null> {
+  const j = await twilioGet<{ usage_records?: { start_date?: string; price?: string }[] }>(
+    `Usage/Records/Daily.json?Category=totalprice&StartDate=${startDay}&EndDate=${endDay}&PageSize=1000`,
+  );
+  if (!j) return null;
+  const m = new Map<string, number>();
+  for (const r of j.usage_records || []) if (r.start_date) m.set(r.start_date, (m.get(r.start_date) || 0) + (Number(r.price) || 0));
+  return m;
+}
+
 function maskPhone(p?: string): string {
   if (!p) return '';
   const d = p.startsWith('+') ? p : `+${p}`;
@@ -90,6 +125,11 @@ export async function buildStats(days: number) {
       return [];
     }
   };
+
+  // Twilio balance + spend per day for the last 365 days (one request each, fetched alongside the rest).
+  const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const twilioDailyP = twilioDaily(utcDay(Date.now() - 365 * 86400e3), utcDay(Date.now()));
+  const twilioBalanceP = twilioBalance();
 
   const [auth, profiles, calls, ledger, topups, idChecks, twilio] = await Promise.all([
     authUsers(),
@@ -174,6 +214,30 @@ export async function buildStats(days: number) {
   }
   for (const s of series) s.minutes = Math.round(s.minutes * 10) / 10;
 
+  // Twilio, day to day: spend per day (Twilio's UTC days) and what is left on the account now.
+  const [twDaily, twBalance] = await Promise.all([twilioDailyP, twilioBalanceP]);
+  const twilioSeries = series.map((s) => ({ day: s.day, usd: twDaily ? Math.round((twDaily.get(s.day) || 0) * 100) / 100 : 0 }));
+  const twSpend = (n: number) => {
+    if (!twDaily) return null;
+    let t = 0;
+    for (let i = 1; i <= n; i++) t += twDaily.get(utcDay(now - i * 86400e3)) || 0; // full days only, not today
+    return Math.round(t * 100) / 100;
+  };
+  const last7 = twSpend(7);
+  const perDay7 = last7 == null ? null : Math.round((last7 / 7) * 100) / 100;
+  const twilioInfo = {
+    balance: twBalance,
+    today_usd: twDaily ? Math.round((twDaily.get(utcDay(now)) || 0) * 100) / 100 : null,
+    yesterday_usd: twSpend(1),
+    last_7_days_usd: last7,
+    last_30_days_usd: twSpend(30),
+    avg_per_day_7_usd: perDay7,
+    days_left: twBalance && perDay7 ? (twBalance.amount <= 0 ? 0 : Math.floor(twBalance.amount / perDay7)) : null,
+    period_usd: twDaily ? Math.round(twilioSeries.reduce((t, x) => t + x.usd, 0) * 100) / 100 : null,
+    series: twDaily ? twilioSeries : null,
+  };
+  if (!twBalance && !config.simulateCalls) warnings.push('Twilio balance not readable');
+
   const count = <T>(list: T[], key: (x: T) => string | undefined | null) => {
     const m = new Map<string, number>();
     for (const x of list) {
@@ -240,6 +304,7 @@ export async function buildStats(days: number) {
       twilio_this_month: twilio,
     },
     series,
+    twilio: twilioInfo,
     breakdown: {
       call_languages: count(placedP, (c) => c.call_language).slice(0, 8),
       app_languages: count(profiles, (p) => p.app_language).slice(0, 8),
@@ -272,6 +337,76 @@ export async function buildStats(days: number) {
   };
 }
 
+// ---------- Twilio balance by SMS every morning
+// One text a day to the owner's phone (TWILIO_REPORT_TO, else ADMIN_PHONES, else UNLIMITED_PHONES),
+// sent from DIALESS_NUMBER at TWILIO_REPORT_HOUR (default 9) in TIMEZONE. TWILIO_REPORT=off stops it.
+
+function reportRecipients(): string[] {
+  const own = (process.env.TWILIO_REPORT_TO || '').split(',').map((p) => '+' + p.replace(/\D/g, '')).filter((p) => p.length > 6);
+  if (own.length) return own;
+  return config.admin.phones.length ? config.admin.phones : config.billing.unlimitedPhones;
+}
+
+export async function twilioReportText(): Promise<string | null> {
+  const now = Date.now();
+  const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const [bal, daily] = await Promise.all([twilioBalance(), twilioDaily(utcDay(now - 8 * 86400e3), utcDay(now))]);
+  if (!bal) return null;
+  const money = (v: number) => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2);
+  const lines = [`Dialess · Twilio balance ${money(bal.amount)}${bal.currency !== 'USD' ? ' ' + bal.currency : ''}`];
+  if (daily) {
+    const day = (i: number) => daily.get(utcDay(now - i * 86400e3)) || 0;
+    const y = day(1);
+    let week = 0;
+    for (let i = 1; i <= 7; i++) week += day(i);
+    lines.push(`Yesterday ${money(y)}, last 7 days ${money(week)} (${money(week / 7)}/day)`);
+    if (bal.amount <= 0) lines.push('Balance is at or below zero: top up now, or Twilio may suspend calls.');
+    else if (week > 0) {
+      const left = Math.floor(bal.amount / (week / 7));
+      lines.push(left < 7 ? `Only about ${left} days left at this pace. Top up soon.` : `About ${left} days left at this pace.`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export async function sendTwilioReport(): Promise<{ sent: number; text: string | null; error?: string }> {
+  const text = await twilioReportText();
+  const from = process.env.DIALESS_NUMBER || '';
+  const to = reportRecipients();
+  if (!text) return { sent: 0, text, error: 'Twilio balance not readable' };
+  if (!from || !to.length) return { sent: 0, text, error: 'DIALESS_NUMBER or owner phone not set' };
+  const { sendSms } = await import('../providers/twilio.ts');
+  let sent = 0;
+  let error: string | undefined;
+  for (const p of to) {
+    try {
+      await sendSms(p, from, text);
+      sent++;
+    } catch (e) {
+      error = (e as Error).message;
+      log.warn('Twilio daily report SMS failed', error);
+    }
+  }
+  return { sent, text, error };
+}
+
+let lastReportDay = '';
+export function startTwilioDailyReport() {
+  if (config.simulateCalls || /^(0|off|false|no)$/i.test(process.env.TWILIO_REPORT || '')) return;
+  const hour = Number(process.env.TWILIO_REPORT_HOUR ?? 9);
+  const tick = async () => {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: config.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+    const day = `${get('year')}-${get('month')}-${get('day')}`;
+    if (Number(get('hour')) !== hour || lastReportDay === day) return;
+    lastReportDay = day;
+    const r = await sendTwilioReport().catch((e) => ({ sent: 0, error: (e as Error).message }));
+    log.info(`Twilio daily report: sent ${r.sent}${r.error ? ` (${r.error})` : ''}`);
+  };
+  setInterval(() => void tick(), 5 * 60_000).unref();
+  setTimeout(() => void tick(), 30_000).unref();
+}
+
 const PERIODS = [7, 30, 90, 365, 0];
 
 export function registerAdminRoutes(r: Router) {
@@ -285,6 +420,12 @@ export function registerAdminRoutes(r: Router) {
   r.get('/admin/me', async (req) => {
     const user = await requireUser(req);
     return { json: { admin: isAdmin(user) }, headers: { 'cache-control': 'no-store' } };
+  });
+
+  // "Text me now" on the stats page: sends today's Twilio balance SMS straight away.
+  r.post('/admin/twilio-report', async (req) => {
+    await requireAdmin(req);
+    return { json: await sendTwilioReport(), headers: { 'cache-control': 'no-store' } };
   });
 
   r.get('/admin/stats', async (req) => {
