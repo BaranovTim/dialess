@@ -402,6 +402,13 @@ export async function sweepStuckCalls() {
 // (perhaps at night) is not what they asked for: after this long the call goes back to a draft instead.
 const SCHEDULE_GRACE_MS = 60 * 60_000;
 
+// Simulate mode on a laptop often shares the live database. It may only start calls planned through this very
+// server: otherwise it would take a real user's scheduled call and fake it.
+const plannedHere = new Set<string>();
+export function rememberPlanned(id: string) {
+  if (config.simulateCalls) plannedHere.add(id);
+}
+
 /** The scheduled call did not happen: it stays a draft, says why on its card, and the user is told. */
 async function scheduleMissed(call: Call, why: string) {
   const [draft] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { agent_notes: { ...call.agent_notes, schedule_problem: why.slice(0, 300) } });
@@ -420,6 +427,7 @@ export async function runScheduledCalls(now = new Date()) {
   try {
     const due = await db.select<Call>('calls', { status: eq('draft'), scheduled_for: `lte.${now.toISOString()}`, limit: 20 });
     for (const c of due) {
+      if (config.simulateCalls && !plannedHere.has(c.id)) continue;
       // Claim it first, so two sweeps can never dial the same call twice.
       const [claimed] = await db.update<Call>('calls', { id: eq(c.id), status: eq('draft'), scheduled_for: eq(c.scheduled_for!) }, { scheduled_for: null });
       if (!claimed) continue;

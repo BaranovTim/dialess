@@ -417,6 +417,8 @@ test('clarifying questions, redraft, scheduled call inside business hours', asyn
     assert.equal(fakes.tables.calls!.find((c) => c.id === id)!.status, 'draft', 'not dialled before its time');
 
     // When the time comes, the server confirms it by itself (once).
+    // (Its own credit: how much the calls above cost depends on how fast the machine is.)
+    fakes.tables.balance_ledger!.push({ id: crypto.randomUUID(), user_id: USER, ref: 'topup:schedule-test', kind: 'topup', amount_cents: 1000, created_at: new Date().toISOString() });
     fakes.tables.calls!.find((c) => c.id === id)!.scheduled_for = new Date(Date.now() - 1000).toISOString();
     const started = await waitFor(() => {
       const c = fakes.tables.calls!.find((r) => r.id === id)!;
@@ -735,6 +737,7 @@ test('try again is charged and counted, late scheduled calls are not dialled, pl
     assert.equal(again.json.call.agent_notes.earlier_s, 30);
 
     // Its time comes: dialled, counted and charged as a second call.
+    // (The simulate-mode servers of the tests above share this database: they must not take it.)
     const dialled = fakes.twilioCalls.length;
     row(id).scheduled_for = new Date(Date.now() - 1000).toISOString();
     await waitFor(() => row(id).status !== 'draft', 5_000);

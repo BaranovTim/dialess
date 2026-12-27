@@ -27,6 +27,7 @@ import {
   dialessCallerId,
   byocFor,
   isDialessNumber,
+  rememberPlanned,
 } from '../core/calls.ts';
 import { addEvent, translateLine } from '../core/events.ts';
 import { cleanLimits, fmt } from '../core/limits.ts';
@@ -332,6 +333,7 @@ export function registerAppRoutes(r: Router) {
     if (!(await verifiedCallerId(user.id, call.caller_id_id))) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
     const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { scheduled_for: check.at, agent_notes: withoutProblem(call.agent_notes) });
     if (!updated) throw conflict('The call already started.', 'not_draft');
+    rememberPlanned(updated.id);
     await addEvent(updated, { kind: 'system', text_user_lang: `Scheduled for ${at.replace('T', ' ')}`, meta: { type: 'scheduled', at } });
     return { json: { call: updated } };
   });
@@ -476,6 +478,7 @@ export function registerAppRoutes(r: Router) {
       twilio_call_sid: null, twilio_status: null, scheduled_for: later ? new Date(Date.now() + later * 60_000).toISOString() : null, speaking: 'ai', el_conversation_ids: [], agent_notes: notes,
     });
     if (!updated) throw conflict('This call changed meanwhile. Open it again.', 'not_failed');
+    if (later) rememberPlanned(updated.id);
     await Promise.all([
       db.delete('call_events', { call_id: eq(call.id) }),
       db.delete('results', { call_id: eq(call.id) }),
