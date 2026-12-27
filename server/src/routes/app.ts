@@ -6,11 +6,11 @@ import { config } from '../config.ts';
 import { authUserPhone, db, eq, userFromToken, type AuthUser } from '../db.ts';
 import { findPlace } from '../providers/claude.ts';
 import { limit } from '../core/ratelimit.ts';
-import { startOfLocalDayIso } from '../core/time.ts';
+import { isTimeZone, startOfLocalDayIso } from '../core/time.ts';
 import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
 import { log } from '../log.ts';
 import * as twilio from '../providers/twilio.ts';
-import type { Call, CallerId, Offer, ShareField } from '../types.ts';
+import type { AgentNotes, Call, CallerId, Offer, ShareField } from '../types.ts';
 import { draftCard } from '../core/card.ts';
 import { checkScheduleTime } from '../core/hours.ts';
 import { CALL_LANGUAGES, pickCallLanguage } from '../core/lang.ts';
@@ -198,6 +198,7 @@ export function registerAppRoutes(r: Router) {
     // The language the AI speaks: chosen on the card, else the user's default, else the number's country.
     const callLanguage = pickCallLanguage(optString(req.body.call_language, 'call_language', 8) || profile?.call_language, numberCheck.e164);
     base.call_language = callLanguage;
+    const holdOnly = req.body.hold_only === true; // one of several places called at once
     const card = await draftCard({
       callLanguage,
       requestText: masked.text,
@@ -206,6 +207,8 @@ export function registerAppRoutes(r: Router) {
       userLanguage,
       defaultMaxFee: Number(profile?.default_max_fee_eur ?? 0),
       businessHint,
+      to: numberCheck.e164,
+      holdOnly,
     });
 
     if (card.blocked) {
@@ -245,6 +248,8 @@ export function registerAppRoutes(r: Router) {
         missing_info: card.missing_info,
         clarify: card.clarify,
         title: card.title,
+        kind: card.kind,
+        ...(holdOnly && card.kind === 'booking' ? { hold_only: true } : {}),
         ...(placeAddress ? { address: placeAddress, found_by_ai: true } : {}),
       },
       status: 'draft',
@@ -321,10 +326,11 @@ export function registerAppRoutes(r: Router) {
     if (call.status !== 'draft') throw conflict('Only a call that has not started can be scheduled.', 'not_draft');
     if (!call.goal.trim()) throw conflict('The call card has no goal yet.', 'no_goal');
     const at = reqString(req.body.at, 'at (YYYY-MM-DDTHH:MM)', 16);
-    const check = checkScheduleTime(at);
+    // The time is on the user's own clock: the app sends its time zone.
+    const check = checkScheduleTime(at, new Date(), isTimeZone(req.body.tz) ? req.body.tz : undefined);
     if (!check.ok) return { status: 400, json: { error: check.code, message: check.reason, suggestion: check.suggestion || null } };
     if (!(await verifiedCallerId(user.id, call.caller_id_id))) throw conflict('Verify your phone number first, so calls show your own number.', 'caller_id_not_verified');
-    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { scheduled_for: check.at });
+    const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { scheduled_for: check.at, agent_notes: withoutProblem(call.agent_notes) });
     if (!updated) throw conflict('The call already started.', 'not_draft');
     await addEvent(updated, { kind: 'system', text_user_lang: `Scheduled for ${at.replace('T', ' ')}`, meta: { type: 'scheduled', at } });
     return { json: { call: updated } };
@@ -376,12 +382,12 @@ export function registerAppRoutes(r: Router) {
     if (!['in_call', 'waiting_for_user'].includes(call.status)) throw conflict('You can take over once the call is connected.', 'call_not_connected');
     const mode = req.body.mode === 'interpret' ? 'interpret' : 'direct';
     if (mode === 'interpret') {
-      throw new HttpError(501, 'interpreter_preview', '"AI interprets for me" is coming soon. Use "I speak Lithuanian" for now.');
+      throw new HttpError(501, 'interpreter_preview', '"AI interprets for me" is coming soon. Speak to them yourself for now.');
     }
 
     if (config.simulateCalls) {
       await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
-      await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak Lithuanian directly', meta: { mode, direction: 'takeover', simulated: true } });
+      await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak to them directly', meta: { mode, direction: 'takeover', simulated: true } });
       return { json: { mode, simulated: true, token: null } };
     }
     if (!call.twilio_call_sid) throw conflict('The call is not connected yet.', 'call_not_connected');
@@ -429,7 +435,7 @@ export function registerAppRoutes(r: Router) {
     const token = twilio.voiceAccessToken(user.id);
     await db.update('calls', { id: eq(call.id) }, { speaking: 'user' });
     await twilio.updateCallTwiml(call.twilio_call_sid, twilio.twimlBusinessToConference(call.id));
-    await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak Lithuanian directly', meta: { mode, direction: 'takeover' } });
+    await addEvent(call, { kind: 'takeover', speaker: 'user', text_user_lang: 'You took over · you speak to them directly', meta: { mode, direction: 'takeover' } });
     // The app now runs: device = new Device(token); device.connect({ params: { callId } })
     return { json: { mode, token, identity: user.id, connect_params: { callId: call.id } } };
   });
@@ -451,16 +457,23 @@ export function registerAppRoutes(r: Router) {
   });
 
   // ---------------------------------------------------------------- 13 failed → try again on the same call
+  // With in_minutes the user picked "Try again in 15 minutes": that tap confirms the call, and it is dialled then.
   // "Try again" reuses the failed call (same card, same place in history) instead of making a new one.
   // It goes back to a draft, so nothing is dialled until the user confirms again.
   r.post('/calls/:id/retry', async (req) => {
     const user = await requireUser(req);
     const call = await loadOwnCall(req.params.id!, user.id);
     if (call.status !== 'finished' || call.outcome !== 'failed') throw conflict('Only a call that failed can be tried again.', 'not_failed');
-    const { retried_from_dialess, clarify, ...notes } = (call.agent_notes || {}) as any; // the questions were already answered
+    const later = Number(req.body?.in_minutes) || 0;
+    if (later && (later < 5 || later > 24 * 60)) throw bad('Pick a time between 5 minutes and a day from now.', 'bad_time');
+    const { retried_from_dialess, clarify, schedule_problem, ...notes } = (call.agent_notes || {}) as any; // the questions were already answered
+    // The same row is dialled again, so remember that this is another attempt (it is charged and counted
+    // separately) and how long the earlier ones talked (the monthly budget counts it).
+    notes.attempt = (Number(notes.attempt) || 1) + 1;
+    notes.earlier_s = (Number(notes.earlier_s) || 0) + (call.duration_s ?? 0);
     const [updated] = await db.update<Call>('calls', { id: eq(call.id), status: eq('finished'), outcome: eq('failed') }, {
       status: 'draft', outcome: null, confirmed_at: null, started_at: null, ended_at: null, duration_s: null,
-      twilio_call_sid: null, twilio_status: null, scheduled_for: null, speaking: 'ai', el_conversation_ids: [], agent_notes: notes,
+      twilio_call_sid: null, twilio_status: null, scheduled_for: later ? new Date(Date.now() + later * 60_000).toISOString() : null, speaking: 'ai', el_conversation_ids: [], agent_notes: notes,
     });
     if (!updated) throw conflict('This call changed meanwhile. Open it again.', 'not_failed');
     await Promise.all([
@@ -548,6 +561,11 @@ export function registerAppRoutes(r: Router) {
     const tailLt = config.claude.apiKey ? await translateLine(tail, parent.call_language || 'lt', parent.user_language).catch(() => tail) : tail;
     const goalLt = `${parent.goal_lt}. ${tailLt}`;
 
+    // What belonged to the first call only does not carry over: this one books what the user picked, from the start.
+    const { hold_only, attempt, earlier_s, schedule_problem, clarify, retried_from_dialess, ...parentNotes } = (parent.agent_notes || {}) as any;
+    // Letting go of a hold is only a message to pass on: nothing is booked, so nothing has to be read back.
+    const release = req.body.release === true;
+    if (release) limits.time_windows = [];
     const [child] = await db.insert<Call>('calls', {
       user_id: user.id,
       parent_call_id: parent.id,
@@ -559,13 +577,20 @@ export function registerAppRoutes(r: Router) {
       goal_lt: goalLt.slice(0, 600),
       share_fields: parent.share_fields,
       limits: cleanLimits(limits, parent.limits.max_extra_fee_eur),
-      agent_notes: { ...parent.agent_notes, opening_lt: '', current_booking: `${parent.agent_notes?.current_booking || ''} (called earlier today; the user now says: ${choiceText})`.trim() },
+      agent_notes: { ...parentNotes, ...(release ? { kind: 'personal' } : {}), opening_lt: '', current_booking: `${parentNotes.current_booking || ''} (called earlier; the user now says: ${choiceText})`.trim() },
       call_language: parent.call_language,
       user_language: parent.user_language,
       status: 'draft',
     });
     // Tapping "Call back and book …" on screen 11 is the user's Confirm for this new call.
-    const started = await confirmCall(child!, user);
+    let started: Call;
+    try {
+      started = await confirmCall(child!, user);
+    } catch (e) {
+      // Nothing was dialled (balance, daily limit): don't leave a stray draft in the history.
+      await db.delete('calls', { id: eq(child!.id), status: eq('draft') }).catch(() => {});
+      throw e;
+    }
     return { status: 201, json: { call: started } };
   });
 
@@ -604,6 +629,12 @@ export function registerAppRoutes(r: Router) {
     log.info(`deleted ${out.deleted} calls for a user`);
     return { json: out };
   });
+}
+
+/** The card's notes without the reason an earlier schedule did not work. */
+function withoutProblem(notes: AgentNotes): AgentNotes {
+  const { schedule_problem, ...rest } = notes || {};
+  return rest;
 }
 
 /** Rough country of the user from their phone number, used when the AI looks up a place for them. */

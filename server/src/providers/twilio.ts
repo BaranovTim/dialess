@@ -202,8 +202,8 @@ export function twimlSayHangup(text: string, lang: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Say ${sayAttrs(lang)}>${xmlEscape(text)}</Say><Pause length="1"/><Hangup/></Response>`;
 }
 
-export function twimlHangup(sayText?: string): string {
-  const say = sayText ? `<Say language="lt-LT">${xmlEscape(sayText)}</Say>` : '';
+export function twimlHangup(sayText?: string, lang = 'lt'): string {
+  const say = sayText ? `<Say ${sayAttrs(lang)}>${xmlEscape(sayText)}</Say>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${say}<Hangup/></Response>`;
 }
 

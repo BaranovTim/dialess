@@ -406,3 +406,14 @@ drop policy if exists "own reception calls" on public.reception_calls;
 create policy "own reception calls" on public.reception_calls for select using (user_id = auth.uid());
 drop policy if exists "own reception requests" on public.reception_requests;
 create policy "own reception requests" on public.reception_requests for select using (user_id = auth.uid());
+
+-- ---------- notifications: one row per browser that turned them on (also in push.sql)
+create table if not exists public.push_subscriptions (
+  endpoint    text primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  keys        jsonb not null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+-- No policies: only the server (service key) reads or writes it.

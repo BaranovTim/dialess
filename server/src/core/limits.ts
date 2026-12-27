@@ -9,6 +9,20 @@ export type OfferInput = {
   fee_eur?: number | null;
 };
 
+// The user's fee limit is in US dollars (like the balance), but a business names its fee in its own currency.
+// Rounded rates are enough here: they only decide whether an extra fee is above the limit.
+const USD_PER: Record<string, number> = {
+  USD: 1, EUR: 1.17, GBP: 1.34, CHF: 1.25, PLN: 0.275, CZK: 0.048, HUF: 0.003, RON: 0.23, SEK: 0.106, NOK: 0.1, DKK: 0.157,
+  UAH: 0.024, MDL: 0.06, CAD: 0.73, AUD: 0.66, NZD: 0.58, TRY: 0.024, JPY: 0.0067, INR: 0.0115,
+};
+
+/** A fee in US dollars, or null when the currency is not known (then it counts as above any limit). */
+export function feeInUsd(amount: number, currency: string): number | null {
+  if (amount === 0) return 0;
+  const rate = USD_PER[currency.trim().toUpperCase()];
+  return rate ? Math.round(amount * rate * 100) / 100 : null;
+}
+
 export type OfferVerdict = {
   verdict: 'allowed' | 'outside_limits';
   reasons: string[]; // why it is outside, in plain English

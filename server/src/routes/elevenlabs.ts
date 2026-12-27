@@ -7,7 +7,7 @@ import type { Call } from '../types.ts';
 import { config } from '../config.ts';
 import { getProfile, loadCall, refreshFinishedCall, rememberElTranscript, runResult } from '../core/calls.ts';
 import { addEvent } from '../core/events.ts';
-import { checkOffer, fmt, normLocal } from '../core/limits.ts';
+import { checkOffer, feeInUsd, fmt, normLocal } from '../core/limits.ts';
 import { takeHints, waitForAnswer } from '../core/live.ts';
 import { isLive, moveTo } from '../core/status.ts';
 import type { TranscriptLine } from '../core/result.ts';
@@ -42,7 +42,11 @@ export function registerElevenLabsRoutes(r: Router) {
   r.post('/el/tools/check_offer', async (req) => {
     const call = await toolCall(req);
     const b = req.body;
-    const fee = typeof b.fee_eur === 'number' && b.fee_eur >= 0 ? b.fee_eur : null;
+    // The business names its fee in its own currency; the user's limit is in dollars.
+    const said = typeof b.fee_eur === 'number' && b.fee_eur >= 0 ? b.fee_eur : null;
+    const currency = (typeof b.fee_currency === 'string' && b.fee_currency.trim().slice(0, 3).toUpperCase()) || 'EUR';
+    const fee = said === null ? null : feeInUsd(said, currency);
+    const feeText = said ? (currency === 'USD' ? `$${said}` : `${said} ${currency}${fee !== null ? ` (about $${fee})` : ''}`) : '';
     const offer = {
       start: typeof b.start === 'string' ? normLocal(b.start) ?? b.start : null,
       end: typeof b.end === 'string' && b.end ? normLocal(b.end) ?? b.end : null,
@@ -50,7 +54,11 @@ export function registerElevenLabsRoutes(r: Router) {
       fee_eur: fee,
     };
     const v = checkOffer(offer, call.limits);
-    const label = [offer.start ? fmt(offer.start.replace(' ', 'T')) : null, offer.provider, fee ? `+$${fee} fee` : null].filter(Boolean).join(' · ');
+    if (said && fee === null) {
+      v.verdict = 'outside_limits';
+      v.reasons.push(`There is an extra fee of ${feeText}, which I can't compare with the limit.`);
+    }
+    const label = [offer.start ? fmt(offer.start.replace(' ', 'T')) : null, offer.provider, feeText ? `+${feeText} fee` : null].filter(Boolean).join(' · ');
 
     await db.insert('call_offers', {
       call_id: call.id,
@@ -79,7 +87,9 @@ export function registerElevenLabsRoutes(r: Router) {
         confirm_on_call: v.confirm_on_call,
         instruction:
           v.verdict === 'allowed'
-            ? `You may agree to this offer. ${v.confirm_on_call.join(' ')} Then read the result back and wait for a clear yes.`
+            ? call.agent_notes?.hold_only
+              ? `This offer fits, but do NOT book it: the user is choosing between several places. Ask them to hold it for about 30 minutes, say you will call back, then end the call politely. ${v.confirm_on_call.join(' ')}`
+              : `You may agree to this offer. ${v.confirm_on_call.join(' ')} Then read the result back and wait for a clear yes.`
             : `Do NOT agree. Say you will check with ${name} and call back, ask until when they can hold the offer, then end the call politely.`,
       }),
     };

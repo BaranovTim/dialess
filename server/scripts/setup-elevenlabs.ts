@@ -86,22 +86,31 @@ const builtIns = {
     description: 'Press keys on a phone menu, e.g. "press 2 for registration".',
     params: { system_tool_type: 'play_keypad_touch_tone' },
   },
+  skip_turn: {
+    type: 'system',
+    name: 'skip_turn',
+    description: 'Stay silent and keep listening: on hold, in a queue, during music or a recording, or when they ask you to wait.',
+    params: { system_tool_type: 'skip_turn' },
+  },
 };
 
-async function saveAgent(withBuiltIns: boolean) {
+async function saveAgent(tools: Partial<typeof builtIns> | null) {
   const cc = JSON.parse(JSON.stringify(conversationConfig));
-  if (withBuiltIns) cc.agent.prompt.built_in_tools = builtIns;
+  if (tools) cc.agent.prompt.built_in_tools = tools;
   const body = { name: 'Dialess caller', conversation_config: cc, platform_settings: platformSettings };
   return config.elevenlabs.agentId
     ? el('PATCH', `/v1/convai/agents/${config.elevenlabs.agentId}`, body)
     : el('POST', '/v1/convai/agents/create', body);
 }
 
-let r = await saveAgent(true);
+let r = await saveAgent(builtIns);
 let builtInsOk = true;
 if (!r.ok && r.status === 422) {
+  // Hanging up matters most: keep the first two tools even if only the newest one is refused.
   builtInsOk = false;
-  r = await saveAgent(false);
+  const { skip_turn, ...rest } = builtIns;
+  r = await saveAgent(rest);
+  if (!r.ok && r.status === 422) r = await saveAgent(null);
 }
 if (!r.ok) fail(`Agent: ${r.status} ${r.text.slice(0, 800)}`);
 const agentId = r.json?.agent_id || config.elevenlabs.agentId;
@@ -157,7 +166,7 @@ console.log(`  ELEVENLABS_RECEPTION_TOOL_IDS=${rToolIds.join(',')}\n`);
 console.log('Then, in the ElevenLabs dashboard (Agents → Dialess caller):');
 console.log('  1. Voice: pick a Lithuanian voice / the Eleven Realtime model and test it in the widget.');
 console.log('  2. Check Advanced → audio formats are μ-law 8000 Hz (input and output).');
-if (!builtInsOk) console.log('  3. Tools → System tools: turn on "End call" and "Play keypad touch tone".');
+if (!builtInsOk) console.log('  3. Tools → System tools: turn on "End call", "Play keypad touch tone" and "Skip turn".');
 console.log(`  ${builtInsOk ? 3 : 4}. Settings → Webhooks: add ${config.publicUrl}/el/post-call (HMAC), copy the secret to ELEVENLABS_WEBHOOK_SECRET,`);
 console.log('     and pick that webhook as the agent\'s post-call webhook (transcript only, no audio).');
 console.log(`  ${builtInsOk ? 4 : 5}. Privacy: keep "Store call audio" off.\n`);

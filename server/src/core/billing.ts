@@ -110,10 +110,13 @@ export async function ensureWelcome(user: BillingUser): Promise<'given' | 'had' 
   return added ? 'given' : 'had';
 }
 
+/** "Try again" dials the same call row again, so each attempt needs its own ledger ref or it would be free. */
+const attemptRef = (callId: string, attempt?: number) => (attempt && attempt > 1 ? `${callId}:${attempt}` : callId);
+
 /** A zero-amount ledger row per started call. Ledger rows outlive "Delete history", so the daily limit can't be reset. */
-export async function recordCallStart(userId: string, callId: string) {
+export async function recordCallStart(userId: string, callId: string, attempt = 1) {
   try {
-    await addLedger({ user_id: userId, ref: `start:${callId}`, kind: 'adjust', amount_cents: 0, call_id: callId, note: 'Call started' });
+    await addLedger({ user_id: userId, ref: `start:${attemptRef(callId, attempt)}`, kind: 'adjust', amount_cents: 0, call_id: callId, note: 'Call started' });
   } catch (e: any) {
     log.warn('could not record call start', e?.message || e);
   }
@@ -178,7 +181,7 @@ export async function callAllowance(who: string | BillingUser, perMinuteCents = 
 }
 
 /** Charges a finished call for its talk time. Safe to call more than once. Unanswered calls cost nothing. */
-export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duration_s' | 'business_name' | 'to_e164' | 'caller_id_id'>) {
+export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duration_s' | 'business_name' | 'to_e164' | 'caller_id_id'> & Partial<Pick<Call, 'agent_notes'>>) {
   if (!B().enabled) return;
   if (!((call.duration_s ?? 0) > 0)) return;
   if (await isUnlimited(call.user_id).catch(() => false)) return;
@@ -188,7 +191,7 @@ export async function chargeForCall(call: Pick<Call, 'id' | 'user_id' | 'duratio
     if (cents <= 0) return;
     await addLedger({
       user_id: call.user_id,
-      ref: `call:${call.id}`,
+      ref: `call:${attemptRef(call.id, call.agent_notes?.attempt)}`,
       kind: 'call',
       amount_cents: -cents,
       call_id: call.id,

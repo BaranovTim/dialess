@@ -52,21 +52,20 @@ export function localToIso(local: string, tz = config.timezone): string {
   const m = LOCAL_RE.exec(local);
   if (!m) throw new Error('bad local time');
   const target = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!);
-  for (let off = -14 * 60; off <= 14 * 60; off += 15) {
-    const guess = new Date(target - off * 60_000);
-    if (nowLocal(guess).local === local && tz === config.timezone) return guess.toISOString();
-  }
-  return new Date(target).toISOString();
+  // Start from the zone's offset at about that time, then correct once (the clocks may change in between).
+  let at = target;
+  for (let i = 0; i < 2; i++) at = target - (Date.parse(`${nowLocal(new Date(at), tz).local}:00Z`) - at);
+  return new Date(at).toISOString();
 }
 
 export type ScheduleCheck = { ok: true; at: string } | { ok: false; code: string; reason: string; suggestion?: string };
 
-/** Checks a requested call time: well-formed, in the future, within 30 days. */
-export function checkScheduleTime(local: string, now = new Date()): ScheduleCheck {
+/** Checks a requested call time (in the user's own time zone `tz`): well-formed, in the future, within 30 days. */
+export function checkScheduleTime(local: string, now = new Date(), tz = config.timezone): ScheduleCheck {
   if (!LOCAL_RE.test(local)) return { ok: false, code: 'bad_time', reason: 'Pick a date and a time.' };
-  const nowL = nowLocal(now).local;
+  const nowL = nowLocal(now, tz).local;
   if (local <= nowL) return { ok: false, code: 'in_past', reason: 'Pick a time in the future.' };
-  if (local > nowLocal(new Date(now.getTime() + 30 * 864e5)).local) return { ok: false, code: 'too_far', reason: 'Calls can be scheduled up to 30 days ahead.' };
+  if (local > nowLocal(new Date(now.getTime() + 30 * 864e5), tz).local) return { ok: false, code: 'too_far', reason: 'Calls can be scheduled up to 30 days ahead.' };
   // Any hour is allowed: the user knows when the person or place they call picks up.
-  return { ok: true, at: localToIso(local) };
+  return { ok: true, at: localToIso(local, tz) };
 }

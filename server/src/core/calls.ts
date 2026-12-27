@@ -12,6 +12,7 @@ import { clearLive } from './live.ts';
 import { prettyLt, checkCallee, pickLocalNumber } from './numbers.ts';
 import { failureResult, linesFromEvents, writeResult, type TranscriptLine } from './result.ts';
 import { moveTo } from './status.ts';
+import { notifyUser } from './push.ts';
 import { startOfLocalDayIso, startOfLocalMonthIso } from './time.ts';
 import { redactIdentity, requireIdentity } from './identity.ts';
 
@@ -105,14 +106,14 @@ export async function checkSpendGuards(userId: string) {
     throw new HttpError(429, 'daily_limit', `You can make ${config.limits.maxCallsPerUserPerDay} calls a day. Try again tomorrow.`);
   }
   // Safety switch on what Dialess itself spends on calls (Twilio + voice), per calendar month, all users together.
-  const rows = await db.select<{ duration_s: number | null; status: string }>('calls', {
-    select: 'duration_s,status',
+  const rows = await db.select<{ duration_s: number | null; status: string; earlier_s?: number | null }>('calls', {
+    select: 'duration_s,status,earlier_s:agent_notes->earlier_s', // earlier_s: talk time before "Try again" reused the call
     status: inList(['confirmed', 'ringing', 'in_call', 'waiting_for_user', 'ended', 'finished']),
     confirmed_at: `gte.${startOfLocalMonthIso()}`,
     limit: 100000,
   });
   const live = rows.filter((r) => r.duration_s == null).length;
-  const minutes = rows.reduce((s, r) => s + (r.duration_s ?? 0), 0) / 60 + live * (config.limits.maxCallSeconds / 60);
+  const minutes = rows.reduce((s, r) => s + (r.duration_s ?? 0) + (Number(r.earlier_s) || 0), 0) / 60 + live * (config.limits.maxCallSeconds / 60);
   const spent = minutes * config.limits.costPerMinuteUsd;
   if (spent >= config.limits.budgetUsd) {
     log.error(`Monthly call budget reached: estimated $${spent.toFixed(2)} of $${config.limits.budgetUsd}. New calls are refused until BUDGET_USD is raised or the month ends.`);
@@ -147,13 +148,17 @@ export async function confirmCall(call: Call, who: string | BillingUser): Promis
   const allowance = await callAllowance(who, await callPriceCents(call, caller.phone_e164));
 
   // Atomic draft → confirmed. A double tap cannot dial twice.
-  const confirmed = await moveTo(call.id, 'confirmed', { confirmed_at: new Date().toISOString(), caller_id_id: caller.id });
+  const { schedule_problem, ...notes } = call.agent_notes || {};
+  const confirmed = await moveTo(call.id, 'confirmed', {
+    confirmed_at: new Date().toISOString(), caller_id_id: caller.id, scheduled_for: null,
+    ...(schedule_problem ? { agent_notes: notes } : {}),
+  });
   if (!confirmed) throw conflict('This call was already confirmed.', 'not_draft');
-  await recordCallStart(userId, confirmed.id);
+  await recordCallStart(userId, confirmed.id, confirmed.agent_notes?.attempt);
 
   await addEvent(confirmed, {
     kind: 'system',
-    text_user_lang: `Calling ${confirmed.business_name || prettyLt(confirmed.to_e164)} from your number ${prettyLt(caller.phone_e164)}`,
+    text_user_lang: `Calling ${confirmed.business_name || prettyLt(confirmed.to_e164)} from ${caller.twilio_caller_id_sid === 'dialess' ? 'the Dialess number' : 'your number'} ${prettyLt(caller.phone_e164)}`,
     meta: { type: 'dialing' },
   });
 
@@ -382,8 +387,8 @@ export async function sweepStuckCalls() {
     const cutoff = new Date(Date.now() - (config.limits.resultWaitS + 30) * 1000).toISOString();
     const stuck = await db.select<Call>('calls', { status: eq('ended'), ended_at: `lt.${cutoff}`, limit: 20 });
     for (const c of stuck) await runResult(c.id);
-    // Live calls that Twilio never reported back on for 10 minutes are ended.
-    const stale = new Date(Date.now() - 10 * 60_000).toISOString();
+    // Live calls that Twilio never reported back on are ended: after 10 minutes, or 5 minutes past the longest call.
+    const stale = new Date(Date.now() - Math.max(10 * 60, config.limits.maxCallSeconds + 5 * 60) * 1000).toISOString();
     const lost = await db.select<Call>('calls', { status: inList(['confirmed', 'ringing', 'in_call', 'waiting_for_user']), confirmed_at: `lt.${stale}`, limit: 20 });
     for (const c of lost) await endAsFailed(c, 'other', 'The call lost contact with the server.');
   } catch (e: any) {
@@ -393,6 +398,23 @@ export async function sweepStuckCalls() {
 
 // ---------- scheduled calls ----------
 
+// The user agreed to a call at a certain time. If the server was down then, dialling hours or days later
+// (perhaps at night) is not what they asked for: after this long the call goes back to a draft instead.
+const SCHEDULE_GRACE_MS = 60 * 60_000;
+
+/** The scheduled call did not happen: it stays a draft, says why on its card, and the user is told. */
+async function scheduleMissed(call: Call, why: string) {
+  const [draft] = await db.update<Call>('calls', { id: eq(call.id), status: eq('draft') }, { agent_notes: { ...call.agent_notes, schedule_problem: why.slice(0, 300) } });
+  if (!draft) return; // it did start and then failed: its result says so
+  await addEvent(draft, { kind: 'system', text_user_lang: `The scheduled call could not start: ${why}`, meta: { type: 'schedule_failed' } });
+  void notifyUser(draft.user_id, {
+    title: `Not called: ${draft.business_name || prettyLt(draft.to_e164)}`,
+    body: 'The scheduled call did not start. Tap to see why.',
+    url: `/#/call/${draft.id}`,
+    tag: 's-' + draft.id,
+  });
+}
+
 /** Every 30 s: dials drafts whose scheduled time has come. Scheduling was the user's confirmation. */
 export async function runScheduledCalls(now = new Date()) {
   try {
@@ -401,11 +423,22 @@ export async function runScheduledCalls(now = new Date()) {
       // Claim it first, so two sweeps can never dial the same call twice.
       const [claimed] = await db.update<Call>('calls', { id: eq(c.id), status: eq('draft'), scheduled_for: eq(c.scheduled_for!) }, { scheduled_for: null });
       if (!claimed) continue;
+      if (now.getTime() - new Date(c.scheduled_for!).getTime() > SCHEDULE_GRACE_MS) {
+        log.warn(`scheduled call ${c.id} is overdue, not dialling it`);
+        await scheduleMissed(claimed, 'Dialess was not available at that time. Call now, or pick a new time.');
+        continue;
+      }
       try {
         await confirmCall(claimed, claimed.user_id);
+        void notifyUser(claimed.user_id, {
+          title: `Calling ${claimed.business_name || prettyLt(claimed.to_e164)} now`,
+          body: 'Your scheduled call has started. Tap to follow it.',
+          url: `/#/call/${claimed.id}`,
+          tag: 's-' + claimed.id,
+        });
       } catch (e: any) {
         log.warn(`scheduled call ${c.id} could not start`, e?.message || e);
-        await addEvent(claimed, { kind: 'system', text_user_lang: `The scheduled call could not start: ${e?.message || 'unknown error'}`, meta: { type: 'schedule_failed' } });
+        await scheduleMissed(claimed, e?.message || 'Something went wrong.');
       }
     }
   } catch (e: any) {

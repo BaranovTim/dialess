@@ -1,4 +1,4 @@
-// Local time helpers for Europe/Vilnius (or TIMEZONE).
+// Local time helpers. The default zone is TIMEZONE (Vilnius); calls use the zone of the business being called.
 import { config } from '../config.ts';
 
 function parts(d: Date, tz = config.timezone) {
@@ -28,8 +28,8 @@ const LT_WEEKDAYS: Record<string, string> = {
 };
 
 /** e.g. { date: '2026-11-13', local: '2026-11-13T11:40', weekday: 'Friday', text: 'Friday 2026-11-13 11:40 (Vilnius time)' } */
-export function nowLocal(d = new Date()) {
-  const p = parts(d);
+export function nowLocal(d = new Date(), tz = config.timezone) {
+  const p = parts(d, tz);
   const date = `${p.y}-${p.m}-${p.d}`;
   const local = `${date}T${p.hh}:${p.mm}`;
   return {
@@ -37,8 +37,19 @@ export function nowLocal(d = new Date()) {
     local,
     weekday: p.weekday,
     weekdayLt: LT_WEEKDAYS[p.weekday] || p.weekday,
-    text: `${p.weekday} ${date} ${p.hh}:${p.mm} (Vilnius time)`,
+    text: `${p.weekday} ${date} ${p.hh}:${p.mm} (${tz.split('/').pop()!.replace(/_/g, ' ')} time)`,
   };
+}
+
+/** True for a time zone name this server knows, e.g. "America/Los_Angeles". */
+export function isTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** ISO timestamp of local midnight today (for "calls today" limits). */

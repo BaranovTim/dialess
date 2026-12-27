@@ -1,9 +1,10 @@
 // Before the call: Claude turns the typed request into the call card (screen 04) or a block (screen 05).
 import { config } from '../config.ts';
 import { claudeJson } from '../providers/claude.ts';
-import type { Clarify, Limits, ShareField } from '../types.ts';
+import type { CallKind, Clarify, Limits, ShareField } from '../types.ts';
 import { languageName } from './lang.ts';
 import { cleanLimits } from './limits.ts';
+import { timeZoneForNumber } from './numbers.ts';
 import { nowLocal } from './time.ts';
 
 export type BlockCategory = 'payment' | 'card_or_id' | 'bank' | 'emergency' | 'marketing' | 'illegal' | 'other';
@@ -23,6 +24,7 @@ export type CallCard = {
   current_booking: string;
   missing_info: string[]; // questions to ask the user before calling, if any
   clarify: Clarify[]; // the same questions with tap-able answers
+  kind: CallKind;
   title?: string; // short chat title in the user's language
 };
 
@@ -39,6 +41,11 @@ const SCHEMA = {
       type: 'array',
       items: { type: 'string' },
       description: "If blocked: 1-3 safe calls Dialess could make instead, in the user's language (e.g. ask how much is owed and how to pay online).",
+    },
+    kind: {
+      type: 'string',
+      enum: ['booking', 'info', 'personal'],
+      description: 'booking = something gets agreed, changed or cancelled. info = only questions to ask (price, opening hours, availability). personal = a chat, a greeting or a message to pass on.',
     },
     title: {
       type: 'string',
@@ -66,7 +73,7 @@ const SCHEMA = {
       properties: {
         time_windows: {
           type: 'array',
-          description: 'Allowed times as local Vilnius time ranges. "Friday afternoon" = that Friday 13:00-17:00, "morning" = 08:00-12:00, "evening" = 17:00-20:00, a whole day = 08:00-20:00. Resolve relative days from today. Empty array if the request sets no time.',
+          description: 'Allowed times as time ranges in the local time of the place being called (the time zone given with "Today"). "Friday afternoon" = that Friday 13:00-17:00, "morning" = 08:00-12:00, "evening" = 17:00-20:00, a whole day = 08:00-20:00. Resolve relative days from today. Empty array if the request sets no time.',
           items: {
             type: 'object',
             properties: {
@@ -76,7 +83,7 @@ const SCHEMA = {
             required: ['from', 'to'],
           },
         },
-        max_extra_fee_eur: { type: 'number', description: 'Most the user accepts in extra fees. "no extra fees" = 0. Use the default given if the request says nothing.' },
+        max_extra_fee_eur: { type: 'number', description: 'Most the user accepts in extra fees, in US dollars (convert if they named another currency). "no extra fees" = 0. Use the default given if the request says nothing.' },
         other_provider_ok: { type: 'boolean', description: 'true if another doctor/provider is fine (e.g. "any dentist is fine").' },
         current_provider: { type: 'string', description: 'Current doctor/provider if named, else empty.' },
         must_keep: {
@@ -103,7 +110,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ['blocked', 'title', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
+  required: ['blocked', 'kind', 'title', 'business_name', 'goal', 'goal_lt', 'opening_lt', 'share_fields', 'limits', 'user_name_genitive_lt', 'current_booking', 'missing_info'],
 };
 
 const SYSTEM = `You prepare phone calls for Dialess, an app where an AI voice agent calls businesses, offices or people on behalf of the user, in the language they speak (the call language).
@@ -136,8 +143,12 @@ export async function draftCard(input: {
   callLanguage?: string;
   defaultMaxFee: number;
   businessHint?: string;
+  /** The number in E.164: its country gives the local time. */
+  to?: string;
+  /** One of several places called at once: ask to hold instead of booking. */
+  holdOnly?: boolean;
 }): Promise<CallCard> {
-  const now = nowLocal();
+  const now = nowLocal(new Date(), timeZoneForNumber(input.to));
   if (!config.claude.apiKey) return demoCard(input);
 
   const out = await claudeJson<any>({
@@ -155,8 +166,9 @@ export async function draftCard(input: {
           `User name: ${input.userName}\n` +
           `User language: ${languageName(input.userLanguage)}\n` +
           `Call language: ${languageName(input.callLanguage || 'lt')}\n` +
-          `Default max extra fee (EUR): ${input.defaultMaxFee}\n` +
+          `Default max extra fee (USD): ${input.defaultMaxFee}\n` +
           `Number to call: ${input.toNumber}${input.businessHint ? ` (${input.businessHint})` : ''}\n` +
+          (input.holdOnly ? 'Several places get this same call and the user picks one later: in goal_lt and opening_lt ask what is free and whether they can hold it for 30 minutes. Do not ask to book.\n' : '') +
           `Request:\n"""${input.requestText}"""`,
       },
     ],
@@ -167,6 +179,7 @@ export async function draftCard(input: {
     blocked_category: out.blocked_category,
     blocked_reason: out.blocked_reason || undefined,
     alternatives: Array.isArray(out.alternatives) ? out.alternatives.slice(0, 3) : [],
+    kind: ['info', 'personal'].includes(out.kind) ? out.kind : 'booking',
     business_name: String(out.business_name || input.businessHint || '').slice(0, 120),
     goal: String(out.goal || '').slice(0, 500),
     goal_lt: String(out.goal_lt || '').slice(0, 500),
@@ -208,6 +221,7 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
       blocked_category: /112|ambulance|police/.test(t) ? 'emergency' : 'payment',
       blocked_reason: 'Paying over the phone needs card details, and I never share those.',
       alternatives: ['Ask how much you owe and how you can pay online', 'Ask them to send the invoice to your email'],
+      kind: 'booking',
       business_name: input.businessHint || '',
       goal: '',
       goal_lt: '',
@@ -222,6 +236,7 @@ function demoCard(input: { requestText: string; userName: string; defaultMaxFee:
   }
   return {
     blocked: false,
+    kind: 'booking',
     business_name: input.businessHint || 'Baltic Smile Dental',
     goal: 'Move appointment from Wed 18 Nov, 10:00 to Friday 20 Nov afternoon',
     goal_lt: 'Perkelti vizitą iš trečiadienio, lapkričio 18 d., 10:00 į penktadienį, lapkričio 20 d., po pietų',

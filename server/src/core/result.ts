@@ -20,7 +20,7 @@ const SCHEMA = {
       type: 'string',
       enum: ['done', 'needs_ok', 'unsure', 'failed'],
       description:
-        'done = goal reached, inside limits, read back and confirmed with a clear yes. needs_ok = the business offered only things outside the limits and the AI said it would check and call back. unsure = something important was not heard clearly or not confirmed. failed = goal not reached and nothing changed.',
+        'done = goal reached: a booking inside the limits, read back and confirmed with a clear yes; or, on a call that only asks or passes something on, every question clearly answered or the message delivered. needs_ok = the business offered only things outside the limits and the AI said it would check and call back. unsure = something important was not heard clearly or not confirmed. failed = goal not reached and nothing changed.',
     },
     status_line: { type: 'string', description: 'Short label, e.g. "Moved · confirmed by the clinic", "Needs your OK · call paused", "Unsure · please check", "Not done · nothing changed". User language.' },
     headline: { type: 'string', description: 'The big answer, e.g. "Friday 20 Nov, 15:15". For failed: what happened, e.g. "The clinic hung up". User language.' },
@@ -34,6 +34,15 @@ const SCHEMA = {
         business: { type: 'string' },
         address: { type: 'string', description: 'Street address of the place, only if it was said on the call. Else empty.' },
         note: { type: 'string', description: 'One extra useful line, e.g. "Second part of your filling"' },
+        answers: {
+          type: 'array',
+          description: 'Every question the user wanted asked, with what the business answered, exactly as said (prices, hours, names). User language. Empty if there was nothing to ask.',
+          items: {
+            type: 'object',
+            properties: { question: { type: 'string', description: 'Short, e.g. "Price of a brake repair"' }, answer: { type: 'string', description: 'e.g. "€25". "Not answered" if they did not say.' } },
+            required: ['question', 'answer'],
+          },
+        },
         summary: { type: 'string', description: 'Two sentences on what happened, user language.' },
       },
     },
@@ -74,7 +83,7 @@ const SCHEMA = {
       type: 'object',
       description: 'Only for failed.',
       properties: {
-        reason: { type: 'string', enum: ['hung_up', 'no_answer', 'busy', 'wrong_number', 'phone_menu', 'refused', 'other'] },
+        reason: { type: 'string', enum: ['hung_up', 'no_answer', 'busy', 'wrong_number', 'phone_menu', 'voicemail', 'refused', 'other'] },
         detail: { type: 'string' },
       },
     },
@@ -87,7 +96,8 @@ const SCHEMA = {
 const SYSTEM = `You write the result of a phone call that an AI assistant made for a user, in the language the business speaks.
 You get the goal, the user's limits, every offer the AI checked against the limits (with the verdict from code), and the transcript.
 Rules:
-- A value counts as confirmed only if the AI read it back and the business clearly said yes. Otherwise use "unsure".
+- A booked value counts as confirmed only if the AI read it back and the business clearly said yes. Otherwise use "unsure".
+- Call type "info" or "personal": nothing is booked, so no read-back is needed. If the business clearly answered, or the message was passed on, the outcome is "done". The headline is the answer itself.
 - Anything heard unclearly ([unclear], line noise, two possible numbers) goes into unsure_fields. Never guess.
 - If the business offered only things outside the limits and the AI said it would call back, the outcome is "needs_ok".
 - If nothing was agreed, the outcome is "failed" and say clearly that nothing changed.
@@ -175,8 +185,8 @@ export async function writeResult(call: Call, lines: TranscriptLine[]): Promise<
         {
           role: 'user',
           content:
-            `Today: ${nowLocal().text}\nUser language: ${languageName(call.user_language)}\n` +
-            `Business: ${call.business_name}\nGoal: ${call.goal}\nCurrent booking: ${call.agent_notes?.current_booking || 'none'}\n` +
+            `Today: ${nowLocal(new Date(), timeZoneForNumber(call.to_e164)).text}\nUser language: ${languageName(call.user_language)}\n` +
+            `Business: ${call.business_name}\nGoal: ${call.goal}\nCall type: ${call.agent_notes?.kind || 'booking'}${call.agent_notes?.hold_only ? ' (only asking to hold: an offer that is held is "needs_ok", nothing is booked yet)' : ''}\nCurrent booking: ${call.agent_notes?.current_booking || 'none'}\n` +
             `Limits: ${limitsText(call.limits)}\n` +
             `Offers checked by code:\n${offers.map((o) => `- ${o.start_at ?? '?'} ${o.provider ?? ''} fee=${o.fee_eur ?? '?'} → ${o.verdict}${o.reasons.length ? ` (${o.reasons.join(' ')})` : ''}`).join('\n') || '- none'}\n` +
             `Call duration: ${call.duration_s ?? '?'} s, Twilio status: ${call.twilio_status ?? '?'}\n\n` +
@@ -209,11 +219,13 @@ export async function writeResult(call: Call, lines: TranscriptLine[]): Promise<
 
 /** Code-level guarantees on top of Claude's answer. Exported for tests. */
 export function enforceRules(
-  call: Pick<Call, 'limits'>,
+  call: Pick<Call, 'limits'> & Partial<Pick<Call, 'agent_notes'>>,
   r: Omit<ResultRow, 'call_id' | 'user_id'>,
   offers: Pick<Offer, 'verdict' | 'start_at'>[],
 ): Omit<ResultRow, 'call_id' | 'user_id'> {
   if (r.outcome !== 'done') return r;
+  // Calling several places at once only asks them to hold: the user still has to pick one.
+  if (call.agent_notes?.hold_only) return { ...r, outcome: 'needs_ok' };
   const needsTimeCheck = (call.limits?.time_windows?.length ?? 0) > 0;
   const allowed = offers.filter((o) => o.verdict === 'allowed');
 
@@ -237,6 +249,9 @@ export function enforceRules(
       unsure_fields: [...r.unsure_fields, { field: 'Time', options: [agreed, ...allowed.map((o) => o.start_at!).filter(Boolean)], evidence_user_lang: 'The final time differs from the time that was checked.' }],
     };
   }
+  // Only asking or passing something on: nothing was agreed, so there is nothing to read back.
+  const kind = call.agent_notes?.kind;
+  if ((kind === 'info' || kind === 'personal') && !needsTimeCheck && !agreed) return r;
   // No read-back with a clear yes → unsure.
   if (!r.readback?.done) {
     return {

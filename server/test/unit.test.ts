@@ -365,3 +365,57 @@ test('pricing: price follows the real cost of each number, billed per started mi
     { prefix: '+1', foreignUsd: 0.01, localUsd: 0.01, label: '+1' },
   ]);
 });
+
+test('time zones: the zone of the number called, and schedules on the user\'s own clock', async () => {
+  const { timeZoneForNumber } = await import('../src/core/numbers.ts');
+  const { checkScheduleTime, localToIso } = await import('../src/core/hours.ts');
+  const { nowLocal, isTimeZone } = await import('../src/core/time.ts');
+  assert.equal(timeZoneForNumber('+37052123456'), 'Europe/Vilnius');
+  assert.equal(timeZoneForNumber('+14155550100'), 'America/Los_Angeles');
+  assert.equal(timeZoneForNumber('+13125550100'), 'America/Chicago');
+  assert.equal(timeZoneForNumber('+16025550100'), 'America/Phoenix');
+  assert.equal(timeZoneForNumber('+12125550100'), 'America/New_York');
+  assert.match(nowLocal(new Date('2026-11-13T10:00:00Z'), 'America/Los_Angeles').text, /Friday 2026-11-13 02:00 \(Los Angeles time\)/);
+  assert.equal(localToIso('2026-11-16T09:00', 'Asia/Tokyo'), '2026-11-16T00:00:00.000Z');
+  assert.equal(localToIso('2026-07-16T09:00', 'America/New_York'), '2026-07-16T13:00:00.000Z'); // summer time
+  assert.equal(localToIso('2026-03-29T04:30'), '2026-03-29T01:30:00.000Z'); // an hour after Vilnius moves its clocks
+  const now = new Date('2026-11-13T10:00:00Z');
+  assert.equal((checkScheduleTime('2026-11-13T09:00', now) as any).code, 'in_past');
+  assert.deepEqual(checkScheduleTime('2026-11-13T09:00', now, 'America/Los_Angeles'), { ok: true, at: '2026-11-13T17:00:00.000Z' });
+  assert.ok(isTimeZone('Europe/London'));
+  assert.ok(!isTimeZone('Mars/Base') && !isTimeZone('') && !isTimeZone(5));
+});
+
+test('fees: the business\'s currency is compared with a limit in dollars', async () => {
+  const { feeInUsd } = await import('../src/core/limits.ts');
+  assert.equal(feeInUsd(10, 'USD'), 10);
+  assert.ok(feeInUsd(10, 'eur')! > 10);
+  assert.ok(feeInUsd(30, 'PLN')! < 10);
+  assert.equal(feeInUsd(0, 'XYZ'), 0);
+  assert.equal(feeInUsd(10, 'XYZ'), null);
+});
+
+test('result rules: questions need no read-back, places called together are only held', () => {
+  const base = {
+    outcome: 'done' as const, status_line: 'Answered', headline: '€25', details: {}, limit_checks: [], readback: { done: false },
+    offers: [], unsure_fields: [], failure: null, next_steps: [], hold_until: null,
+  };
+  const free = { ...limits, time_windows: [] };
+  assert.equal(enforceRules({ limits: free, agent_notes: { kind: 'info' } }, base, []).outcome, 'done');
+  assert.equal(enforceRules({ limits: free, agent_notes: { kind: 'personal' } }, base, []).outcome, 'done');
+  assert.equal(enforceRules({ limits: free, agent_notes: { kind: 'booking' } }, base, []).outcome, 'unsure');
+  assert.equal(enforceRules({ limits: free }, base, []).outcome, 'unsure'); // cards made before "kind" existed
+  // An "info" call that still agreed a time gets the full check.
+  assert.equal(enforceRules({ limits: free, agent_notes: { kind: 'info' } }, { ...base, details: { start_local: '2026-11-20T15:15' } }, []).outcome, 'unsure');
+  assert.equal(enforceRules({ limits: free, agent_notes: { kind: 'booking', hold_only: true } }, { ...base, readback: { done: true } }, []).outcome, 'needs_ok');
+});
+
+test('agent: every prompt variable is filled, and several places are only asked to hold', () => {
+  const call: any = { id: '33333333-3333-4333-8333-333333333333', call_language: 'en', to_e164: '+14155550100', business_name: 'Bistro', goal: 'Book a table', goal_lt: 'Book a table', user_language: 'en', share_fields: [], limits, agent_notes: { hold_only: true } };
+  const vars: Record<string, unknown> = dynamicVariables(call, { display_name: 'Amara Okafor' } as any);
+  for (const m of AGENT_PROMPT.matchAll(/\{\{(\w+)\}\}/g)) assert.ok(vars[m[1]!] !== undefined, `missing variable ${m[1]}`);
+  assert.match(String(vars.limits_text), /do NOT book/);
+  assert.match(String(vars.disclosure), /AI assistant calling on behalf of Amara Okafor/);
+  assert.match(String(vars.today), /Los Angeles time/);
+  assert.doesNotMatch(String(dynamicVariables({ ...call, agent_notes: {} }, null).limits_text), /do NOT book/);
+});

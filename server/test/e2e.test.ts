@@ -698,3 +698,103 @@ test('stats page: only the owner can read the numbers', async () => {
     throw err;
   }
 });
+
+test('try again is charged and counted, late scheduled calls are not dialled, places called together are held', async () => {
+  const U = '77777777-7777-4777-8777-777777777777';
+  const A = { authorization: `Bearer user-${U}`, 'content-type': 'application/json' };
+  fakes.tables.profiles!.push({ id: U, display_name: 'Amara Okafor', app_language: 'en', call_language: 'lt', default_max_fee_eur: 0 });
+  fakes.tables.caller_ids!.push({ id: crypto.randomUUID(), user_id: U, phone_e164: '+37061234577', status: 'verified', verified_at: new Date().toISOString() });
+  const { base, logs } = await startServer({ SCHEDULE_SWEEP_MS: '200', WELCOME_CREDIT_CENTS: '2000' });
+  const row = (id: string) => fakes.tables.calls!.find((c) => c.id === id)!;
+  const ledger = (id: string, kind: string) => fakes.tables.balance_ledger!.filter((l) => l.call_id === id && l.kind === kind);
+  try {
+    await api(base, 'GET', '/billing', undefined, A);
+    const id = (await api(base, 'POST', '/calls/draft', { request_text: 'Move my appointment to Friday afternoon', to: '+37052123456' }, A)).json.call.id;
+
+    // The card shows whose number is used.
+    assert.equal((await api(base, 'POST', `/calls/${id}/confirm`, undefined, A)).status, 200);
+    assert.ok(fakes.tables.call_events!.some((e) => e.call_id === id && /from your number \+370 612/.test(e.text_user_lang)));
+
+    // It connected, talked for 30 s and failed: charged once.
+    const finishFailed = async () => {
+      Object.assign(row(id), { status: 'ended', ended_at: new Date(Date.now() - 600e3).toISOString(), duration_s: 30, outcome: 'failed' });
+      if (!fakes.tables.results!.some((r) => r.call_id === id)) fakes.tables.results!.push({ call_id: id, user_id: U, outcome: 'failed' });
+      await waitFor(() => row(id).status === 'finished', 15_000);
+    };
+    await finishFailed();
+    await waitFor(() => ledger(id, 'call').length === 1);
+
+    // "Try again in 15 minutes": the same call, planned, with its attempt remembered.
+    assert.equal((await api(base, 'POST', `/calls/${id}/retry`, { in_minutes: 2 }, A)).status, 400);
+    const again = await api(base, 'POST', `/calls/${id}/retry`, { in_minutes: 15 }, A);
+    assert.equal(again.status, 200);
+    assert.equal(again.json.call.status, 'draft');
+    const inMin = (new Date(again.json.call.scheduled_for).getTime() - Date.now()) / 60_000;
+    assert.ok(inMin > 14 && inMin <= 15, `planned in ${inMin} min`);
+    assert.equal(again.json.call.agent_notes.attempt, 2);
+    assert.equal(again.json.call.agent_notes.earlier_s, 30);
+
+    // Its time comes: dialled, counted and charged as a second call.
+    const dialled = fakes.twilioCalls.length;
+    row(id).scheduled_for = new Date(Date.now() - 1000).toISOString();
+    await waitFor(() => row(id).status !== 'draft', 5_000);
+    await waitFor(() => fakes.twilioCalls.length === dialled + 1);
+    assert.equal(ledger(id, 'adjust').length, 2, 'both attempts count towards the daily limit');
+    await finishFailed();
+    await waitFor(() => ledger(id, 'call').length === 2);
+
+    // The server was down at the planned time: hours later the call is not dialled, and says why.
+    const late = (await api(base, 'POST', '/calls/draft', { request_text: 'Move my appointment to Friday afternoon', to: '+37052123456' }, A)).json.call.id;
+    const before = fakes.twilioCalls.length;
+    row(late).scheduled_for = new Date(Date.now() - 5 * 3600e3).toISOString();
+    await waitFor(() => row(late).agent_notes.schedule_problem, 5_000);
+    assert.equal(row(late).status, 'draft');
+    assert.equal(row(late).scheduled_for, null);
+    assert.equal(fakes.twilioCalls.length, before);
+
+    // A new time (on the user's own clock) clears the problem.
+    const day = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+    const s = await api(base, 'POST', `/calls/${late}/schedule`, { at: `${day}T09:00`, tz: 'Asia/Tokyo' }, A);
+    assert.equal(new Date(s.json.call.scheduled_for).toISOString(), `${day}T00:00:00.000Z`);
+    assert.equal(s.json.call.agent_notes.schedule_problem, undefined);
+
+    // Several places at once: an offer inside the limits is held, not booked.
+    const h = (await api(base, 'POST', '/calls/draft', { request_text: 'Move my appointment to Friday afternoon', to: '+37052123458', hold_only: true }, A)).json.call;
+    assert.equal(h.agent_notes.hold_only, true);
+    row(h.id).status = 'in_call';
+    const held = await (await tool(base, 'check_offer', h.id, { start: '2026-11-20T14:30', fee_eur: 0 })).json() as any;
+    assert.equal(held.result, 'allowed');
+    assert.match(held.instruction, /do NOT book/);
+    // Fees in the business's own currency are compared in dollars; an unknown currency is never accepted.
+    row(h.id).limits = { ...row(h.id).limits, max_extra_fee_eur: 10 };
+    const fee = async (b: object) => ((await (await tool(base, 'check_offer', h.id, { start: '2026-11-20T14:30', ...b })).json()) as any).result;
+    assert.equal(await fee({ fee_eur: 30, fee_currency: 'PLN' }), 'allowed');
+    assert.equal(await fee({ fee_eur: 10, fee_currency: 'GBP' }), 'outside_limits');
+    assert.equal(await fee({ fee_eur: 1, fee_currency: 'XYZ' }), 'outside_limits');
+
+    // The call that books the picked place is a normal one; letting go of a hold is only a message.
+    Object.assign(row(h.id), { status: 'finished', outcome: 'needs_ok' });
+    const offer = fakes.tables.call_offers!.find((o) => o.call_id === h.id)!;
+    const book = await api(base, 'POST', `/calls/${h.id}/callback`, { offer_id: offer.id }, A);
+    assert.equal(book.status, 201, JSON.stringify(book.json));
+    assert.equal(row(book.json.call.id).agent_notes.hold_only, undefined);
+    Object.assign(row(book.json.call.id), { status: 'finished', outcome: 'failed' });
+    const rel = await api(base, 'POST', `/calls/${h.id}/callback`, { choice: 'Release the hold', release: true }, A);
+    assert.equal(rel.json.call.agent_notes.kind, 'personal');
+    assert.deepEqual(rel.json.call.limits.time_windows, []);
+    Object.assign(row(rel.json.call.id), { status: 'finished', outcome: 'failed' });
+
+    // A call back that can't start (empty balance) leaves nothing behind.
+    fakes.tables.balance_ledger!.push({ id: crypto.randomUUID(), user_id: U, kind: 'adjust', amount_cents: -100000, ref: 'test:empty', created_at: new Date().toISOString() });
+    const n = fakes.tables.calls!.length;
+    assert.equal((await api(base, 'POST', `/calls/${h.id}/callback`, { choice: 'Book it' }, A)).status, 402);
+    assert.equal(fakes.tables.calls!.length, n);
+
+    // Notifications are saved, so they survive a restart.
+    await api(base, 'POST', '/push/subscribe', { subscription: { endpoint: 'https://push.example/1', keys: { p256dh: 'a', auth: 'b' } } }, A);
+    await waitFor(() => fakes.tables.push_subscriptions?.some((p) => p.user_id === U));
+  } catch (err) {
+    console.log(logs());
+    throw err;
+  }
+});

@@ -111,6 +111,26 @@ export function userEndedLine(lang: string, name: string): string {
   return (USER_ENDED[lang] || USER_ENDED.en!).replace('{name}', name);
 }
 
+// Said to the business when the AI voice could not connect, before hanging up.
+const TECH_ERROR: Record<string, string> = {
+  lt: 'Atsiprašome, įvyko techninė klaida. Viso gero.',
+  en: 'Sorry, there was a technical problem. Goodbye.',
+  lv: 'Atvainojiet, radās tehniska kļūda. Uz redzēšanos.',
+  et: 'Vabandust, tekkis tehniline viga. Head aega.',
+  pl: 'Przepraszamy, wystąpił problem techniczny. Do widzenia.',
+  uk: 'Вибачте, сталася технічна помилка. До побачення.',
+  ru: 'Извините, произошла техническая ошибка. До свидания.',
+  de: 'Entschuldigung, es gab ein technisches Problem. Auf Wiederhören.',
+  fr: 'Désolé, un problème technique est survenu. Au revoir.',
+  es: 'Lo sentimos, ha habido un problema técnico. Adiós.',
+  it: 'Ci scusiamo, si è verificato un problema tecnico. Arrivederci.',
+  pt: 'Desculpe, ocorreu um problema técnico. Adeus.',
+  tr: 'Üzgünüz, teknik bir sorun oluştu. İyi günler.',
+};
+export function techErrorLine(lang: string): string {
+  return TECH_ERROR[lang] || TECH_ERROR.en!;
+}
+
 // The AI's first words when it comes back after the user spoke directly: no new introduction.
 const BACK: Record<string, string> = {
   lt: 'Aš vėl čia. Kuo galiu padėti toliau?',

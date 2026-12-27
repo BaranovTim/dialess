@@ -3,10 +3,12 @@
 // JWT) for the push service, and the aes128gcm payload encryption from RFC 8291.
 //
 // The VAPID key pair is derived from TOOL_SECRET, so it stays the same across deploys with no new
-// setting. Subscriptions are kept in memory (one server instance); the website re-sends its
-// subscription each time it opens, so a restart only drops notifications until the next visit.
+// setting. Subscriptions are saved in the push_subscriptions table (supabase/push.sql), so a scheduled
+// call can still notify after a deploy. Without that table they live in memory only: the website
+// re-sends its subscription each time it opens, so a restart drops notifications until the next visit.
 import crypto from 'node:crypto';
 import { config } from '../config.ts';
+import { db, eq } from '../db.ts';
 import { log } from '../log.ts';
 
 export interface PushSub { endpoint: string; keys: { p256dh: string; auth: string } }
@@ -62,23 +64,44 @@ export function encrypt(sub: PushSub, payload: string): Buffer {
 }
 
 const subs = new Map<string, PushSub[]>();
+const loaded = new Set<string>(); // users whose saved subscriptions were read since the server started
+
+/** Database work here is a bonus on top of the in-memory list: it never fails a request. */
+const quietly = (p: Promise<unknown>) => void p.catch((e: any) => log.warn('push_subscriptions not available (run supabase/push.sql)', e?.message));
+
+async function loadSaved(userId: string) {
+  if (loaded.has(userId)) return;
+  loaded.add(userId);
+  try {
+    const rows = await db.select<{ endpoint: string; keys: PushSub['keys'] }>('push_subscriptions', { user_id: eq(userId), select: 'endpoint,keys', order: 'created_at.desc', limit: 5 });
+    const now = subs.get(userId) || [];
+    subs.set(userId, [...rows.filter((r) => !now.some((s) => s.endpoint === r.endpoint)), ...now].slice(-5));
+  } catch (e: any) {
+    log.warn('push_subscriptions not available (run supabase/push.sql)', e?.message);
+  }
+}
+
 export function subscribe(userId: string, sub: PushSub) {
   if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error('bad subscription');
   const list = (subs.get(userId) || []).filter((s) => s.endpoint !== sub.endpoint);
   list.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
   subs.set(userId, list.slice(-5));
+  quietly(db.upsert('push_subscriptions', { endpoint: sub.endpoint, user_id: userId, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, 'endpoint'));
 }
 export function unsubscribeAll(userId: string) {
-  subs.delete(userId);
+  subs.delete(userId); // the saved rows go with the account (cascade)
 }
 export function unsubscribe(userId: string, endpoint: string) {
   subs.set(userId, (subs.get(userId) || []).filter((s) => s.endpoint !== endpoint));
+  quietly(db.delete('push_subscriptions', { user_id: eq(userId), endpoint: eq(endpoint) }));
 }
 
 /** Sends a notification to every browser/phone the user turned notifications on in. Never throws. */
 export async function notifyUser(userId: string, msg: { title: string; body: string; url: string; tag?: string }) {
+  if (config.simulateCalls) return;
+  await loadSaved(userId);
   const list = subs.get(userId) || [];
-  if (!list.length || config.simulateCalls) return;
+  if (!list.length) return;
   const payload = JSON.stringify(msg);
   await Promise.all(list.map(async (s) => {
     try {

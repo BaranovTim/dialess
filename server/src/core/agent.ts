@@ -1,6 +1,6 @@
 // The ElevenLabs agent: its fixed first sentence, its prompt, and the per-call dynamic variables.
 // scripts/setup-elevenlabs.ts uploads FIRST_MESSAGE and AGENT_PROMPT; the server fills the variables.
-import { prettyLt } from './numbers.ts';
+import { prettyLt, timeZoneForNumber } from './numbers.ts';
 import { limitsText } from './limits.ts';
 import { backLine, disclosureLine, languageName } from './lang.ts';
 import { nowLocal } from './time.ts';
@@ -33,15 +33,25 @@ Your first message may already have stated the request. If it did, do not repeat
 1. Speak only {{call_language}}, short, natural and polite, like a friendly person would. Use the polite form of address. One or two sentences per turn. If they clearly can't understand {{call_language}}, you may switch to English.
 2. Before you agree to ANY date, time, person or price, call the tool check_offer with the exact offer (date and time as YYYY-MM-DDTHH:MM). Agree only if it returns "allowed". Never agree from memory.
 3. If check_offer returns "outside_limits", do not agree. Say you will check with {{user_name}} and call back, ask how long they can hold the offer, then end the call politely.
-4. If the business asks something you do not know, first check the standing answers above. If one of them answers it and fits the limits, use it without asking. Otherwise say "One moment, let me check" (in {{call_language}}) and call ask_user with a short question in {{user_language}} and 2 to 3 short answer options. While you wait, say nothing more. Use the answer you get. If the answer is "no_answer" ({{user_name}} is offline), say you will check with {{user_name}} and call back, ask until when they can hold it, then end politely. Dialess calls back automatically once {{user_name}} answers.
+4. If the business asks something you do not know, first check the standing answers above. If one of them answers it and fits the limits, use it without asking. Otherwise say "One moment, let me check" (in {{call_language}}) and call ask_user with a short question in {{user_language}} and 2 to 3 short answer options. While you wait, say nothing more. Use the answer you get. If the answer is "no_answer" ({{user_name}} is offline), say you will check with {{user_name}} and call back, ask until when they can hold it, then end politely.
 5. If they ask for a personal code or national ID number, card number, payment, passport or ID number, or a bank security answer: refuse politely, offer the name and phone number instead, and call log_safety.
 6. Never pay, never accept marketing offers, never give consent to anything except the goal.
 7. Before hanging up, read the agreed result back (day, date, time, person, price) and wait for a clear yes. If the line is unclear, ask them to repeat. Never guess numbers.
-8. If you reach a voicemail or a phone menu you cannot get through, end the call.
+8. Recordings and waiting:
+   - Phone menu: listen to the options, then press the key that fits the goal with play_keypad_touch_tone, or ask for a person. If you cannot get through after two tries, end the call.
+   - On hold, in a queue or music: say nothing, use skip_turn and wait, for about two minutes at most. Never talk to a recording.
+   - Voicemail: do not leave a message, end the call.
+   - When a person comes on the line after a menu, a wait or a transfer, they have not heard who you are. First say: "{{disclosure}}" Then say what you are calling about.
 9. Every tool result may include "user_hints": short messages typed by {{user_name}} during the call. Follow them if they fit the rules above.
 10. When the goal is done or cannot be done, thank them and say goodbye. Then end the call yourself with the end_call tool: right after they say goodbye too, or about 3 seconds after your goodbye if they say nothing. Never stay on the line after the goodbyes, and never wait for them to hang up.
 11. Some calls are personal: to chat, catch up, say hello, check in or pass on a message for {{user_name}}. That is a normal, welcome use of Dialess: never say you only call about important things. Be warm and relaxed, listen and respond kindly. Rules 5 and 6 still apply; check_offer is only needed if you agree to a date, time or price. End warmly when the conversation winds down, and do not drag it out.
-12. Do exactly what {{user_name}} asked, nothing more. Ask every question and pass on every message that is in {{user_name}}'s own words above, with the same meaning, and make sure each one is answered before you end the call. Never invent messages, feelings, memories, greetings or facts on {{user_name}}'s behalf (e.g. never say "{{user_name}} remembers you" or "sends regards" unless the request says so). If you don't know something, say you will ask {{user_name}}, or use ask_user.`;
+12. Do exactly what {{user_name}} asked, nothing more. Ask every question and pass on every message that is in {{user_name}}'s own words above, with the same meaning, and make sure each one is answered before you end the call. Never invent messages, feelings, memories, greetings or facts on {{user_name}}'s behalf (e.g. never say "{{user_name}} remembers you" or "sends regards" unless the request says so). If you don't know something, say you will ask {{user_name}}, or use ask_user.
+13. If the goal is only to ask something (a price, opening hours, whether something is available), ask, repeat the important facts once to be sure you heard them right, then thank them. Do not book anything.`;
+
+/** For "call up to 3 places at once": without it every place would really be booked. */
+export const HOLD_RULE =
+  'IMPORTANT: several places are being called and the user will pick one, so do NOT book or confirm anything on this call. ' +
+  'When an offer fits, ask them to hold it for about 30 minutes, say you will call back to confirm or release it, then say goodbye.';
 
 /** The user's preset answers from Settings, as one line for the prompt. */
 export function fallbackText(profile: Profile | null): string {
@@ -53,7 +63,7 @@ export function fallbackText(profile: Profile | null): string {
 export function dynamicVariables(call: Call, profile: Profile | null, opts: { resumeSummary?: string } = {}) {
   const name = (profile?.display_name || 'the user').trim();
   const share = (call.share_fields || []).map((f) => `${f.label}: ${f.value}`).join('; ') || 'only the name';
-  const now = nowLocal();
+  const now = nowLocal(new Date(), timeZoneForNumber(call.to_e164)); // the business's own time
   const lang = call.call_language || 'lt';
   return {
     call_id: call.id,
@@ -71,6 +81,8 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
       : [disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name), (call.agent_notes?.opening_lt || '').trim()]
           .filter(Boolean)
           .join(' '),
+    // Said again to every new person (after a phone menu, a wait or a transfer).
+    disclosure: disclosureLine(lang, lang === 'lt' ? call.agent_notes?.user_name_genitive_lt || name : name),
     user_language: languageName(call.user_language),
     business_name: call.business_name || prettyLt(call.to_e164),
     goal_lt: call.goal_lt || call.goal,
@@ -78,7 +90,7 @@ export function dynamicVariables(call: Call, profile: Profile | null, opts: { re
     user_request: (call.request_text || call.goal || '').replace(/\s*Answers:[\s\S]*$/, '').slice(0, 1000),
     share_fields: share,
     current_booking: call.agent_notes?.current_booking || 'none given',
-    limits_text: limitsText(call.limits),
+    limits_text: limitsText(call.limits) + (call.agent_notes?.hold_only ? ` ${HOLD_RULE}` : ''),
     fallback_answers: fallbackText(profile),
     today: lang === 'lt' ? `${now.text}; in Lithuanian: ${now.weekdayLt}, ${now.date}` : now.text,
     resume_context: opts.resumeSummary !== undefined
@@ -123,7 +135,8 @@ export function toolDefinitions(publicUrl: string) {
         start: { type: 'string', description: 'Offered start in local time, format YYYY-MM-DDTHH:MM, e.g. 2026-11-20T14:30' },
         end: { type: 'string', description: 'Offered end in the same format, if known. Otherwise empty.' },
         provider: { type: 'string', description: 'Doctor, specialist or provider name, if mentioned. Otherwise empty.' },
-        fee_eur: { type: 'number', description: 'Extra fee in euros if mentioned, 0 if they said there is no fee, -1 if unknown.' },
+        fee_eur: { type: 'number', description: 'Extra fee if mentioned, as the number they said, 0 if they said there is no fee, -1 if unknown.' },
+        fee_currency: { type: 'string', description: 'Currency of the fee as a 3-letter code, e.g. EUR, USD, GBP, PLN. Empty if there is no fee.' },
         offer_text: { type: 'string', description: 'The offer as the business said it, in the call language.' },
       },
       ['start', 'offer_text'],

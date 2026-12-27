@@ -36,7 +36,18 @@ export type AgentNotes = {
   /** Set when the AI looked the place up on the web because the user gave no number. */
   address?: string;
   found_by_ai?: boolean;
+  /** What kind of call this is: only a booking needs an agreed, read-back result to count as done. */
+  kind?: CallKind;
+  /** One of several places called at once: ask to hold, never book. */
+  hold_only?: boolean;
+  /** "Try again" reuses the call: which attempt this is (from 2), and the talk time of the earlier ones. */
+  attempt?: number;
+  earlier_s?: number;
+  /** Why a scheduled call did not happen, shown on its card. */
+  schedule_problem?: string;
 };
+
+export type CallKind = 'booking' | 'info' | 'personal';
 
 /** A short question asked BEFORE the call card, when the request misses something the call needs. */
 export type Clarify = { question: string; options: string[] };

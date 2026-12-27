@@ -1,4 +1,5 @@
 // Webhooks Twilio calls. Every request is checked against X-Twilio-Signature.
+import { techErrorLine } from '../core/lang.ts';
 import { config } from '../config.ts';
 import { db, eq } from '../db.ts';
 import { forbidden, type Req, type Router } from '../http.ts';
@@ -79,8 +80,8 @@ export function registerTwilioRoutes(r: Router) {
     } catch (e: any) {
       log.error('register-call failed', e?.message);
       await addEvent(call, { kind: 'system', text_user_lang: "The AI voice couldn't connect. The call was ended.", meta: { type: 'error' } });
-      // "Sorry, a technical problem. We will call back later."
-      return xml(twilio.twimlHangup('Atsiprašome, įvyko techninė klaida. Paskambinsime vėliau.'));
+      const lang = call.call_language || 'lt';
+      return xml(twilio.twimlHangup(techErrorLine(lang), lang));
     }
 
     if (!resume) {
@@ -92,10 +93,9 @@ export function registerTwilioRoutes(r: Router) {
       }
       const startedAt = new Date().toISOString();
       const moved = await moveTo(call.id, 'in_call', { started_at: startedAt, twilio_status: 'in-progress' });
-      const hhmm = new Date().toLocaleTimeString('en-GB', { timeZone: config.timezone, hour: '2-digit', minute: '2-digit' });
       await addEvent(moved ?? { ...call, started_at: startedAt }, {
         kind: 'system',
-        text_user_lang: `Call started ${hhmm} · audio is not recorded`,
+        text_user_lang: 'Call started · audio is not recorded',
         meta: { type: 'started' },
       });
     }

@@ -103,8 +103,26 @@ const TZ_BY_PREFIX: [string, string][] = [
   ['+84', 'Asia/Ho_Chi_Minh'], ['+61', 'Australia/Sydney'], ['+64', 'Pacific/Auckland'], ['+1', 'America/New_York'], ['+52', 'America/Mexico_City'],
   ['+55', 'America/Sao_Paulo'], ['+54', 'America/Argentina/Buenos_Aires'],
 ];
+// The US and Canada share +1 but span many zones, so those go by area code. Anything not listed is Eastern.
+const NANP_TZ: [string, string][] = [
+  ['America/Chicago',
+    '205 251 256 334 659 938 479 501 870 316 620 785 913 270 364 225 318 337 504 985 218 320 507 612 651 763 952 228 601 662 769 ' +
+    '314 417 573 636 660 816 975 308 402 531 701 405 539 572 580 918 605 615 629 731 901 931 210 214 254 281 325 346 361 409 430 432 469 ' +
+    '512 682 713 726 737 806 817 830 832 903 936 940 945 956 972 979 217 224 309 312 331 447 464 618 630 708 730 773 779 815 847 872 ' +
+    '262 274 414 534 608 715 920 319 515 563 641 712 448 850 219 204 431'],
+  ['America/Regina', '306 639'],
+  ['America/Denver', '303 719 720 970 983 208 986 406 505 575 385 435 801 307 915 368 403 587 780 825'],
+  ['America/Phoenix', '480 520 602 623 928'],
+  ['America/Los_Angeles',
+    '209 213 279 310 323 341 350 408 415 424 442 510 530 559 562 619 626 628 650 657 661 669 707 714 747 760 805 818 820 831 840 858 ' +
+    '909 916 925 949 951 702 725 775 458 503 541 971 206 253 360 425 509 564 236 250 604 672 778'],
+  ['America/Anchorage', '907'], ['Pacific/Honolulu', '808'], ['America/Halifax', '506 782 902'], ['America/St_Johns', '709'],
+];
+const NANP = new Map(NANP_TZ.flatMap(([tz, codes]) => codes.split(' ').map((c): [string, string] => [c, tz])));
+
 export function timeZoneForNumber(e164: string | null | undefined, fallback = 'Europe/Vilnius'): string {
   if (!e164) return fallback;
+  if (/^\+1\d{10}$/.test(e164)) return NANP.get(e164.slice(2, 5)) ?? 'America/New_York';
   let best: [string, string] | null = null;
   for (const p of TZ_BY_PREFIX) if (e164.startsWith(p[0]) && (!best || p[0].length > best[0].length)) best = p;
   return best ? best[1] : fallback;
