@@ -811,3 +811,9 @@ svg.i { stroke-width: 1.6; }
   .pr { grid-template-columns: 62px minmax(0, 1fr) auto; }
 }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: .6; } }
+
+/* An earlier plan, folded into three dots after a newer one arrived. */
+.fold-dots { display: inline-flex; gap: 5px; align-items: center; height: 22px; padding: 0 10px; margin-left: -10px; border-radius: 999px; transition: background .2s var(--ease); }
+.fold-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+.fold-dots:hover { background: var(--surface-2); }
+.fold-dots.open { margin-bottom: 6px; }

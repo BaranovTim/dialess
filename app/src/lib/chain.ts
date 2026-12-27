@@ -24,8 +24,9 @@ export function lastOf(calls: Call[], c: Call): Call {
 export function userSaid(c: Call): { main: string; answers?: string } {
   const n = (c.agent_notes || {}) as any;
   const raw: string = n.user_said || (c.parent_call_id && (/Call back: ([\s\S]*)$/.exec(c.goal || '') || [])[1]) || c.request_text || '';
-  const m = /^([\s\S]*?)\s*\nAnswers: ([\s\S]*)$/.exec(raw);
+  const m = /^([\s\S]*?)\s*(?:^|\n)Answers: ([\s\S]*)$/.exec(raw);
   if (!m) return { main: raw };
+  if (!m[1].trim()) return { main: m[2].split('; ').map((x) => x.replace(/^[\s\S]*?→\s*/, '')).join(' · ') };
   return { main: m[1], answers: m[2].split('; ').map((x) => x.replace(/^[\s\S]*?→\s*/, '')).join(' · ') };
 }
 

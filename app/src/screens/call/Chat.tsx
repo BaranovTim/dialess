@@ -4,7 +4,7 @@
 // when tapped. The card stays after the call with its status, the result arrives as a message,
 // and you can carry on from there at any time. Same flow as the website (web/js/app.js).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, TextInput, View } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, Share, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -155,7 +155,9 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
   useEffect(() => { if (q) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); }, [q?.id]);
 
   // ---- moving on in the chat: every new call is created first, then the chat follows it.
-  const follow = async (newId: string) => { await refreshCalls(); setPending(null); router.setParams({ id: newId }); };
+  const soft = () => LayoutAnimation.configureNext(LayoutAnimation.create(320, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
+  const follow = async (newId: string) => { await refreshCalls(); soft(); setPending(null); router.setParams({ id: newId }); };
+  const [unfold, setUnfold] = useState<Record<string, boolean>>({});
   const run = async (show: { text: string; note: string | null } | null, fn: () => Promise<void>) => {
     if (show) setPending(show);
     try { await fn(); } catch (e: any) {
@@ -218,7 +220,8 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
         const href = await draftGroup(api!, text, pg.places, extra, c.id); await refreshCalls(); router.replace(href as any);
       });
     }
-    return draft(text, c, { replaces: c.id, shown: shown.join(' · ') });
+    // Your answers are a new message under the questions: nothing earlier in the chat is replaced.
+    return draft('Answers: ' + answers.join('; '), c, { follow: true, shown: shown.join(' · ') });
   };
   const send = async () => {
     const text = box.trim();
@@ -236,7 +239,7 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
       else if (m.k === 'later') await answerLater(active, text);
       else if (m.k === 'choice') await callback(c, { choice: text }, text);
       else if (m.k === 'clarify') await clarify(active, text);
-      else if (m.k === 'redraft') await draft(userSaid(c).main.replace(/[.\s]*$/, '') + '. ' + text, c, { replaces: c.id, shown: text });
+      else if (m.k === 'redraft') await draft(text, c, { follow: true });
       else await draft(text, c, { follow: true });
     } finally { setSending(false); }
   };
@@ -272,7 +275,8 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
             {last ? <Small style={{ marginTop: 10 }}>Or type the answer below.</Small> : null}
           </View>
         )]);
-      } else items.push(['d' + cid, <Plan b={b} last={last} onCall={() => confirm(b)} ownNumber={ownNumber} callerText={callerText} wantSchedule={wantSchedule} />]);
+      } else items.push(['d' + cid, <Plan b={b} last={last} onCall={() => confirm(b)} ownNumber={ownNumber} callerText={callerText} wantSchedule={wantSchedule}
+        folded={!last && !unfold[cid]} onFold={() => { tap(); soft(); setUnfold({ ...unfold, [cid]: !unfold[cid] }); }} />]);
       return;
     }
     const back = !!(c.parent_call_id && /Call back:/.test(c.goal || ''));
@@ -332,7 +336,17 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
 }
 
 // ---- before the call: the plan, with one Call button. Nothing is dialled before it.
-function Plan({ b, last, onCall, ownNumber, callerText, wantSchedule }: { b: Bundle; last: boolean; onCall: () => any; ownNumber: boolean; callerText: string; wantSchedule?: boolean }) {
+// Three small dots: an earlier plan, folded after a newer one arrived. A tap opens or folds it.
+function FoldDots({ onPress, label }: { onPress: () => void; label: string }) {
+  const { t } = useApp();
+  return (
+    <Pressable onPress={onPress} hitSlop={10} accessibilityRole="button" accessibilityLabel={label} style={{ flexDirection: 'row', gap: 5, alignSelf: 'flex-start', paddingVertical: 8, paddingRight: 12 }}>
+      {[0, 1, 2].map((i) => <View key={i} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: t.muted }} />)}
+    </Pressable>
+  );
+}
+
+function Plan({ b, last, onCall, ownNumber, callerText, wantSchedule, folded, onFold }: { b: Bundle; last: boolean; onCall: () => any; ownNumber: boolean; callerText: string; wantSchedule?: boolean; folded?: boolean; onFold?: () => void }) {
   const { t, api } = useApp();
   const c = b.call, L = c.limits || ({} as any);
   const [price, setPrice] = useState<number | null>(null);
@@ -350,8 +364,10 @@ function Plan({ b, last, onCall, ownNumber, callerText, wantSchedule }: { b: Bun
   const head = c.scheduled_for
     ? <Say>Scheduled. I'll call <B>{c.business_name || pretty(c.to_e164)}</B> {schedText(c.scheduled_for)}.</Say>
     : <Say>{lead(c.id, ['Sounds good.', 'Got it.', 'On it.'])} Here's what I'll do.</Say>;
+  if (folded) return <FoldDots onPress={onFold!} label="Show the earlier plan" />;
   return (
     <View>
+      {!last && onFold ? <FoldDots onPress={onFold} label="Fold the earlier plan" /> : null}
       {head}
       <Panel style={{ marginTop: 12, paddingHorizontal: 16, paddingVertical: 4 }}>
         {row('Calling', <View><T w={500} size={14.5}>{c.business_name || 'Unknown business'}</T><Small>{pretty(c.to_e164)}</Small></View>, true)}

@@ -153,6 +153,10 @@ export function registerAppRoutes(r: Router) {
     // unless the message names another number, and the AI writes the card knowing what happened before.
     const followId = optString(req.body.follow_up_of, 'follow_up_of', 64);
     const earlier = followId ? await loadOwnCall(followId, user.id) : null;
+    // A new message under a plan that was planned for later: that earlier plan must not dial by itself any more.
+    if (earlier && earlier.status === 'draft' && earlier.scheduled_for) {
+      await db.update('calls', { id: eq(earlier.id), status: eq('draft') }, { scheduled_for: null }).catch(() => {});
+    }
     if (earlier && !toRaw.replace(/[^0-9]/g, '')) {
       toRaw = earlier.to_e164;
       businessHint = businessHint || earlier.business_name;

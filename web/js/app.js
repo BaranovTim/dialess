@@ -833,7 +833,12 @@
       wrap.innerHTML = bl[1];
       var fresh = wrap.firstElementChild;
       fresh.setAttribute('data-k', bl[0]); fresh._html = bl[1];
-      if (node) { var o = node.querySelector('.tr-body'); node.replaceWith(fresh); keepTrScroll(o, fresh.querySelector('.tr-body')); }
+      if (node && v.painted && fresh.classList.contains('folded') && !node.classList.contains('folded')) { foldAway(node, fresh, bl[1]); prevNode = node; return; }
+      else if (node) {
+        var o = node.querySelector('.tr-body'), wasFolded = node.classList.contains('folded');
+        node.replaceWith(fresh); keepTrScroll(o, fresh.querySelector('.tr-body'));
+        if (wasFolded && v.painted) unfold(fresh);
+      }
       else {
         // The message you just sent comes back from the server: it is already on screen, so it doesn't slide in again.
         var echo = (gone['p-u'] && gone['p-u']._html === bl[1]) || (wasPending && bl[1] === userMsg(wasPending));
@@ -848,6 +853,24 @@
     v.painted = true;
     tick();
     updateBox();
+  }
+  // The earlier plan shrinks into three dots: its height eases down and it fades, then the dots fade in.
+  function foldAway(node, fresh, html) {
+    node._html = html; // already on its way: the next poll leaves it alone
+    var h = node.offsetHeight;
+    node.style.height = h + 'px'; node.style.overflow = 'hidden';
+    void node.offsetHeight;
+    node.style.transition = 'height .34s var(--ease), opacity .22s var(--ease)';
+    node.style.height = '22px'; node.style.opacity = '0';
+    setTimeout(function () { if (node.parentNode) { node.replaceWith(fresh); fresh.classList.add('enter'); } }, 340);
+  }
+  function unfold(el) {
+    var h = el.scrollHeight;
+    el.style.height = '22px'; el.style.overflow = 'hidden'; el.style.opacity = '0';
+    void el.offsetHeight;
+    el.style.transition = 'height .34s var(--ease), opacity .3s var(--ease)';
+    el.style.height = h + 'px'; el.style.opacity = '1';
+    setTimeout(function () { el.style.height = ''; el.style.overflow = ''; el.style.transition = ''; }, 360);
   }
   function keepTrScroll(o, f) {
     if (!f) return;
@@ -864,8 +887,9 @@
   function userSaid(c) {
     var n = c.agent_notes || {};
     var raw = n.user_said || (c.parent_call_id && (/Call back: ([\s\S]*)$/.exec(c.goal || '') || [])[1]) || c.request_text || '';
-    var m = /^([\s\S]*?)\s*\nAnswers: ([\s\S]*)$/.exec(raw);
+    var m = /^([\s\S]*?)\s*(?:^|\n)Answers: ([\s\S]*)$/.exec(raw);
     if (!m) return { main: raw };
+    if (!m[1].trim()) return { main: m[2].split('; ').map(function (x) { return x.replace(/^[\s\S]*?→\s*/, ''); }).join(' · ') };
     return { main: m[1], answers: m[2].split('; ').map(function (x) { return x.replace(/^[\s\S]*?→\s*/, ''); }).join(' · ') };
   }
 
@@ -949,7 +973,12 @@
       (missing.length && ed ? '<p class="note">' + missing.map(esc).join(' ') + ' Edit the goal to add it.</p>' : '');
     var head = c.scheduled_for ? 'Scheduled. I\'ll call <b>' + esc(nameOf(c)) + '</b> ' + esc(schedText(c.scheduled_for)) + '.'
       : lead(c.id, ['Sounds good.', 'Got it.', 'On it.']) + ' Here\'s what I\'ll do.';
-    return aiMsg('<p>' + head + '</p><div class="plan">' + rows + '</div>' + notes + (last ? planActions(c) : ''));
+    // A newer plan came after this one: it folds into three dots. A tap opens it again.
+    if (!last && !(S.view && S.view.unfold && S.view.unfold[c.id])) {
+      return '<div class="m ai folded"><button class="fold-dots" data-act="plan-toggle" data-id="' + esc(c.id) + '" aria-label="Show the earlier plan" title="Show the earlier plan"><i></i><i></i><i></i></button></div>';
+    }
+    return aiMsg((last ? '' : '<button class="fold-dots open" data-act="plan-toggle" data-id="' + esc(c.id) + '" aria-label="Fold the earlier plan" title="Fold"><i></i><i></i><i></i></button>') +
+      '<p>' + head + '</p><div class="plan">' + rows + '</div>' + notes + (last ? planActions(c) : ''));
   }
   function planActions(c) {
     if (c.scheduled_for || S.edit === 'schedule') return scheduleBlock(c);
@@ -1124,10 +1153,10 @@
     });
     if (typed) { answers.push((qs.length === 1 ? qs[0].question : 'Also') + ' → ' + typed); shown.push(typed); }
     if (!answers.length) return toast('Pick an answer, or type it below.');
-    var text = c.request_text.replace(/\s*\nAnswers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; ');
     var pg = S.pendingGroup;
-    if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(text, pg.places, c.id); }
-    return chatDraft(text, c, { replaces: c.id, shown: shown.join(' · ') });
+    if (pg && pg.firstId === c.id) { S.pendingGroup = null; return draftGroup(c.request_text.replace(/\s*\nAnswers:[\s\S]*$/, '') + '\nAnswers: ' + answers.join('; '), pg.places, c.id); }
+    // Your answers are a new message under the questions: nothing earlier in the chat is replaced.
+    return chatDraft('Answers: ' + answers.join('; '), c, { follow: true, shown: shown.join(' · ') });
   }
   function tick() {
     document.querySelectorAll('[data-timer]').forEach(function (t) {
@@ -2377,6 +2406,7 @@
       var l = $('#mutelabel'); if (l) l.textContent = Voice.muted ? 'Unmute' : 'Mute';
     },
     pick: function (el) { S.pick = el.dataset.id; renderChat(); },
+    'plan-toggle': function (el) { var v = S.view; if (!v) return; v.unfold = v.unfold || {}; v.unfold[el.dataset.id] = !v.unfold[el.dataset.id]; renderChat(); },
     'tr-toggle': function (el) { var v = S.view; if (!v) return; v.open[el.dataset.id] = !v.open[el.dataset.id]; renderChat(); },
     // The same call again, as a new call in this chat. "Try again" is the tap that confirms it.
     again: async function (el) {
@@ -2686,7 +2716,7 @@
           await refreshList(); return goChat(nc.id);
         }
         if (m.k === 'clarify') return await clarifyAnswer($('form[data-form=clarify]'), text);
-        if (m.k === 'redraft') return await chatDraft(userSaid(c).main.replace(/[.\s]*$/, '') + '. ' + text, c, { replaces: c.id, shown: text });
+        if (m.k === 'redraft') return await chatDraft(text, c, { follow: true });
         return await chatDraft(text, c, { follow: true });
       } catch (e) { if (!ta.value) { ta.value = text; if (ta._grow) ta._grow(); } throw e; }
     },
