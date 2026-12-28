@@ -135,7 +135,7 @@ export type ChatTurn = { intent: 'call' | 'chat'; answer: string; offer: string;
 export async function chatOrCall(opts: { text: string; country: string; language: string }): Promise<ChatTurn> {
   const started = Date.now();
   const tools = [
-    { type: 'web_search_20260209', name: 'web_search', max_uses: 6 },
+    { type: 'web_search_20260209', name: 'web_search', max_uses: 4 },
     {
       name: 'reply',
       description: 'Say whether the user wants a phone call made, and if not, answer them.',

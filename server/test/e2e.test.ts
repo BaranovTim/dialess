@@ -143,6 +143,12 @@ test('live call: card → confirm → webhooks → tools → result → delete',
     assert.equal((await api(base, 'POST', `/calls/${pay.json.call.id}/confirm`)).status, 409); // blocked never dials
 
     // 04 call card
+    // A question with no number is answered in the chat, never as a call card, and never dials.
+    const ask = await api(base, 'POST', '/calls/draft', { request_text: 'Which cafe near PSU can I sit in?' });
+    assert.equal(ask.status, 201, JSON.stringify(ask.json));
+    assert.equal(ask.json.chat, true);
+    assert.equal(ask.json.call.status, 'blocked');
+    assert.match(ask.json.call.agent_notes.reply, /Coffee Time/);
     const d = await api(base, 'POST', '/calls/draft', { request_text: 'Move my dentist visit on Wednesday to Friday afternoon. Any dentist is fine, but no extra fees.', to: '+370 5 212 3456' });
     assert.equal(d.status, 201, JSON.stringify(d.json));
     const call = d.json.call;

@@ -1143,6 +1143,7 @@
     var num = (/(\+?\d[\d ().-]{6,}\d)/.exec(o.shown || text) || [])[1] || '';
     v.pending = { text: o.shown || text, note: o.intent === 'call' ? 'Writing the plan…' : 'One moment…' };
     renderChat();
+    if (o.intent !== 'call') slowNote(v);
     var d;
     try {
       d = await Api.draft(text, num || (o.follow ? '' : c.to_e164), num ? '' : (o.follow ? '' : c.business_name), o.replaces, lastCallLang(), { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined), intent: o.intent, said: o.intent === 'call' ? o.shown : undefined });
@@ -2584,6 +2585,12 @@
       pending: { text: text, note: n > 1 ? 'Planning ' + n + ' calls…' : finding ? 'One moment…' : lead(text, ['Sounds good, one moment…', 'On it…']) } };
     renderChat();
     S.view.painted = true;
+    slowNote(S.view);
+  }
+  // A question can take a few seconds (the AI checks the web): say so, so the dots don't look stuck.
+  function slowNote(v) {
+    var p = v.pending;
+    setTimeout(function () { if (S.view === v && v.pending === p && p && p.note) { p.note = 'Checking on the web…'; renderChat(); } }, 4000);
   }
   async function draft(text, to, business, replaces) {
     if (S.route.name === 'home' || S.route.name === 'call') showDrafting(text, 1, !digits(to));

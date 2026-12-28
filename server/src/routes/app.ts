@@ -187,7 +187,11 @@ export function registerAppRoutes(r: Router) {
       });
       if (turn && turn.intent === 'chat' && turn.answer) {
         const [call] = await db.insert<Call>('calls', {
-          ...base,
+          user_id: user.id,
+          request_text: earlier ? said : masked.text,
+          parent_call_id: earlier?.id ?? null,
+          caller_id_id: caller?.id ?? null,
+          user_language: userLanguage,
           business_name: '',
           to_e164: '',
           status: 'blocked',

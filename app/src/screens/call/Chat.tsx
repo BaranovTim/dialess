@@ -160,6 +160,8 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
   const [unfold, setUnfold] = useState<Record<string, boolean>>({});
   const run = async (show: { text: string; note: string | null } | null, fn: () => Promise<void>) => {
     if (show) setPending(show);
+    // A question can take a few seconds (the AI checks the web): say so, so the dots don't look stuck.
+    if (show && show.note === 'One moment…') setTimeout(() => setPending((p) => (p && p.note === 'One moment…' ? { ...p, note: 'Checking on the web…' } : p)), 4000);
     try { await fn(); } catch (e: any) {
       setPending(null);
       if (e?.code === 'insufficient_balance') { toast(e.message); router.push('/balance'); return; }

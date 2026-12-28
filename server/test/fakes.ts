@@ -75,6 +75,13 @@ function claudeAnswer(body: any): any {
   const tool = body.tools?.[0]?.name;
   const userText = String(body.messages?.[0]?.content ?? '');
   const toolUse = (input: any) => ({ content: [{ type: 'tool_use', name: tool, input }] });
+  // The chat's first look at a message (web search + reply): a question gets an answer, anything else is a call.
+  if ((body.tools || []).some((t: any) => t.name === 'reply')) {
+    const q = /\?\s*$/.test(userText) && !/call the place/i.test(userText);
+    return { content: [{ type: 'tool_use', name: 'reply', input: q
+      ? { intent: 'chat', answer: 'Coffee Time, 25 Oktyabrya 104, is about 200 m away.\nShould I call them?', offer: 'Call Coffee Time', call_request: 'Call Coffee Time and ask for a free table', title: 'Coffee near PSU' }
+      : { intent: 'call', answer: '', offer: '', call_request: '', title: '' } }] };
+  }
   if (tool === 'call_card') {
     if (/pay|card/i.test(userText)) {
       return toolUse({
