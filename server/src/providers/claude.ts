@@ -80,7 +80,7 @@ export type FoundPlace = { found: boolean; business_name: string; phone: string;
 export async function findPlace(opts: { request: string; country: string; city?: string; language: string }): Promise<FoundPlace> {
   const started = Date.now();
   const tools = [
-    { type: 'web_search_20260209', name: 'web_search', max_uses: 5 },
+    { type: 'web_search_20250305', name: 'web_search', max_uses: 4 },
     {
       name: 'place',
       description: 'Report the place to call and its phone number.',
@@ -135,7 +135,7 @@ export type ChatTurn = { intent: 'call' | 'chat'; answer: string; offer: string;
 export async function chatOrCall(opts: { text: string; country: string; language: string }): Promise<ChatTurn> {
   const started = Date.now();
   const tools = [
-    { type: 'web_search_20260209', name: 'web_search', max_uses: 4 },
+    { type: 'web_search_20250305', name: 'web_search', max_uses: 3 },
     {
       name: 'reply',
       description: 'Say whether the user wants a phone call made, and if not, answer them.',
