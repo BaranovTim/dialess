@@ -10,3 +10,6 @@ The site video is recorded from the real web app in demo mode (nothing is dialle
    and bump `V` in `web/js/landing.js` so browsers fetch the new file.
 
 Captions live in `stage.html` (CAPS); the click-by-click script lives in `record.js`.
+The film follows the chat design (Dec 2026): sign-up happens off camera, then request → plan → live call →
+one-tap answer → result message → a follow-up question answered like a normal chat.
+Run with `NODE_PATH=<folder with playwright>/node_modules` if Playwright is installed globally.

@@ -40,7 +40,9 @@
   .lp-demo, .lp-why { padding: 64px 16px 0; }
   .lp-head h2 { font-size: 28px; }
   .lp-head p { font-size: 16px; }
-  .lp-video { margin-top: 24px; border-radius: 22px; aspect-ratio: 9 / 16; max-height: 86dvh; margin-left: auto; margin-right: auto; }
+  /* Keep the box exactly 9:16 and let it shrink in width on short screens, so the video is never cropped. */
+  .lp-video { margin-top: 24px; border-radius: 22px; aspect-ratio: 9 / 16; width: min(100%, calc(84svh * 9 / 16)); margin-left: auto; margin-right: auto; }
+  .lp-video video { object-fit: contain; }
   .lp-steps { grid-template-columns: 1fr 1fr; gap: 8px; }
   .lp-steps li { padding: 12px; font-size: 13px; align-items: flex-start; }
   .lp-cards { grid-template-columns: 1fr; gap: 10px; }

@@ -2,7 +2,7 @@
 // app.js calls DialessLanding.html() when it draws the first page, and DialessLanding.mount() after.
 (function () {
   var MOBILE = '(max-width: 820px)';
-  var V = 'v1';
+  var V = 'v2';
 
   function src(kind) {
     var phone = window.matchMedia && matchMedia(MOBILE).matches;
@@ -14,14 +14,14 @@
     return '<section class="lp-demo" id="demo">' +
       '<div class="lp-head"><div class="lp-kicker">See it work</div>' +
       '<h2>A real-life test: moving a dentist visit in a language you don\'t speak.</h2>' +
-      '<p>Amara types one sentence in English. Dialess calls the clinic in Lithuanian, keeps her personal data private, asks her one question, and brings back the new time.</p></div>' +
-      '<div class="lp-video"><video id="lp-video" playsinline muted loop preload="metadata" controls poster="' + src('jpg') + '">' +
-      '<source src="' + src('mp4') + '" type="video/mp4"></video></div>' +
+      '<p>Amara writes one message in English. Dialess calls the clinic in Lithuanian, keeps her ID private, asks her one question in the chat, and brings back the new time. Then the chat just goes on.</p></div>' +
+      // src on the video itself (no <source>): iPhone Safari is most reliable that way.
+      '<div class="lp-video"><video id="lp-video" src="' + src('mp4') + '" playsinline webkit-playsinline muted loop preload="metadata" controls poster="' + src('jpg') + '"></video></div>' +
       '<ol class="lp-steps">' +
-      '<li><b>1</b><span>Type what you need, in your language</span></li>' +
-      '<li><b>2</b><span>Check the call card and your limits</span></li>' +
-      '<li><b>3</b><span>Watch the call live, answer if asked</span></li>' +
-      '<li><b>4</b><span>Get the result, translated back</span></li></ol>' +
+      '<li><b>1</b><span>Write what you need, like a message</span></li>' +
+      '<li><b>2</b><span>Check the plan, then tap Call</span></li>' +
+      '<li><b>3</b><span>Follow the call live, answer if asked</span></li>' +
+      '<li><b>4</b><span>Get the result in the chat, and keep chatting</span></li></ol>' +
       '</section>' +
       '<section class="lp-why">' +
       '<div class="lp-head"><div class="lp-kicker">Why Dialess</div>' +
@@ -56,6 +56,15 @@
   function mount() {
     var v = document.getElementById('lp-video');
     if (!v) return;
+    // iPhone only autoplays a video that is muted as a property too, not just by the attribute.
+    v.muted = true; v.defaultMuted = true; v.playsInline = true;
+    // If this size's file fails to load, fall back to the other one rather than show a broken player.
+    v.addEventListener('error', function () {
+      if (v.dataset.fallback) return;
+      v.dataset.fallback = '1';
+      v.src = /portrait/.test(v.currentSrc || v.src) ? v.src.replace('portrait', 'landscape') : v.src.replace('landscape', 'portrait');
+      v.load();
+    });
     // Play (muted) when the video comes into view, pause when it leaves. The viewer can unmute or scrub.
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (es) {
