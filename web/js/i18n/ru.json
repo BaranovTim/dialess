@@ -865,5 +865,7 @@
   "You confirm the card first": "Сначала вы подтвердите карточку",
   "Shows your number again": "Снова покажет ваш номер",
   "Your number was not accepted": "Ваш номер не приняли",
-  "The call didn't get through while showing your number. Some phone networks block calls from abroad that show a local number. Nothing changed.": "Звонок не прошёл с вашим номером. Некоторые сети блокируют звонки из-за границы, которые показывают местный номер. Ничего не изменилось."
+  "The call didn't get through while showing your number. Some phone networks block calls from abroad that show a local number. Nothing changed.": "Звонок не прошёл с вашим номером. Некоторые сети блокируют звонки из-за границы, которые показывают местный номер. Ничего не изменилось.",
+  "Sign in with email": "Войти по почте",
+  "Create an account with email": "Создать аккаунт по почте"
 }

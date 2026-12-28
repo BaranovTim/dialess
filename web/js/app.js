@@ -417,7 +417,7 @@
         '<button class="btn primary big block" style="margin-top:16px">Continue</button></form>' +
         '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="code-resend">Send a new code</a> · <a class="link" href="#" data-act="login-step" data-step="phone">Change number</a></p>';
     } else if (L.step === 'email') {
-      var up = L.emailMode !== 'signin';
+      var up = L.emailMode === 'signup';
       form = '<div class="h2">' + (up ? 'Create your account' : 'Welcome back') + '</div>' +
         '<form data-form="' + (up ? 'signup' : 'signin') + '" style="margin-top:18px">' +
         (up ? '<label class="field"><span>Your name</span><input name="name" autocomplete="name" placeholder="Amara Okafor" required></label>' : '') +
@@ -433,7 +433,7 @@
         '<p class="sub" style="margin:8px 0 20px">Enter your phone number. We text you a code, and you\'re in.</p>' +
         '<form data-form="phone-start">' + phoneField('Your phone number', L.phone || '', true) +
         '<button class="btn primary big block" style="margin-top:16px">' + ico('msg') + 'Send me a code</button></form>' +
-        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="login-step" data-step="email">Use email instead</a></p>';
+        '<p class="small center" style="margin-top:16px"><a class="link" href="#" data-act="auth-mode" data-mode="signin">Sign in with email</a> · <a class="link" href="#" data-act="auth-mode" data-mode="signup">Create an account with email</a></p>';
     }
     $('#main').innerHTML = '<div class="welcome"><section class="pitch">' +
       '<div class="wordmark"><span class="mark"></span>Dialess</div>' +
