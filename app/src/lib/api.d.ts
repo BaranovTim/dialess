@@ -164,7 +164,7 @@ export interface Api {
   getCallerId(): Promise<CallerId | null>;
   startVerify(phone: string): Promise<{ id: string; code: string; verified: boolean }>;
   checkVerify(id: string): Promise<string>;
-  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string, opts?: { hold?: boolean; followUpOf?: string }): Promise<DraftResponse>;
+  draft(text: string, to: string, business?: string, replaces?: string, callLanguage?: string, opts?: { hold?: boolean; followUpOf?: string; intent?: 'call'; said?: string }): Promise<DraftResponse>;
   schedule(id: string, at: string): Promise<Call>;
   unschedule(id: string): Promise<Call>;
   patchCall(id: string, patch: Json): Promise<Call>;

@@ -128,7 +128,7 @@ export default function Home() {
           {busy && pending ? (
             <View style={{ flex: 1, justifyContent: 'center', gap: 12, paddingVertical: 28 }}>
               <Bubble who="You" text={pending} mine />
-              <View style={{ marginLeft: 2 }}><Dots note={!multi && !to.replace(/[^0-9]/g, '') ? 'Finding the place and its number…' : 'Sounds good, one moment…'} /></View>
+              <View style={{ marginLeft: 2 }}><Dots note={!multi && !to.replace(/[^0-9]/g, '') ? 'One moment…' : 'Sounds good, one moment…'} /></View>
             </View>
           ) : null}
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 28, gap: 22, minHeight: 280, display: busy && pending ? 'none' : 'flex' }}>

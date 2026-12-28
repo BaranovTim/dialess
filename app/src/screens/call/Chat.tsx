@@ -166,12 +166,12 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
       toast(e?.message || 'Something went wrong.');
     }
   };
-  const draft = (text: string, c: Call, o: { replaces?: string; follow?: boolean; shown?: string }) => {
+  const draft = (text: string, c: Call, o: { replaces?: string; follow?: boolean; shown?: string; intent?: 'call' }) => {
     const num = (/(\+?\d[\d ().-]{6,}\d)/.exec(o.shown || text) || [])[1] || '';
-    return run({ text: o.shown || text, note: num || o.follow ? 'Writing the plan…' : 'Updating the plan…' }, async () => {
+    return run({ text: o.shown || text, note: o.intent === 'call' ? 'Writing the plan…' : 'One moment…' }, async () => {
       const lastLang = (calls.find((x) => x.call_language) || ({} as any)).call_language;
       const d = await api!.draft(text, num || (o.follow ? '' : c.to_e164), num ? '' : (o.follow ? '' : c.business_name), o.replaces, lastLang,
-        { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined) });
+        { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined), intent: o.intent, said: o.intent === 'call' ? o.shown : undefined });
       if (d.blocked) extra[d.call.id] = { alternatives: d.alternatives || [] };
       await follow(d.call.id);
     });
@@ -253,6 +253,17 @@ export function ChatScreen({ id, wantSchedule }: { id: string; wantSchedule?: bo
     const last = cid === activeId, c = b.call, ph = phaseOf(c), said = userSaid(c);
     items.push(['u' + cid, <Mine text={said.main} />]);
     if (said.answers) items.push(['ua' + cid, <Mine text={said.answers} />]);
+    // A question answered like a chatbot, with an offer to make a call card. Nothing is dialled.
+    if (c.agent_notes?.chat) {
+      const n = c.agent_notes;
+      items.push(['t' + cid, (
+        <View>
+          {String(n.reply || '').split(/\n+/).map((para: string, i: number) => <Say key={i} style={i ? { marginTop: 10 } : undefined}>{para}</Say>)}
+          {last && n.call_request ? <Chips><Chip icon="phone" label={n.offer || 'Make a call card'} onPress={() => draft(n.call_request, c, { follow: true, intent: 'call', shown: n.offer || 'Make a call card' })} /></Chips> : null}
+        </View>
+      )]);
+      return;
+    }
     if (ph === 'blocked') { items.push(['b' + cid, <Blocked b={b} last={last} onAlt={(a) => draft(a, c, { follow: true })} />]); return; }
     if (ph === 'draft') {
       const cq = c.agent_notes?.clarify || [];

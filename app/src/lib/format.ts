@@ -57,7 +57,7 @@ export function callLang(c?: Call | null) { return (c && c.call_language) || 'lt
 export type Tone = 'ok' | 'warn' | 'bad' | 'info';
 export const STATUS: Record<string, [Tone, string]> = {
   done: ['ok', 'Done'], needs_ok: ['warn', 'Needs OK'], unsure: ['warn', 'Unsure'], failed: ['bad', 'Failed'], blocked: ['bad', 'Blocked'],
-  draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad', 'Live'], writing: ['info', 'Finishing'],
+  chat: ['info', 'Answered'], draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad', 'Live'], writing: ['info', 'Finishing'],
 };
 export type Phase = 'draft' | 'blocked' | 'calling' | 'live' | 'writing' | 'result';
 export function phaseOf(c: Call): Phase {
@@ -69,6 +69,7 @@ export function phaseOf(c: Call): Phase {
   return 'result';
 }
 export function statusKey(c: Call) {
+  if (c.agent_notes?.chat) return 'chat';
   const p = phaseOf(c);
   if (p === 'draft' && c.scheduled_for) return 'scheduled';
   return p === 'result' ? c.outcome || 'failed' : p === 'calling' || p === 'live' ? 'live' : p;

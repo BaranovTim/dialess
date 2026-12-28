@@ -77,6 +77,8 @@ export const config = {
     apiKey: str('ANTHROPIC_API_KEY'),
     fastModel: str('CLAUDE_FAST_MODEL', 'claude-sonnet-5-5'),
     smartModel: str('CLAUDE_SMART_MODEL', 'claude-opus-5-5'),
+    // Answers questions in the chat and finds the place to call (web search). Timothee picked Sonnet 5.6 on 2026-12-28.
+    chatModel: str('CLAUDE_CHAT_MODEL', 'claude-sonnet-5-6'),
     apiBase: str('ANTHROPIC_API_BASE', 'https://api.anthropic.com').replace(/\/+$/, ''),
   },
 

@@ -4,7 +4,7 @@
 import * as push from '../core/push.ts';
 import { config } from '../config.ts';
 import { authUserPhone, db, eq, userFromToken, type AuthUser } from '../db.ts';
-import { findPlace } from '../providers/claude.ts';
+import { chatOrCall, findPlace } from '../providers/claude.ts';
 import { limit } from '../core/ratelimit.ts';
 import { isTimeZone, startOfLocalDayIso } from '../core/time.ts';
 import { bad, conflict, HttpError, notFound, optString, reqString, unauthorized, type Req, type Router } from '../http.ts';
@@ -151,6 +151,7 @@ export function registerAppRoutes(r: Router) {
     if (replaces) await db.delete('calls', { id: eq(replaces), user_id: eq(user.id), status: eq('draft') }).catch(() => {});
     // The chat goes on after a call: a new message there continues the earlier call. It calls the same place
     // unless the message names another number, and the AI writes the card knowing what happened before.
+    const typedNumber = !!toRaw.replace(/[^0-9]/g, '');
     const followId = optString(req.body.follow_up_of, 'follow_up_of', 64);
     const earlier = followId ? await loadOwnCall(followId, user.id) : null;
     // A new message under a plan that was planned for later: that earlier plan must not dial by itself any more.
@@ -166,7 +167,7 @@ export function registerAppRoutes(r: Router) {
     const said = masked.text;
     if (earlier) {
       const res = await db.one<{ headline: string | null; details: any }>('results', { call_id: eq(earlier.id), select: 'headline,details' }).catch(() => null);
-      const before = [`Earlier request: ${earlier.request_text}`, earlier.goal && `Earlier goal: ${earlier.goal}`,
+      const before = [`Earlier request: ${earlier.request_text}`, (earlier.agent_notes as any)?.reply && `You answered: ${(earlier.agent_notes as any).reply}`, earlier.goal && `Earlier goal: ${earlier.goal}`,
         res?.headline && `Earlier result: ${res.headline}`, res?.details?.summary && `What happened: ${res.details.summary}`].filter(Boolean).join('\n');
       masked.text = `${before}\nNow the user says: ${said}`.slice(0, 2000);
     }
@@ -174,6 +175,30 @@ export function registerAppRoutes(r: Router) {
     const userName = profile?.display_name || 'the user';
     const userLanguage = profile?.app_language || 'en';
     const caller = await verifiedCallerId(user.id);
+
+    // A question gets a normal answer, not a call card: only a message that asks for a call (or changes or
+    // accepts one) goes on to the card. A number typed in the number field, or intent=call (the "make a call
+    // card" button), always means a call. The answer is kept as a call row that never dials (status blocked, notes.chat).
+    if (req.body.intent !== 'call' && !typedNumber && config.claude.apiKey) {
+      const phone0 = caller?.phone_e164 || (await authUserPhone(user.id).catch(() => null)) || '';
+      const turn = await chatOrCall({ text: masked.text, country: countryOf(phone0), language: userLanguage }).catch((e) => {
+        log.warn(`chatOrCall failed: ${String(e?.message || e)}`);
+        return null;
+      });
+      if (turn && turn.intent === 'chat' && turn.answer) {
+        const [call] = await db.insert<Call>('calls', {
+          ...base,
+          business_name: '',
+          to_e164: '',
+          status: 'blocked',
+          outcome: 'blocked',
+          blocked_reason: null,
+          agent_notes: { chat: true, reply: turn.answer, offer: turn.offer, call_request: turn.call_request, title: turn.title || undefined, ...(earlier ? { user_said: said } : {}) } as any,
+        });
+        return { status: 201, json: { call, chat: true, reply: turn.answer, offer: turn.offer, call_request: turn.call_request } };
+      }
+      if (turn && turn.intent === 'call' && turn.call_request) masked.text = earlier ? `${masked.text}\nThe call to make: ${turn.call_request}` : masked.text;
+    }
 
     // No number given: the AI looks up the place on the web (e.g. "order a pizza") and finds its number.
     if (!toRaw.replace(/[^0-9]/g, '')) {
@@ -272,7 +297,7 @@ export function registerAppRoutes(r: Router) {
         kind: card.kind,
         ...(holdOnly && card.kind === 'booking' ? { hold_only: true } : {}),
         ...(placeAddress ? { address: placeAddress, found_by_ai: true } : {}),
-        ...(earlier ? { user_said: said } : {}),
+        ...(earlier ? { user_said: optString(req.body.said, 'said', 200) || said } : {}),
       },
       status: 'draft',
     });

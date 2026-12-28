@@ -112,7 +112,7 @@
 
   var STATUS = {
     done: ['ok', 'Done'], needs_ok: ['warn', 'Needs OK'], unsure: ['warn', 'Unsure'], failed: ['bad', 'Failed'], blocked: ['bad', 'Blocked'],
-    draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad live', 'Live'], writing: ['info', 'Finishing']
+    chat: ['info', 'Answered'], draft: ['info', 'Draft'], scheduled: ['info', 'Scheduled'], live: ['bad live', 'Live'], writing: ['info', 'Finishing']
   };
   function phaseOf(c) {
     if (c.status === 'draft') return 'draft';
@@ -122,7 +122,7 @@
     if (c.status === 'ended') return 'writing';
     return 'result';
   }
-  function statusKey(c) { var p = phaseOf(c); if (p === 'draft' && c.scheduled_for) return 'scheduled'; return p === 'result' ? (c.outcome || 'failed') : (p === 'calling' || p === 'live') ? 'live' : p; }
+  function statusKey(c) { if (c.agent_notes && c.agent_notes.chat) return 'chat'; var p = phaseOf(c); if (p === 'draft' && c.scheduled_for) return 'scheduled'; return p === 'result' ? (c.outcome || 'failed') : (p === 'calling' || p === 'live') ? 'live' : p; }
   function pill(c) { var s = STATUS[statusKey(c)] || STATUS.draft; return '<span class="pill ' + s[0] + '">' + s[1] + '</span>'; }
 
   // ---------------------------------------------------------------- state
@@ -576,7 +576,7 @@
       .sort(function (a, b) { return ((meta[b.id] || {}).pinned ? 1 : 0) - ((meta[a.id] || {}).pinned ? 1 : 0); }).slice(0, 14).map(function (root) {
       var c = lastOf(root), k = statusKey(c);
       var dot = k === 'done' ? 'ok' : (k === 'needs_ok' || k === 'unsure') ? 'warn' : (k === 'failed' || k === 'blocked') ? 'bad' : k === 'live' ? 'live' : k === 'scheduled' ? 'info' : '';
-      var sub = c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
+      var sub = (c.agent_notes && c.agent_notes.chat ? String(c.agent_notes.reply || '').split('\n')[0] : '') || c.headline || (k === 'scheduled' ? 'Scheduled · ' + schedText(c.scheduled_for) : k === 'draft' ? 'Draft · not called yet' : k === 'live' ? 'On the call now' : k === 'blocked' ? 'Blocked' : c.goal || '');
       return '<a class="side-item' + (r.name === 'call' && (r.id === root.id || openIds.indexOf(root.id) >= 0) ? ' on' : '') + '" href="#/call/' + esc(root.id) + '" data-call="' + esc(root.id) + '" title="Right-click to pin, rename, archive or delete">' +
         '<span class="grow"><b>' + ((meta[root.id] || {}).pinned ? ico('pin', 'sm') + ' ' : '') + esc(callTitle(root)) + '</b><span class="small">' + esc(sub) + '</span></span><span class="dot ' + dot + '" title="' + esc((STATUS[k] || [])[1] || '') + '"></span></a>';
     }).join('');
@@ -898,6 +898,7 @@
     out.push(['u' + id, userMsg(said.main)]);
     if (said.answers) out.push(['ua' + id, userMsg(said.answers)]);
     var ph = phaseOf(c);
+    if (c.agent_notes && c.agent_notes.chat) { out.push(['t' + id, answerMsg(c, last)]); return out; }
     if (ph === 'blocked') { out.push(['b' + id, blockedMsg(b, last)]); return out; }
     if (ph === 'draft') {
       var cq = (c.agent_notes && c.agent_notes.clarify) || [];
@@ -986,6 +987,12 @@
     var cost = costLine(c).replace(/^<br>/, '');
     return '<div class="row-actions"><button class="btn primary" data-act="confirm">' + ico('phone', 'sm') + 'Call</button><button class="btn quiet" data-act="schedule-open">' + ico('clock', 'sm') + 'Later</button></div>' +
       '<p class="fine">Nothing is dialled until you tap Call. I say I\'m an AI and that the call is transcribed.' + (cost ? '<br>' + cost : '') + '</p>';
+  }
+  // A question answered like a chatbot, with an offer to make a call card. Nothing is dialled.
+  function answerMsg(c, last) {
+    var n = c.agent_notes || {};
+    return aiMsg(String(n.reply || '').split(/\n+/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') +
+      (last && n.call_request ? '<div class="chips"><button class="chip" data-act="chat-offer" data-id="' + esc(c.id) + '">' + ico('phone', 'sm') + esc(n.offer || 'Make a call card') + '</button></div>' : ''));
   }
   function blockedMsg(b, last) {
     var c = b.call, x = S.extra[c.id] || {};
@@ -1134,11 +1141,11 @@
   async function chatDraft(text, c, o) {
     var v = S.view;
     var num = (/(\+?\d[\d ().-]{6,}\d)/.exec(o.shown || text) || [])[1] || '';
-    v.pending = { text: o.shown || text, note: num || o.follow ? 'Writing the plan…' : 'Updating the plan…' };
+    v.pending = { text: o.shown || text, note: o.intent === 'call' ? 'Writing the plan…' : 'One moment…' };
     renderChat();
     var d;
     try {
-      d = await Api.draft(text, num || (o.follow ? '' : c.to_e164), num ? '' : (o.follow ? '' : c.business_name), o.replaces, lastCallLang(), { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined) });
+      d = await Api.draft(text, num || (o.follow ? '' : c.to_e164), num ? '' : (o.follow ? '' : c.business_name), o.replaces, lastCallLang(), { followUpOf: o.follow ? c.id : (c.parent_call_id || undefined), intent: o.intent, said: o.intent === 'call' ? o.shown : undefined });
     } catch (e) { if (S.view === v) { v.pending = null; renderChat(); } throw e; }
     if (d.blocked) S.extra[d.call.id] = { alternatives: d.alternatives || [], category: d.category };
     await refreshList();
@@ -2406,6 +2413,10 @@
       var l = $('#mutelabel'); if (l) l.textContent = Voice.muted ? 'Unmute' : 'Mute';
     },
     pick: function (el) { S.pick = el.dataset.id; renderChat(); },
+    'chat-offer': function (el) {
+      var b = bundleOf(el), n = b.call.agent_notes || {};
+      return chatDraft(n.call_request, b.call, { follow: true, intent: 'call', shown: n.offer || 'Make a call card' });
+    },
     'plan-toggle': function (el) { var v = S.view; if (!v) return; v.unfold = v.unfold || {}; v.unfold[el.dataset.id] = !v.unfold[el.dataset.id]; renderChat(); },
     'tr-toggle': function (el) { var v = S.view; if (!v) return; v.open[el.dataset.id] = !v.open[el.dataset.id]; renderChat(); },
     // The same call again, as a new call in this chat. "Try again" is the tap that confirms it.
@@ -2570,7 +2581,7 @@
     m.innerHTML = chatShell();
     bindBox($('form[data-form=chat] textarea'));
     S.view = { id: null, ids: [], bundles: {}, open: {}, bundle: null, painted: false,
-      pending: { text: text, note: finding ? 'Finding the place and its number…' : n > 1 ? 'Planning ' + n + ' calls…' : lead(text, ['Sounds good, one moment…', 'On it…']) } };
+      pending: { text: text, note: n > 1 ? 'Planning ' + n + ' calls…' : finding ? 'One moment…' : lead(text, ['Sounds good, one moment…', 'On it…']) } };
     renderChat();
     S.view.painted = true;
   }

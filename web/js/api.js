@@ -252,7 +252,7 @@
       },
       // opts.hold: one of several places called at once, so the AI asks to hold instead of booking.
       draft: function (text, to, business, replaces, callLanguage, opts) {
-        return srv('POST', '/calls/draft', { hold_only: opts && opts.hold ? true : undefined, follow_up_of: (opts && opts.followUpOf) || undefined, request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
+        return srv('POST', '/calls/draft', { hold_only: opts && opts.hold ? true : undefined, follow_up_of: (opts && opts.followUpOf) || undefined, intent: (opts && opts.intent) || undefined, said: (opts && opts.said) || undefined, request_text: text, to: to, business_name: business || undefined, replaces: replaces || undefined, call_language: callLanguage || undefined });
       },
       schedule: async function (id, at) { return (await srv('POST', '/calls/' + id + '/schedule', { at: at, tz: myZone() })).call; },
       unschedule: async function (id) { return (await srv('DELETE', '/calls/' + id + '/schedule')).call; },
@@ -875,6 +875,14 @@
       draft: function (text, to, business, replaces, callLanguage, opts) {
         if (replaces && calls[replaces] && calls[replaces].status === 'draft') { delete calls[replaces]; delete events[replaces]; delete offers[replaces]; }
         var prev = opts && opts.followUpOf ? calls[opts.followUpOf] : null;
+        // A question (not a call): answered in the chat, with an offer to make a call card.
+        if (!(opts && opts.intent === 'call') && !String(to || '').replace(/[^0-9]/g, '') && /\?\s*$/.test(text) && !/\b(call|phone|book|ring)\b/i.test(text)) {
+          var q = newCall({ request_text: maskCards(text), status: 'blocked', outcome: 'blocked', parent_call_id: prev ? prev.id : null,
+            agent_notes: { chat: true, title: 'Coffee near you', user_said: prev ? maskCards(text) : undefined,
+              reply: 'Two places close to you: Kavinė Pupa, Universiteto g. 4, about 200 m away, open until 20:00, and Caffeine Roasters, Pilies g. 10, about 450 m, open until 21:00. In the demo these are made up.\nShould I call Kavinė Pupa and ask if they have a free table now?',
+              offer: 'Call Kavinė Pupa', call_request: 'Call Kavinė Pupa (+370 5 210 1500) and ask if they have a free table for one now.' } });
+          return new Promise(function (r) { setTimeout(function () { r({ call: clone(q), chat: true }); }, 900); });
+        }
         if (prev && !String(to || '').replace(/[^0-9]/g, '')) { to = prev.to_e164; business = business || prev.business_name; }
         // No number: in demo mode the "AI" finds a made-up place for the request.
         if (!String(to || '').replace(/[^0-9]/g, '')) { to = '+370 5 210 1500'; business = business || (/pizz|pica/i.test(text) ? 'Pizzeria Napoli' : 'Vilnius city info'); }
@@ -891,7 +899,7 @@
           return new Promise(function (r) { setTimeout(function () { r({ call: clone(c2), blocked: true, category: card.category, reason: card.reason, alternatives: card.alternatives }); }, 700); });
         }
         var c = newCall(Object.assign({ request_text: masked, to_e164: num.e164, call_language: Lang.pick(callLanguage || profile.call_language, num.e164) }, card.call));
-        if (prev) { c.parent_call_id = prev.id; c.agent_notes = Object.assign({}, c.agent_notes, { user_said: masked }); }
+        if (prev) { c.parent_call_id = prev.id; c.agent_notes = Object.assign({}, c.agent_notes, { user_said: (opts && opts.said) || masked }); }
         var cl = (c.agent_notes && c.agent_notes.clarify) || [];
         return new Promise(function (r) { setTimeout(function () { r({ call: clone(c), blocked: false, missing_info: cl.map(function (q) { return q.question; }), clarify: cl }); }, 900); });
       },
